@@ -1,0 +1,84 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap');
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 216 75% 98%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 221 83% 53%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 214 60% 96%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 214 40% 96%;
+    --muted-foreground: 215 16% 47%;
+    --accent: 214 95% 96%;
+    --accent-foreground: 224 76% 48%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 214 43% 91%;
+    --input: 214 43% 91%;
+    --ring: 221 83% 53%;
+    --radius: 4px;
+    --brand: #2563EB;
+  }
+  * { @apply border-border; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+    font-feature-settings: "cv11", "ss01";
+  }
+  ::selection { background: #DBEAFE; color: #0F172A; }
+  :focus-visible { outline: 2px solid #2563EB; outline-offset: 2px; }
+  .font-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+}
+
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-2 h-9 px-4 rounded-[4px] text-sm font-semibold whitespace-nowrap select-none disabled:opacity-50 disabled:pointer-events-none; transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s, transform .1s; }
+  .btn:active { transform: scale(.98); }
+  .btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+  .btn-primary { @apply btn bg-[#2563EB] text-white hover:bg-[#1D4ED8] shadow-[0_1px_2px_rgba(37,99,235,.25)]; }
+  .btn-outline { @apply btn bg-white border border-[#DFE7F2] text-[#0F172A] hover:border-[#B8C7DC] hover:bg-[#F8FAFF]; }
+  .btn-ghost { @apply btn text-[#334155] hover:bg-[#EEF3FB]; }
+  .btn-danger { @apply btn bg-white border border-[#FCD5D5] text-[#B91C1C] hover:bg-[#FEF2F2]; }
+  .btn-sm { @apply h-8 px-3 text-xs; }
+  .btn-icon { @apply btn h-8 w-8 px-0 text-[#475569] hover:bg-[#EEF3FB]; }
+  .inp { @apply w-full h-9 rounded-[4px] border border-[#DFE7F2] bg-white px-3 text-sm text-[#0F172A] placeholder:text-[#94A3B8] disabled:bg-[#F8FAFC] disabled:text-[#64748B]; transition: border-color .15s, box-shadow .15s; }
+  .inp:focus { outline: none; border-color: #2563EB; box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
+  textarea.inp { @apply h-auto py-2 leading-relaxed; }
+  .lbl { @apply block text-xs font-semibold text-[#334155] mb-1.5; }
+  .hint { @apply text-[11px] text-[#64748B] mt-1; }
+  .card { @apply bg-white border border-[#DFE7F2] rounded-[4px] shadow-[0_1px_3px_rgba(15,23,42,0.04)]; }
+  .glass { background: rgba(255,255,255,.78); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); }
+  .badge { @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] text-[10px] font-bold uppercase tracking-wider whitespace-nowrap; }
+  .tbl { @apply w-full text-left text-sm border-collapse; }
+  .tbl th { @apply bg-[#F8FAFC] border-b border-[#DFE7F2] text-[#64748B] text-[11px] uppercase tracking-wider font-semibold py-2.5 px-4 whitespace-nowrap; }
+  .tbl td { @apply border-b border-[#EEF2F8] py-3 px-4 align-middle text-[#0F172A]; }
+  .tbl tbody tr { transition: background-color .12s; }
+  .tbl tbody tr:hover { background: #F8FAFF; }
+  .skel { @apply bg-[#E8EEF7] rounded-[4px] animate-pulse; }
+}
+
+.fade-up { animation: fadeUp .35s ease-out both; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.stagger > * { animation: fadeUp .35s ease-out both; }
+.stagger > *:nth-child(2) { animation-delay: .05s; }
+.stagger > *:nth-child(3) { animation-delay: .1s; }
+.stagger > *:nth-child(4) { animation-delay: .15s; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+.app-bg { background: radial-gradient(1200px 600px at 100% -10%, #E3EDFF 0%, transparent 60%), radial-gradient(900px 500px at -10% 110%, #EAF2FF 0%, transparent 55%), #F6F9FE; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+@media print {
+  body * { visibility: hidden; }
+  #print-area, #print-area * { visibility: visible; }
+  #print-area { position: absolute; inset: 0; display: flex !important; }
+}
