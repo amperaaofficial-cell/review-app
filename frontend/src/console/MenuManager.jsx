@@ -118,7 +118,7 @@ export default function MenuManager({ storeId, store }) {
               <table className="tbl"><tbody>
                 {g.items.map((it, i) => (
                   <tr key={it.id} data-testid={`menu-item-row-${it.id}`}>
-                    <td className="w-14">{it.image_url ? <img src={it.image_url} alt="" loading="lazy" className="h-10 w-10 rounded-[4px] object-cover" /> : <span className="block h-10 w-10 rounded-[4px] bg-[#EEF2F8]" />}</td>
+                    <td className="w-16 min-w-[64px]">{it.image_url ? <img src={it.image_url} alt="" loading="lazy" width="40" height="40" className="h-10 w-10 min-w-[40px] rounded-[4px] object-cover" /> : <span className="block h-10 w-10 rounded-[4px] bg-[#EEF2F8]" />}</td>
                     <td className="min-w-[160px]"><p className="font-semibold">{it.name}</p><p className="text-xs text-[#64748B] line-clamp-1">{it.description}</p></td>
                     <td className="whitespace-nowrap">{it.price != null ? `${store.currency || ""}${it.price}` : "—"}</td>
                     <td className="whitespace-nowrap space-x-1">{!it.active ? <Badge s="off">Hidden</Badge> : !it.available ? <Badge s="pending">Unavailable</Badge> : <Badge s="active">Live</Badge>}</td>

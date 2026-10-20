@@ -1,9 +1,10 @@
 import csv
 import io
+import re
 import os
 import secrets
 from typing import Optional, List
-from datetime import datetime
+from datetime import datetime, timedelta
 import httpx
 from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File, Form
 from pydantic import BaseModel, Field, EmailStr
@@ -22,7 +23,7 @@ sa = require_roles("super_admin")
 async def dashboard(days: int = 30, user: dict = Depends(sa)):
     a = await build_analytics({}, days)
     top = await db.analytics_events.aggregate([
-        {"$match": {"type": "page_view"}}, {"$group": {"_id": "$store_id", "n": {"$sum": 1}}},
+        {"$match": {"type": "page_view", "created_at": {"$gte": now() - timedelta(days=min(max(days, 1), 365))}}}, {"$group": {"_id": "$store_id", "n": {"$sum": 1}}},
         {"$sort": {"n": -1}}, {"$limit": 5},
         {"$lookup": {"from": "stores", "localField": "_id", "foreignField": "_id", "as": "s"}},
         {"$project": {"n": 1, "name": {"$arrayElemAt": ["$s.name", 0]}}}]).to_list(5)
@@ -53,7 +54,8 @@ class StoreCreate(StoreIn):
 async def list_stores(q: str = "", status: str = "", page: int = 1, size: int = 20, user: dict = Depends(sa)):
     f = {}
     if q:
-        f["$or"] = [{"name": {"$regex": q, "$options": "i"}}, {"slug": {"$regex": q, "$options": "i"}}]
+        rq = re.escape(q)
+        f["$or"] = [{"name": {"$regex": rq, "$options": "i"}}, {"slug": {"$regex": rq, "$options": "i"}}]
     if status:
         f["status"] = status
     skip, size = page_args(page, size)
@@ -124,7 +126,9 @@ async def set_owner(store_id: str, body: OwnerIn, request: Request, user: dict =
 
 @router.delete("/stores/{store_id}/owners/{user_id}")
 async def remove_owner(store_id: str, user_id: str, request: Request, user: dict = Depends(sa)):
-    await db.store_memberships.delete_one({"store_id": oid(store_id), "user_id": oid(user_id)})
+    r = await db.store_memberships.delete_one({"store_id": oid(store_id), "user_id": oid(user_id)})
+    if not r.deleted_count:
+        raise HTTPException(404, "Owner membership not found")
     await audit(user, "owner.remove", "user", user_id, store_id, request=request)
     return {"ok": True}
 
@@ -207,7 +211,7 @@ def tmpl_filter(rating=None, industry=None, language=None, tag=None, store_id=No
     if store_id:
         f["store_ids"] = oid(store_id)
     if q:
-        f["text"] = {"$regex": q, "$options": "i"}
+        f["text"] = {"$regex": re.escape(q), "$options": "i"}
     if active is not None:
         f["active"] = active
     return f
@@ -261,6 +265,12 @@ async def edit_template(tid: str, body: TemplateIn, request: Request, user: dict
         r = await db.review_templates.find_one_and_update({"_id": old["_id"]}, {"$set": upd}, return_document=ReturnDocument.AFTER)
     except DuplicateKeyError:
         raise HTTPException(409, "Another template already has this text")
+    if upd["hash"] != old["hash"]:
+        u = await db.review_usage.find_one({"_id": old["hash"]})
+        if u:
+            u.pop("_id")
+            await db.review_usage.update_one({"_id": upd["hash"]}, {"$max": {"next_eligible_at": u["next_eligible_at"]},
+                                                                   "$inc": {"uses": u.get("uses", 0)}}, upsert=True)
     await audit(user, "template.update", "review_template", tid, request=request)
     return ser(r)
 

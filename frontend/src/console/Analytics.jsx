@@ -45,7 +45,7 @@ export function AnalyticsView({ data }) {
                 <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#64748B" }} tickLine={false} axisLine={false} />
                 <Tooltip {...tip} />
                 <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
-                {SERIES.map((s) => <Area key={s.k} type="monotone" dataKey={s.k} name={s.n} stroke={s.c} fill={s.c} fillOpacity={0.08} strokeWidth={2} />)}
+                {SERIES.map((s) => <Area key={s.k} type="monotone" dataKey={s.k} name={s.n} stroke={s.c} fill={s.c} fillOpacity={0.08} strokeWidth={2} animationDuration={500} />)}
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -59,7 +59,7 @@ export function AnalyticsView({ data }) {
                 <XAxis dataKey="rating" tick={{ fontSize: 11, fill: "#64748B" }} tickLine={false} axisLine={false} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#64748B" }} tickLine={false} axisLine={false} />
                 <Tooltip {...tip} cursor={{ fill: "#F1F5FB" }} />
-                <Bar dataKey="n" name="Selections" fill="#2563EB" radius={[3, 3, 0, 0]} />
+                <Bar dataKey="n" name="Selections" fill="#2563EB" radius={[3, 3, 0, 0]} animationDuration={500} />
               </BarChart>
             </ResponsiveContainer>
           </div>

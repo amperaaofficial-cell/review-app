@@ -62,6 +62,8 @@ async def resolve(host: str):
     if not d:
         raise HTTPException(404, "Domain not mapped")
     store = await db.stores.find_one({"_id": d["store_id"]}, {"slug": 1})
+    if not store:
+        raise HTTPException(404, "Domain not mapped")
     return {"slug": store["slug"]}
 
 
@@ -222,6 +224,8 @@ async def enroll(slug: str, request: Request, user: dict = Depends(current_user)
 @router.post("/stores/{slug}/stamps/claim")
 async def claim(slug: str, user: dict = Depends(current_user)):
     store = await stamp_store(slug)
+    if not (store.get("features") or {}).get("rewards"):
+        raise HTTPException(403, "Rewards are not enabled for this store")
     card = await db.stamp_cards.find_one_and_update(
         {"store_id": store["_id"], "customer_id": user["_id"], "status": "reward_ready"},
         {"$set": {"claim_requested_at": now()}}, return_document=ReturnDocument.AFTER)

@@ -428,6 +428,8 @@ async def redeem(store_id: str, card_id: str, body: ActionIn, request: Request, 
         raise HTTPException(404, "Card not found")
     if card["customer_id"] == user["_id"]:
         raise HTTPException(403, "You cannot redeem your own reward")
+    if card.get("expires_at") and aware(card["expires_at"]) < now():
+        raise HTTPException(400, "This stamp card has expired")
     try:
         await db.reward_redemptions.insert_one({"store_id": store["_id"], "card_id": card["_id"], "cycle": card.get("cycle", 1),
                                                 "customer_id": card["customer_id"], "reward": card.get("reward_description"),

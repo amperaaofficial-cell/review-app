@@ -8,7 +8,7 @@ export function Hero({ store }) {
     <header className="relative" data-testid="store-hero">
       <div className="h-36 sm:h-44 w-full overflow-hidden bg-[var(--brand)]">
         {store.cover_url ? (
-          <img src={store.cover_url} alt="" className="h-full w-full object-cover" fetchpriority="high" decoding="async" />
+          <img src={store.cover_url} alt="" className="h-full w-full object-cover" fetchPriority="high" decoding="async" />
         ) : (
           <div className="h-full w-full" style={{ background: "linear-gradient(135deg, var(--brand), var(--brand2))" }} />
         )}
