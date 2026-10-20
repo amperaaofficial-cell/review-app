@@ -136,15 +136,15 @@ def require_roles(*roles):
 
 
 async def store_access(store_id: str, user: dict) -> dict:
-    found = await db.stores.find_one({"_id": oid(store_id)})
-    if not found:
+    matches = await db.stores.find({"_id": oid(store_id)}).limit(1).to_list(1)
+    if not matches:
         raise HTTPException(404, "Store not found")
     allowed = user["role"] == "super_admin"
     if not allowed and user["role"] == "store_admin":
-        allowed = bool(await db.store_memberships.find_one({"user_id": user["_id"], "store_id": found["_id"]}, {"_id": 1}))
+        allowed = bool(await db.store_memberships.count_documents({"user_id": user["_id"], "store_id": matches[0]["_id"]}, limit=1))
     if not allowed:
         raise HTTPException(403, "You do not have access to this store")
-    return {**found}
+    return matches[0]
 
 
 def require_feature(store: dict, key: str):

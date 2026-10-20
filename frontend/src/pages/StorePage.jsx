@@ -73,7 +73,7 @@ export default function StorePage({ byHost }) {
     );
   }
   return (
-    <div className={desktop ? "min-h-screen" : "min-h-[100dvh] flex flex-col"}>
+    <div className={desktop ? "min-h-screen" : "min-h-[100dvh] flex flex-col [&>*]:flex-1"}>
       <StoreView store={store} desktop={desktop} track={track} />
     </div>
   );

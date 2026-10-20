@@ -45,7 +45,7 @@ export function MediaInput({ storeId, kind, value, onChange, disabled, testid, p
         fd.append("kind", kind);
         fd.append("file", full.blob, "upload.webp");
         const { data } = await api.post("/media/upload", fd);
-        onChange(`${PUBLIC_ORIGIN}${data.url}`);
+        onChange(`${PUBLIC_ORIGIN}${kind === "menu" ? data.thumb_url : data.url}`);
       } else {
         const thumb = await toWebp(img, 400);
         const a = await put(storeId, kind, "full", full);

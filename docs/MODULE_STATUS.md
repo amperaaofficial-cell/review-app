@@ -6,7 +6,7 @@
 | P2 Store CRUD, branding, feature flags, live preview, QR | COMPLETE | Same `StoreView` component used for preview and the live page |
 | P3 Review engine (CRUD, CSV, library, assign, 3-card, regenerate, copy, global cooldown) | COMPLETE | Atomic cooldown keyed by text hash; edits keep the cooldown identity |
 | P4 Menu/catalog, social links, analytics, responsive | COMPLETE | |
-| P4 R2 uploads | PARTIAL (credentials required) | Presign/confirm/delete code is in place; add R2_* env vars + bucket CORS |
+| P4 Image uploads | COMPLETE | Built-in Emergent storage (server converts to WebP + 400px thumbnail, served at /api/media/file/...). If R2_* env vars are set, R2 presigned uploads take priority |
 | P5 Customer auth, stamps, rewards | COMPLETE | Idempotent grants, single redemption per cycle |
 | P5 Custom domains | PARTIAL (credentials required) | TXT verification, HTTPS health check, resolver are in place; add CF_API_TOKEN/CF_ZONE_ID/CNAME_TARGET and proxy config |
 | P6 QA | COMPLETE | 25 backend API tests + E2E UI run passed (test_reports/iteration_1.json) |

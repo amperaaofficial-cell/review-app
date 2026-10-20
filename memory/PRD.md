@@ -13,7 +13,9 @@ Super Admin (platform operator), Store owner (any industry), Customer (anonymous
 ## Implemented (2026-10-20)
 - All P1–P6 modules (see docs/MODULE_STATUS.md). E2E testing passed. Post-test fixes: cooldown identity is kept when a template is edited, regex escaping, resolve guard, rewards flag on claim, expiry check on redeem, 404 when removing an owner that does not exist, thumbnail sizing, faster charts.
 
+- 2026-10-20: Image uploads switched to built-in Emergent object storage (logo, cover, favicon, menu). Images are checked and converted to WebP on the server, served publicly through the API, and deleted images are hidden rather than erased. R2 is still supported when its credentials are set. Tested end to end (iteration_2).
+
 ## Backlog
-- P0: add R2 credentials and bucket CORS; add Cloudflare for SaaS credentials and reverse-proxy setup
+- P0: add Cloudflare for SaaS credentials and reverse-proxy setup for custom domains
 - P1: AlertDialog/DatePicker polish instead of native confirm/date inputs; keep the review state when the viewport crosses the breakpoint
 - P2: multi-language templates UI, gallery section on the customer page, Lighthouse measurement
