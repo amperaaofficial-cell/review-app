@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Upload, ImageOff } from "lucide-react";
 import axios from "axios";
 import { toast } from "sonner";
-import { api, get, errMsg } from "@/lib/api";
+import { api, get, errMsg, PUBLIC_ORIGIN } from "@/lib/api";
 
 const TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"];
 
@@ -39,11 +39,20 @@ export function MediaInput({ storeId, kind, value, onChange, disabled, testid, p
       const img = await createImageBitmap(file);
       if (img.width < 32 || img.height < 32) throw new Error("Image is too small");
       const full = await toWebp(img, kind === "logo" || kind === "favicon" ? 512 : 1600);
-      const thumb = await toWebp(img, 400);
-      const a = await put(storeId, kind, "full", full);
-      const t = await put(storeId, kind, "thumb", thumb);
-      await api.post("/media/confirm", { store_id: storeId, key: a.key, kind, width: full.w, height: full.h, thumb_key: t.key });
-      onChange(a.public_url);
+      if (status.data.provider === "emergent") {
+        const fd = new FormData();
+        fd.append("store_id", storeId);
+        fd.append("kind", kind);
+        fd.append("file", full.blob, "upload.webp");
+        const { data } = await api.post("/media/upload", fd);
+        onChange(`${PUBLIC_ORIGIN}${data.url}`);
+      } else {
+        const thumb = await toWebp(img, 400);
+        const a = await put(storeId, kind, "full", full);
+        const t = await put(storeId, kind, "thumb", thumb);
+        await api.post("/media/confirm", { store_id: storeId, key: a.key, kind, width: full.w, height: full.h, thumb_key: t.key });
+        onChange(a.public_url);
+      }
       toast.success("Image uploaded");
     } catch (err) {
       toast.error(errMsg(err, "Upload failed"));
@@ -58,12 +67,13 @@ export function MediaInput({ storeId, kind, value, onChange, disabled, testid, p
         {value ? <img src={value} alt="" className="h-9 w-9 rounded-[4px] object-cover border border-[#DFE7F2] shrink-0" /> : <span className="h-9 w-9 grid place-items-center rounded-[4px] border border-dashed border-[#DFE7F2] text-[#94A3B8] shrink-0"><ImageOff size={14} /></span>}
         <input className="inp" value={value || ""} placeholder={placeholder} disabled={disabled} onChange={(e) => onChange(e.target.value || null)} data-testid={testid} />
         <button type="button" className="btn-outline px-3" disabled={!ready || busy || disabled} onClick={() => ref.current.click()} data-testid={`${testid}-upload`}
-          title={status.data?.configured ? (storeId ? "Upload to R2" : "Save the store first") : "R2 storage not configured"}>
+          title={status.data?.configured ? (storeId ? "Upload image" : "Save the store first") : "Storage not configured"}>
           <Upload /> <span className="hidden sm:inline">{busy ? "Uploading…" : "Upload"}</span>
         </button>
         <input ref={ref} type="file" accept={TYPES.join(",")} hidden onChange={onFile} />
       </div>
-      {status.data && !status.data.configured && <p className="hint">Uploads need Cloudflare R2 credentials (configuration required). Paste an image URL meanwhile.</p>}
+      {status.data && !status.data.configured && <p className="hint">Image storage is not configured. Paste an image URL meanwhile.</p>}
+      {status.data?.configured && !storeId && <p className="hint">Save the store first to enable uploads.</p>}
     </div>
   );
 }

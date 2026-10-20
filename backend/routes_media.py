@@ -1,10 +1,14 @@
+import io
 import os
 import uuid
 from typing import Optional
 import boto3
+import httpx
 from botocore.config import Config
-from fastapi import APIRouter, Request, Depends, HTTPException
+from PIL import Image, UnidentifiedImageError
+from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File, Form, Response
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from core import db, now, ser, oid, require_roles, store_access, require_perm, rate_limit, audit
 
@@ -29,9 +33,110 @@ def s3():
                         region_name="auto", config=Config(signature_version="s3v4"))
 
 
+STORAGE_URL = ((os.environ.get("INTEGRATION_PROXY_URL") or "").strip() or "https://integrations.emergentagent.com").rstrip("/") + "/objstore/api/v1/storage"
+APP_PREFIX = "amperaa-review"
+MAX_SIDE = {"logo": 512, "favicon": 256}
+_storage_key = None
+
+
+def emergent_configured():
+    return bool(os.environ.get("EMERGENT_LLM_KEY"))
+
+
+def provider():
+    return "r2" if r2_configured() else "emergent" if emergent_configured() else None
+
+
+async def _key(force=False):
+    global _storage_key
+    if _storage_key and not force:
+        return _storage_key
+    async with httpx.AsyncClient(timeout=30) as c:
+        r = await c.post(f"{STORAGE_URL}/init", json={"emergent_key": os.environ["EMERGENT_LLM_KEY"]})
+    if r.status_code != 200:
+        raise HTTPException(503, "Media storage is temporarily unavailable")
+    _storage_key = r.json()["storage_key"]
+    return _storage_key
+
+
+async def _storage(method, path, **kw):
+    for attempt in (0, 1):
+        key = await _key(force=attempt == 1)
+        async with httpx.AsyncClient(timeout=120) as c:
+            r = await c.request(method, f"{STORAGE_URL}/objects/{path}", headers={"X-Storage-Key": key, **kw.pop("headers", {})}, **kw)
+        if r.status_code != 404 or method != "GET" or attempt == 1:
+            return r
+    return r
+
+
+def _webp(img: Image.Image, side: int) -> tuple[bytes, int, int]:
+    im = img.copy()
+    im.thumbnail((side, side))
+    if im.mode not in ("RGB", "RGBA"):
+        im = im.convert("RGBA")
+    buf = io.BytesIO()
+    im.save(buf, "WEBP", quality=82, method=4)
+    return buf.getvalue(), im.width, im.height
+
+
+def _process(raw: bytes, kind: str):
+    try:
+        img = Image.open(io.BytesIO(raw))
+        img.load()
+    except (UnidentifiedImageError, OSError):
+        raise HTTPException(422, "File is not a valid image")
+    if img.format not in ("JPEG", "PNG", "WEBP", "AVIF", "ICO"):
+        raise HTTPException(422, "Only JPEG, PNG, WebP, AVIF or ICO images are allowed")
+    if img.width < 32 or img.height < 32 or img.width > 8000 or img.height > 8000:
+        raise HTTPException(422, "Image must be between 32px and 8000px on each side")
+    return _webp(img, MAX_SIDE.get(kind, 1600)), _webp(img, 400)
+
+
 @router.get("/status")
 async def status(user: dict = Depends(staff)):
-    return {"configured": r2_configured(), "max_bytes": MAX_BYTES, "types": list(MIME)}
+    return {"configured": provider() is not None, "provider": provider(), "max_bytes": MAX_BYTES, "types": list(MIME)}
+
+
+@router.post("/upload")
+async def upload(request: Request, store_id: str = Form(...), kind: str = Form(...), file: UploadFile = File(...),
+                 user: dict = Depends(staff)):
+    if provider() != "emergent":
+        raise HTTPException(400, "Direct upload is only used with built-in storage")
+    await rate_limit(f"upl:{user['_id']}", 40, 600)
+    store = await store_access(store_id, user)
+    if kind not in KINDS:
+        raise HTTPException(422, "Invalid media kind")
+    require_perm(store, user, KINDS[kind])
+    raw = await file.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise HTTPException(413, "Image must be 5 MB or smaller")
+    (full, w, h), (thumb, _, _) = await run_in_threadpool(_process, raw, kind)
+    base = f"{APP_PREFIX}/stores/{store['_id']}/{kind}/{uuid.uuid4().hex}"
+    paths = {}
+    for variant, data in (("full", full), ("thumb", thumb)):
+        r = await _storage("PUT", f"{base}-{variant}.webp", content=data, headers={"Content-Type": "image/webp"})
+        if r.status_code != 200:
+            raise HTTPException(503, "Upload to storage failed. Please try again.")
+        paths[variant] = r.json()["path"]
+    doc = {"store_id": store["_id"], "provider": "emergent", "key": paths["full"], "thumb_key": paths["thumb"],
+           "url": f"/api/media/file/{paths['full']}", "thumb_url": f"/api/media/file/{paths['thumb']}",
+           "kind": kind, "content_type": "image/webp", "size": len(full), "width": w, "height": h,
+           "original_filename": (file.filename or "")[:200], "is_deleted": False, "uploaded_by": user["_id"], "created_at": now()}
+    doc["_id"] = (await db.media.insert_one(doc)).inserted_id
+    await audit(user, "media.upload", "media", doc["_id"], store["_id"], {"kind": kind}, request)
+    return ser(doc)
+
+
+@router.get("/file/{path:path}")
+async def serve_file(path: str):
+    m = await db.media.find_one({"$or": [{"key": path}, {"thumb_key": path}], "provider": "emergent", "is_deleted": False}, {"_id": 1})
+    if not m:
+        raise HTTPException(404, "File not found")
+    r = await _storage("GET", path)
+    if r.status_code != 200:
+        raise HTTPException(404, "File not found")
+    return Response(content=r.content, media_type="image/webp",
+                    headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 class PresignIn(BaseModel):
@@ -97,7 +202,7 @@ async def confirm(body: ConfirmIn, request: Request, user: dict = Depends(staff)
 @router.get("/store/{store_id}")
 async def list_media(store_id: str, user: dict = Depends(staff)):
     store = await store_access(store_id, user)
-    return ser(await db.media.find({"store_id": store["_id"]}).sort("created_at", -1).to_list(500))
+    return ser(await db.media.find({"store_id": store["_id"], "is_deleted": {"$ne": True}}).sort("created_at", -1).to_list(500))
 
 
 @router.delete("/{mid}")
@@ -107,6 +212,10 @@ async def delete_media(mid: str, request: Request, user: dict = Depends(staff)):
         raise HTTPException(404, "Not found")
     store = await store_access(str(m["store_id"]), user)
     require_perm(store, user, KINDS.get(m["kind"], "edit_branding"))
+    if m.get("provider") == "emergent":
+        await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_deleted": True, "deleted_at": now()}})
+        await audit(user, "media.delete", "media", mid, store["_id"], request=request)
+        return {"ok": True}
     client = s3()
     for k in filter(None, [m["key"], m.get("thumb_key")]):
         client.delete_object(Bucket=os.environ["R2_BUCKET"], Key=k)

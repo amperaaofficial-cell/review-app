@@ -219,7 +219,8 @@ export function Settings() {
       </form>
       <div className="card p-5 space-y-2" data-testid="integration-status">
         <p className="text-sm font-bold">Integrations</p>
-        <div className="flex justify-between text-sm"><span>Cloudflare R2 media storage</span><Badge s={f.r2_configured ? "active" : "pending"}>{f.r2_configured ? "Configured" : "Credentials required"}</Badge></div>
+        <div className="flex justify-between text-sm"><span>Image uploads</span><Badge s={f.storage_provider ? "active" : "pending"} testid="storage-provider-badge">{f.storage_provider === "r2" ? "Cloudflare R2" : f.storage_provider === "emergent" ? "Built-in storage" : "Not configured"}</Badge></div>
+        <div className="flex justify-between text-sm"><span>Cloudflare R2 (optional, takes priority)</span><Badge s={f.r2_configured ? "active" : "off"}>{f.r2_configured ? "Configured" : "Not set"}</Badge></div>
         <div className="flex justify-between text-sm"><span>Cloudflare for SaaS custom hostnames</span><Badge s={f.cloudflare_configured ? "active" : "pending"}>{f.cloudflare_configured ? "Configured" : "Credentials required"}</Badge></div>
         <p className="text-xs text-[#64748B]">Set credentials in the backend environment. See docs/SETUP.md. <Link to="/super/domains" className="text-[#2563EB]">Manage domains</Link></p>
       </div>
