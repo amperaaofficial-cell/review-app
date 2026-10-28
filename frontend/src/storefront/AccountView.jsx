@@ -8,6 +8,7 @@ import { AuthForm } from "@/storefront/StampSection";
 import { useMe, GoogleButton, shareLink, storeUrl } from "@/storefront/hooks";
 import { Ticket } from "@/storefront/Feedback";
 import { Passport } from "@/storefront/Rewards";
+import { LANG_LABELS } from "@/storefront/i18n";
 
 const Box = ({ title, icon: Icon, children, testid }) => (
   <section className="card rounded-[20px] p-4 space-y-3" data-testid={testid}>
@@ -36,6 +37,7 @@ function Profile({ me, t }) {
 
 function Prefs({ store, t }) {
   const q = useQuery({ queryKey: ["prefs", store.slug], queryFn: () => api.get(`/public/stores/${store.slug}/prefs`).then((r) => r.data) });
+  const qc = useQueryClient();
   const [p, setP] = useState(null);
   useEffect(() => { if (q.data !== undefined) setP(q.data || { consent: false, marketing: {} }); }, [q.data]);
   if (!p) return <div className="skel h-24" />;
@@ -43,14 +45,22 @@ function Prefs({ store, t }) {
   const save = async () => {
     try { await api.put(`/public/stores/${store.slug}/prefs`, { consent: p.consent, birthday: p.birthday || null, preferred_language: p.preferred_language || null, favorite_note: p.favorite_note || "", marketing: p.marketing || {} }); toast.success(t("saved")); } catch (e) { toast.error(errMsg(e)); }
   };
-  const wipe = async () => { await api.delete(`/public/stores/${store.slug}/prefs`); toast.success(t("saved")); q.refetch(); };
+  const wipe = async () => {
+    if (!window.confirm(`${t("deleteMyData")}?`)) return;
+    try {
+      await api.delete(`/public/stores/${store.slug}/prefs`);
+      toast.success(t("saved"));
+      q.refetch();
+      qc.invalidateQueries({ queryKey: ["favs", store.slug] });
+    } catch (e) { toast.error(errMsg(e)); }
+  };
   return (
     <Box title={t("preferences")} testid="account-prefs">
       <Toggle checked={p.consent} onChange={(v) => setP({ ...p, consent: v })} label={t("consent")} desc={t("consentDesc")} testid="prefs-consent" />
       {p.consent && (
         <>
           <label className="block text-xs text-[#64748B]">{t("birthday")}<input type="date" className="inp h-10 mt-1" value={p.birthday || ""} onChange={(e) => setP({ ...p, birthday: e.target.value })} data-testid="prefs-birthday" /></label>
-          <label className="block text-xs text-[#64748B]">{t("prefLang")}<select className="inp h-10 mt-1" value={p.preferred_language || ""} onChange={(e) => setP({ ...p, preferred_language: e.target.value })} data-testid="prefs-language"><option value="">—</option>{langs.map((l) => <option key={l} value={l}>{l}</option>)}</select></label>
+          <label className="block text-xs text-[#64748B]">{t("prefLang")}<select className="inp h-10 mt-1" value={p.preferred_language || ""} onChange={(e) => setP({ ...p, preferred_language: e.target.value })} data-testid="prefs-language"><option value="">—</option>{langs.map((l) => <option key={l} value={l}>{LANG_LABELS[l]}</option>)}</select></label>
           <input className="inp h-10" placeholder={t("favNote")} value={p.favorite_note || ""} onChange={(e) => setP({ ...p, favorite_note: e.target.value })} data-testid="prefs-note" />
           <p className="text-xs font-semibold">{t("marketing")}</p>
           <div className="grid grid-cols-2 gap-x-3">{[["in_app", "inApp"], ["email", "emailCh"], ["whatsapp", "whatsappCh"], ["sms", "smsCh"]].map(([k, l]) => <Toggle key={k} checked={p.marketing?.[k]} onChange={(v) => setP({ ...p, marketing: { ...p.marketing, [k]: v } })} label={t(l)} testid={`prefs-mkt-${k}`} />)}</div>

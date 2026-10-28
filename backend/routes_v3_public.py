@@ -498,8 +498,11 @@ async def qr_redirect(code: str, request: Request):
     q = await db.qr_links.find_one({"code": code.upper(), "active": True})
     if not q:
         raise HTTPException(404, "QR code is not active")
-    s = await db.stores.find_one({"_id": q["store_id"]}, {"slug": 1})
-    await db.analytics_events.insert_one({"store_id": q["store_id"], "type": "qr_scan", "session_id": "qr", "source": q.get("source") or "qr",
+    s = await db.stores.find_one({"_id": q["store_id"]})
+    from core import store_is_live
+    if not s or not store_is_live(s):
+        raise HTTPException(404, "This business page is not available")
+    await db.analytics_events.insert_one({"store_id": q["store_id"], "type": "qr_scan", "session_id": f"qr-{client_ip(request)}", "source": q.get("source") or "qr",
                                           "meta": {"code": q["code"], "kind": q["kind"], "campaign": q.get("campaign")}, "created_at": now()})
     path = q.get("target") or ("" if q["kind"] in ("store", "table", "counter", "campaign") else q["kind"])
     return RedirectResponse(f"/s/{s['slug']}/{path}".rstrip("/") + f"?src=qr&qr={q['code']}", status_code=302)

@@ -86,7 +86,13 @@ async def set_sub(store_id: str, body: SubIn, request: Request, user: dict = Dep
         raise HTTPException(404, "Plan not found")
     t = now()
     from datetime import datetime
-    ends = datetime.fromisoformat(body.ends_at) if body.ends_at else (t + timedelta(days=plan.get("trial_days", 14)) if body.status == "trial" and plan
+    if body.plan_key == "legacy" and body.status != "legacy":
+        raise HTTPException(422, "The Legacy plan must use the 'legacy' status")
+    try:
+        custom_end = datetime.fromisoformat(body.ends_at) if body.ends_at else None
+    except ValueError:
+        raise HTTPException(422, "ends_at must be an ISO date")
+    ends = custom_end if custom_end else (t + timedelta(days=plan.get("trial_days", 14)) if body.status == "trial" and plan
                                                                      else add_months(t, 12 if body.cycle == "annual" else 1))
     sub = {"plan_key": body.plan_key, "plan_name": plan["name"] if plan else "Legacy", "cycle": body.cycle, "status": body.status,
            "grace_days": body.grace_days, "started_at": t, "ends_at": aware(ends) if body.status != "legacy" else None,
@@ -126,7 +132,7 @@ async def extend(store):
 async def record_payment(store_id: str, body: PaymentIn, request: Request, user: dict = Depends(sa)):
     store = await store_access(store_id, user)
     inv = await make_invoice(store, body.amount, body.method, body.reference)
-    if body.extend_cycle and store.get("subscription"):
+    if body.extend_cycle and (store.get("subscription") or {}).get("status") not in (None, "legacy"):
         await extend(store)
     await audit(user, "payment.manual", "invoice", inv["_id"], store["_id"], {"amount": body.amount}, request)
     return {"id": str(inv["_id"]), "number": inv["number"]}

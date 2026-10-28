@@ -41,7 +41,9 @@ const ALIAS = { menu: "explore", catalog: "explore", loyalty: "rewards", offers:
 
 export function parsePath(path = "") {
   const [a = "", b] = path.split("/").filter(Boolean);
-  const view = a === "item" ? "item" : a === "catalog" ? "explore" : ALIAS[a] || a || "home";
+  const known = ["home", "explore", "item", "review", "rewards", "account", "feedback", "book", "info"];
+  let view = a === "item" ? "item" : a === "catalog" ? "explore" : ALIAS[a] || a || "home";
+  if (!known.includes(view)) view = "home";
   return { view, id: b || null };
 }
 
@@ -129,7 +131,7 @@ export function StoreView({ store, preview = false, track, path = "", onPath }) 
           {v === "home" && <HomeView {...ctx} />}
           {v === "explore" && <ExploreView {...ctx} catalogId={loc.id} />}
           {v === "item" && <ItemView {...ctx} itemId={loc.id} />}
-          {v === "review" && <ReviewFlow key={lang} {...ctx} />}
+          {v === "review" && <ReviewFlow {...ctx} />}
           {v === "rewards" && <RewardsView {...ctx} />}
           {v === "account" && <AccountView {...ctx} />}
           {v === "feedback" && <FeedbackView {...ctx} />}

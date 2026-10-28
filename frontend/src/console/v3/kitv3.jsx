@@ -11,10 +11,12 @@ export function usePerms(storeId) {
   return { can, data: q.data, ready: !!q.data };
 }
 
+const LABELS = { business_profile: "Google Business", marketing: "Campaigns", points: "Points & loyalty", ai: "AI assistance", catalogs: "Catalogs", qr: "QR codes" };
+
 export function Guard({ storeId, module, children }) {
   const p = usePerms(storeId);
   if (!p.ready) return <div className="skel h-24" />;
-  if (!p.can(module)) return <FeatureOff feature={module} />;
+  if (!p.can(module)) return <FeatureOff feature={LABELS[module] || module} />;
   return children(p);
 }
 

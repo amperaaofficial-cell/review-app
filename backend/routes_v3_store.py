@@ -522,6 +522,8 @@ async def run_campaign(store, c):
     sent_month = await db.delivery_logs.count_documents({"store_id": store["_id"], "status": "delivered", "created_at": {"$gte": month_start()}})
     delivered = skipped = 0
     for cid in ids:
+        if await db.delivery_logs.find_one({"campaign_id": c["_id"], "customer_id": cid, "status": "delivered"}):
+            continue
         if c["channel"] == "in_app" and sent_month + delivered < limit:
             await db.notifications.insert_one({"customer_id": cid, "store_id": store["_id"], "title": c["title"], "body": c["body"],
                                                "campaign_id": c["_id"], "read": False, "created_at": now()})
@@ -573,6 +575,8 @@ async def campaign_action(store_id: str, cid: str, action: str, request: Request
     if action == "pause":
         await db.campaigns.update_one({"_id": c["_id"]}, {"$set": {"status": "paused"}})
         return {"status": "paused"}
+    if action == "run" and c.get("status") == "completed":
+        raise HTTPException(409, "This campaign has already been sent")
     if action == "resume":
         await db.campaigns.update_one({"_id": c["_id"]}, {"$set": {"status": "scheduled" if c.get("schedule_at") else "draft"}})
         return {"status": "resumed"}

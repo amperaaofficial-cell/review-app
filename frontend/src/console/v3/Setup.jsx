@@ -87,7 +87,7 @@ export function DynamicQr({ storeId }) {
           { k: "target", l: "Destination path (e.g. review, item/<id>, catalog/<id>) — change anytime without reprinting" }, { k: "source", l: "Source tag" }, { k: "campaign", l: "Campaign" },
           { k: "template", l: "Template", type: "select", opts: ["classic", "bold", "minimal"], def: "classic" }, { k: "active", l: "Active", type: "bool" }]}
         toBody={(x) => ({ label: x.label, kind: x.kind, target: (x.target || "").toLowerCase(), source: x.source || "", campaign: x.campaign || "", template: x.template || "classic", active: !!x.active })}
-        columns={[{ k: "label", l: "Label" }, { k: "kind", l: "Type" }, { k: "target", l: "Goes to", r: (r) => `/${r.target || r.kind}` }, { k: "scans", l: "Scans" }, { k: "code", l: "Code" }]}
+        columns={[{ k: "label", l: "Label" }, { k: "kind", l: "Type" }, { k: "target", l: "Goes to", r: (r) => `/${r.target || r.kind}` }, { k: "scans", l: "Scans" }, { k: "code", l: "Code" }, { k: "active", l: "Status", r: (r) => (r.active ? "Active" : "Disabled") }]}
         extraRow={(r) => <QrDownload code={r.code} label={r.label} template={r.template} />} />
     )}</Guard>
   );

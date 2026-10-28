@@ -10,6 +10,8 @@ function Points({ store, t }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["loyalty-me", store.slug], queryFn: () => api.get(`/public/stores/${store.slug}/loyalty/me`).then((r) => r.data) });
   const a = q.data?.account;
+  const prefs = useQuery({ queryKey: ["prefs", store.slug], queryFn: () => api.get(`/public/stores/${store.slug}/prefs`).then((r) => r.data) });
+  const isBday = (prefs.data?.birthday || "").slice(5, 7) === String(new Date().getMonth() + 1).padStart(2, "0");
   const bday = async () => {
     try {
       const { data } = await api.post(`/public/stores/${store.slug}/loyalty/birthday`);
@@ -22,7 +24,7 @@ function Points({ store, t }) {
       <div className="flex items-center justify-between"><p className="text-xs uppercase tracking-wider text-white/70">{t("points")}</p>{a?.tier && <span className="badge bg-white/20 text-white"><Award size={12} /> {a.tier}</span>}</div>
       <p className="text-4xl font-extrabold mt-1 tabular-nums" data-testid="points-balance">{a?.points ?? 0}</p>
       <p className="text-xs text-white/75 mt-1">{t("visits")}: {a?.visits ?? 0}</p>
-      {store.loyalty_config?.birthday_points > 0 && <button onClick={bday} className="mt-3 btn h-9 rounded-full bg-white/15 text-white text-xs" data-testid="birthday-claim-btn"><Cake size={14} /> {t("birthdayBonus")}</button>}
+      {store.loyalty_config?.birthday_points > 0 && isBday && <button onClick={bday} className="mt-3 btn h-9 rounded-full bg-white/15 text-white text-xs" data-testid="birthday-claim-btn"><Cake size={14} /> {t("birthdayBonus")}</button>}
       {q.data?.offer_codes?.filter((c) => c.status === "issued").map((c) => (
         <div key={c.id} className="mt-3 bg-white text-[#0F172A] rounded-[14px] p-3 flex items-center justify-between" data-testid={`offer-code-${c.code}`}>
           <span className="text-xs">{c.title}<br /><span className="text-[#64748B]">{t("validUntil")} {fmtDate(c.expires_at)}</span></span>

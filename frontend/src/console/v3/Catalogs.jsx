@@ -10,6 +10,17 @@ const TYPES = ["menu", "products", "services", "collection", "gallery", "package
 const csv = (v) => (Array.isArray(v) ? v.join(", ") : v || "");
 const list = (v) => String(v || "").split(",").map((x) => x.trim()).filter(Boolean);
 
+function AddImage({ storeId, onAdd }) {
+  const [v, setV] = useState(null);
+  const add = (u) => { if (u && /^(https?:\/\/|\/api\/media\/file\/)/.test(u)) { onAdd(u); setV(null); } };
+  return (
+    <div className="flex gap-2 items-start" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(v); } }}>
+      <div className="flex-1"><MediaInput storeId={storeId} kind="menu" value={v} onChange={(u) => { if (u && u.includes("/api/media/file/")) add(u); else setV(u); }} testid="gallery-add" placeholder="Paste image URL, then Add — or upload" /></div>
+      <button type="button" className="btn-outline" disabled={!v} onClick={() => add(v)} data-testid="gallery-add-btn">Add</button>
+    </div>
+  );
+}
+
 function Gallery({ storeId, images, onChange }) {
   const [drag, setDrag] = useState(null);
   const move = (from, to) => {
@@ -34,7 +45,7 @@ function Gallery({ storeId, images, onChange }) {
           </div>
         ))}
       </div>
-      {images.length < 12 && <MediaInput storeId={storeId} kind="menu" value={null} onChange={(u) => u && onChange([...images, { url: u }])} testid="gallery-add" placeholder="Add image URL or upload" />}
+      {images.length < 12 && <AddImage storeId={storeId} onAdd={(u) => onChange([...images, { url: u }])} />}
       <p className="hint">Drag to reorder. The first image is the cover. Up to 12 images.</p>
     </div>
   );
