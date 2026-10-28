@@ -1,22 +1,23 @@
 # Amperaa v3 — Progress (resume here)
 
-## Done (session 1)
-- backend/seed.py: `upsert_user` never changes an existing password (initialises missing accounts only).
-- backend/tests/*: credentials come from backend/.env via tests/creds.py (no plaintext in test code).
-- Migration `migrate_v3` (seed.py, runs on startup, idempotent): backfills `enabled_languages`, `show_amperaa_branding`, `timezone` only when missing; adds 40 Hindi and Gujarati templates (4 per rating per language) by text-hash upsert; enables en/hi/gu on the demo store once.
-- Stores: new fields `enabled_languages` (en/hi/gu), `show_amperaa_branding`, `timezone` (super-only, validated).
-- Public suggestions endpoint rejects languages the store has not enabled.
-- CSV import validates language ∈ en/hi/gu.
-- Analytics: `start`/`end` params; ranges clamped to store start/expiry and today; 422 outside the bounds; timezone-aware day buckets; the response includes `range`.
-- Frontend: `storefront/i18n.js` (EN/HI/GU dictionary + LangPill), new customer header (language pill, Info icon, Review shortcut), attribution footer, console Amperaa brand link, DateFilter + useRange (persisted in sessionStorage), StoreEditor language/timezone/branding controls, review library language departments.
+## Session 1 (done)
+Password-preserving seed, credentials out of test code, EN/HI/GU review templates, per-store languages, header, attribution, bounded date filters.
 
-## Next (in order)
-1. Phase 2 Google auth (ask the user for GOOGLE_CLIENT_ID or use Emergent-managed Google login).
-2. Phase 5 AI assistance (integration_expert → GPT model; topics collection; ai_usage_events; budgets).
-3. Phase 3 catalog: `images[]` on menu_items (keep `image_url`), product fields, deep links `/s/:slug/:module`.
-4. Phase 1 entitlements: `subscription_plans`, `store_permission_overrides`, per-action checks.
-5. Phases 7–10.
+## Session 2 (2026-10-28) — implemented in place (React + FastAPI + MongoDB)
+- Permission engine (core.py `authorize`/`perm_allowed`): feature entitlement + Super Admin per-action locks (`store.action_permissions`) + legacy owner_permissions + team roles (owner/manager/staff) + subscription expiry → read-only. Super UI: /super/control → permissions matrix + module toggles.
+- Google sign-in (GIS ID token, `/api/auth/google`, `/google/link`, `/google/unlink`), never auto-links by email; forgot password (needs RESEND_API_KEY), Super Admin reset link, `/reset-password`, profile edit, customer account deletion.
+- AI drafting (`/api/public/stores/{slug}/ai/draft`, model `AI_MODEL=gpt-6-luna` on Emergent key), modes manual/ai/hybrid/disabled, daily/monthly/budget/regeneration limits, usage + cost in `ai_usage_events`; topic chips (`review_topics`) EN/HI/GU with prompts; suggestions filtered by topic tags.
+- Clipboard fix: suggestion is only claimed after a successful clipboard write.
+- Catalogs (`catalogs`), multi-image galleries, advanced item fields + translations; legacy items migrated into a "main" catalog (additive).
+- Customer redesign: sticky glass header, pill bottom nav, Home sections (builder), Explore, item detail with swipe gallery/fullscreen/zoom, Review, Rewards, Account, Feedback, Booking; deep links `/s/:slug/...`; full EN/HI/GU strings incl. stamp card.
+- Return Passport, points/tiers/milestones/birthday (`loyalty_accounts`, `loyalty_transactions` idempotent), favourites, shareable collections, experience memory with consent, notifications.
+- Campaigns (in-app delivered; email/WhatsApp/SMS logged `provider_not_configured`), feedback tickets, offers + redemption codes, dynamic QR `/api/public/q/{code}`, bookings, PWA manifest + sw.js, embed widgets `/embed/:slug/:module`, resellers.
+- Analytics `/analytics/v3` + CSV/XLSX export; plans, subscriptions, manual payments, invoices; Razorpay order/verify/webhook; Google Business Profile OAuth/sync/reply; daily cron `.emergent/crons.yml` → `/api/cron/daily`.
+- Tests: iteration_4 — backend 29/29 new + regression pass; UI flows pass. Fixed afterwards: gallery URL typing, prefs wipe confirm/refresh, birthday button only in birthday month, unknown deep link → home, language switch keeps review state, legacy subscription validation, campaign re-run blocked/deduped, QR redirect checks store is live.
+
+## Needs real-world activation
+GOOGLE_CLIENT_ID/SECRET (sign-in + Business Profile API approval), RAZORPAY_KEY_ID/SECRET/WEBHOOK_SECRET, RESEND_API_KEY (email recovery/campaigns), WHATSAPP_TOKEN, SMS_API_KEY.
 
 ## Known gaps
-- Stamp card UI text is not translated yet.
-- If the clipboard fails after a successful claim, the template is still marked used (claim happens first by design to avoid race conditions).
+- Native date inputs on customer prefs/booking; item gallery caption not translated.
+- Multi-branch = existing multi-store membership + store switcher (no cross-branch dashboard yet).

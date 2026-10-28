@@ -1,23 +1,19 @@
-# PRD — Amperaa Review
+# Amperaa Review — PRD
 
-## Original problem statement
-AMPERAA REVIEW — MASTER BUILD PROMPT: a real, working, scalable, mobile-first, multi-tenant business engagement and Google review assistance platform. It has exactly three panels: Customer (branded store page with 1–5 stars, three DB-sourced review suggestions, regenerate/edit/copy, Google link, info, socials, menu/catalog, stamp card), Store Admin (analytics, profile, menu, QR, stamps, review usage, account) and Super Admin (stores, owners, categories, template library with CSV import and bulk assign, usage/cooldown, feature flags, domains, stamps, audit, settings). Requirements: a global six-month copy cooldown enforced atomically on the backend, Google-policy-safe wording, real PNG/SVG QR codes, R2 presigned uploads, Cloudflare-for-SaaS-ready custom domains, a live mobile preview, a premium blue/white 4px-radius UI and strict tenant isolation. Seeded accounts: satasiyaprince9510@gmail.com / Prince@123132 (super) and info@amperaa.com / Prince@123123 (demo store admin). No payments and no marketing site.
-User choices: MongoDB only (free Atlas 512 MB), one React app with /s/:slug, /admin and /super. R2 and Cloudflare credentials are not available yet, so those show a "configuration required" state. Build everything in one pass. Performance-focused, no paid subscriptions.
+## Original problem statement (user's words, abridged headings)
+"Amperaa Review" multi-tenant business engagement and Google review assistance platform with three panels (Customer `/s/:slug`, Store Admin `/admin`, Super Admin `/super`). User chose MongoDB only (free 512MB cluster), no paid subscriptions where avoidable. Later: "AMPERAA REVIEW APP 3.0 — COMPLETE EXISTING PROJECT UPGRADE" and "AMPERAA V3 — COMPLETE ALL REMAINING PHASES NOW": upgrade in place, never change existing IDs/passwords/roles/data, redesign only the customer UI, implement permissions, Google login, AI + manual review assistance with topics, full EN/HI/GU, catalogs + galleries, deep links, Return Passport, loyalty, favourites, experience memory, retention journeys, feedback, offers, dynamic QR, analytics with store-bounded date filters, subscriptions/Razorpay, Google Business Profile, bookings, multi-branch, NFC links, PWA, widgets, page builder, reseller foundation, notifications; honest not-configured states for missing credentials.
 
 ## Architecture
-FastAPI (core, routes_auth, routes_public, routes_store, routes_super, routes_media, seed) + MongoDB + React 19 (storefront/, console/, console/super/). Docs are in /app/docs.
+React (CRA) + FastAPI + MongoDB (Motor). Routers: routes_auth, routes_public, routes_store, routes_super, routes_media, routes_v3_store, routes_v3_public, routes_v3_super. Permission engine in core.py. Additive idempotent migrations in seed.py (`migrate_v3`, `migrate_v3b`). Daily cron `.emergent/crons.yml` → `/api/cron/daily`. AI: gpt-6-luna via Emergent LLM key.
 
-## Personas
-Super Admin (platform operator), Store owner (any industry), Customer (anonymous reviewer, optional stamp member).
+## Implemented
+- 2026-10-2x: MVP (3 panels, templates + global cooldown, QR, menu, stamps, analytics, domains), built-in image storage.
+- 2026-10-28 (V3 session 1): password-safe seed, EN/HI/GU templates, language pill, header, attribution, bounded date filters.
+- 2026-10-28 (V3 session 2): all modules listed in docs/AMPERAA_V3_PROGRESS.md. Tested: iteration_4 (backend 29/29 + regression), iteration_5 (fix retest 6/6 + 49/49 regression, frontend 95%; remaining language-reload item fixed and verified by screenshot).
 
-## Implemented (2026-10-20)
-- All P1–P6 modules (see docs/MODULE_STATUS.md). E2E testing passed. Post-test fixes: cooldown identity is kept when a template is edited, regex escaping, resolve guard, rewards flag on claim, expiry check on redeem, 404 when removing an owner that does not exist, thumbnail sizing, faster charts.
-
-- 2026-10-20: Image uploads switched to built-in Emergent object storage (logo, cover, favicon, menu). Images are checked and converted to WebP on the server, served publicly through the API, and deleted images are hidden rather than erased. R2 is still supported when its credentials are set. Tested end to end (iteration_2).
+## Pending activation (credentials)
+GOOGLE_CLIENT_ID/SECRET (+ Business Profile API approval), RAZORPAY keys + webhook secret, RESEND_API_KEY, WHATSAPP_TOKEN, SMS_API_KEY.
 
 ## Backlog
-- v3 upgrade (see docs/AMPERAA_V3_MASTER_PLAN.md and AMPERAA_V3_PROGRESS.md). Session 1 done: seed password safety, credentials removed from tests, EN/HI/GU library + language pill, customer header icons, Amperaa attribution, store-bounded custom date filter, specification.txt (hosting).
-- v3 next: Google sign-in (needs a client ID), AI review drafts, multi-image catalogs + deep links, plans/entitlements, loyalty/feedback/offers, Razorpay, Google Business Profile.
-- P0: add Cloudflare for SaaS credentials and reverse-proxy setup for custom domains
-- P1: AlertDialog/DatePicker polish instead of native confirm/date inputs; keep the review state when the viewport crosses the breakpoint
-- P2: multi-language templates UI, gallery section on the customer page, Lighthouse measurement
+- P1: Calendar date pickers for customer forms; cross-branch owner dashboard; translate gallery caption.
+- P2: Reseller self-service console; WhatsApp provider integration when credentials exist.

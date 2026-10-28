@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { Star, RefreshCw, Copy, ExternalLink, PenLine, Check, AlertCircle, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg, sessionId, fmtDate } from "@/lib/api";
@@ -145,6 +145,13 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
       setLoading(false);
     }
   }, [preview, seenKey, store.slug, store.topics, lang, topics]);
+
+  const lastLang = useRef(lang);
+  useEffect(() => {
+    if (lastLang.current === lang) return;
+    lastLang.current = lang;
+    if (rating && mode !== "ai") load(rating);
+  }, [lang, rating, mode, load]);
 
   const pick = (n) => {
     setRating(n);

@@ -116,7 +116,7 @@ export default function Catalogs({ storeId, store }) {
             {(menu.data?.items || []).filter((i) => !active || i.catalog_id === active).map((i) => (
               <button key={i.id} onClick={() => p.can("menu", "edit") && setEdit(i)} className="card p-3 flex gap-3 text-left" data-testid={`v3-item-${i.id}`}>
                 <img src={i.images?.[0]?.url || i.image_url} alt="" className="h-16 w-16 rounded-[4px] object-cover bg-[#EEF2F8]" />
-                <span className="min-w-0"><span className="block text-sm font-semibold truncate">{i.name}</span><span className="block text-xs text-[#64748B]">{(i.images?.length || (i.image_url ? 1 : 0))} images · {i.featured ? "Featured · " : ""}{i.available ? "Available" : "Unavailable"}</span></span>
+                <span className="min-w-0"><span className="block text-sm font-semibold truncate">{i.name}</span><span className="block text-xs text-[#64748B]">{(i.images?.length || (i.image_url ? 1 : 0)) === 1 ? "1 image" : `${i.images?.length || (i.image_url ? 1 : 0)} images`} · {i.featured ? "Featured · " : ""}{i.available ? "Available" : "Unavailable"}</span></span>
               </button>
             ))}
           </div>
