@@ -42,6 +42,8 @@ const D = {
     status_new: "New", status_open: "Open", status_in_progress: "In progress", status_awaiting_customer: "Awaiting you", status_resolved: "Resolved", status_closed: "Closed",
     reply: "Reply", reopen: "Reopen", book: "Book", bookTitle: "Request an appointment", service: "Service", when: "Preferred date & time", phone: "Phone", notes: "Notes",
     bookingSent: "Request sent. The store will confirm.", errorGeneric: "Something went wrong. Please try again.", installApp: "Add to home screen", saveFav: "Save to favourites",
+    pickKeywords: "What did you like? Pick one or more", generateReview: "Generate review", generatingAI: "Generating reviews for you", generatingSub: "Matching your rating and the keywords you picked",
+    pickOne: "Tap a review to select & copy it", selectedCopied: "Copied! Now tap “Open Google review” and paste it.", generateAgain: "Generate again",
   },
   hi: {
     review: "रिव्यू", info: "जानकारी", stamps: "स्टैम्प", all: "सभी", menuEmpty: "अभी यहाँ कुछ उपलब्ध नहीं है।", unavailable: "उपलब्ध नहीं",
@@ -84,6 +86,8 @@ const D = {
     status_new: "नया", status_open: "खुला", status_in_progress: "प्रगति में", status_awaiting_customer: "आपके जवाब का इंतज़ार", status_resolved: "हल हुआ", status_closed: "बंद",
     reply: "जवाब दें", reopen: "फिर से खोलें", book: "बुक करें", bookTitle: "अपॉइंटमेंट का अनुरोध", service: "सेवा", when: "पसंदीदा तारीख और समय", phone: "फ़ोन", notes: "नोट्स",
     bookingSent: "अनुरोध भेजा गया। स्टोर पुष्टि करेगा।", errorGeneric: "कुछ गलत हुआ। कृपया फिर कोशिश करें।", installApp: "होम स्क्रीन पर जोड़ें", saveFav: "पसंदीदा में सेव करें",
+    pickKeywords: "आपको क्या पसंद आया? एक या अधिक चुनें", generateReview: "रिव्यू बनाएँ", generatingAI: "आपके लिए रिव्यू बना रहे हैं", generatingSub: "आपकी रेटिंग और चुने गए कीवर्ड के अनुसार",
+    pickOne: "रिव्यू चुनें — वह अपने-आप कॉपी हो जाएगा", selectedCopied: "कॉपी हो गया! अब “Google रिव्यू खोलें” दबाएँ और पेस्ट करें।", generateAgain: "फिर से बनाएँ",
   },
   gu: {
     review: "રિવ્યૂ", info: "માહિતી", stamps: "સ્ટેમ્પ", all: "બધું", menuEmpty: "હજુ અહીં કંઈ ઉપલબ્ધ નથી.", unavailable: "ઉપલબ્ધ નથી",
@@ -126,6 +130,8 @@ const D = {
     status_new: "નવું", status_open: "ખુલ્લું", status_in_progress: "પ્રગતિમાં", status_awaiting_customer: "તમારા જવાબની રાહ", status_resolved: "ઉકેલાયું", status_closed: "બંધ",
     reply: "જવાબ આપો", reopen: "ફરી ખોલો", book: "બુક કરો", bookTitle: "એપોઇન્ટમેન્ટની વિનંતી", service: "સેવા", when: "પસંદગીની તારીખ અને સમય", phone: "ફોન", notes: "નોંધ",
     bookingSent: "વિનંતી મોકલાઈ. સ્ટોર પુષ્ટિ કરશે.", errorGeneric: "કંઈક ખોટું થયું. ફરી પ્રયાસ કરો.", installApp: "હોમ સ્ક્રીન પર ઉમેરો", saveFav: "મનપસંદમાં સેવ કરો",
+    pickKeywords: "તમને શું ગમ્યું? એક અથવા વધુ પસંદ કરો", generateReview: "રિવ્યૂ બનાવો", generatingAI: "તમારા માટે રિવ્યૂ બનાવી રહ્યા છીએ", generatingSub: "તમારા રેટિંગ અને પસંદ કરેલા કીવર્ડ મુજબ",
+    pickOne: "રિવ્યૂ પસંદ કરો — તે આપમેળે કોપી થઈ જશે", selectedCopied: "કોપી થઈ ગયું! હવે “Google રિવ્યૂ ખોલો” દબાવો અને પેસ્ટ કરો.", generateAgain: "ફરી બનાવો",
   },
 };
 

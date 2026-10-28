@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, lazy, Suspense } from "react";
 import { Home, Compass, Star, Gift, UserRound, Info, Share2 } from "lucide-react";
-import { InfoSection } from "@/storefront/parts";
+import { InfoSection, Hero, SocialIcons } from "@/storefront/parts";
 import { ReviewFlow } from "@/storefront/ReviewFlow";
 import { LangPill, makeT } from "@/storefront/i18n";
 import { HomeView } from "@/storefront/Home";
@@ -125,7 +125,12 @@ export function StoreView({ store, preview = false, track, path = "", onPath }) 
   const fallback = <div className="mx-4 skel h-40" />;
   return (
     <div style={style} className="min-h-full bg-[#F4F7FB] text-[#0F172A]" lang={lang} data-testid="store-view">
-      <Header store={store} t={t} go={go} track={track} langPill={<LangPill langs={langs} lang={lang} setLang={setLang} />} />
+      {v === "review" ? (
+        <div className="max-w-3xl mx-auto">
+          <Hero store={store} t={t} onInfo={() => go("info")} onReview={() => go("review")} langPill={<LangPill langs={langs} lang={lang} setLang={setLang} />} />
+          {store.features?.social_links && store.social_links?.length > 0 && <div className="px-4 mt-3"><SocialIcons links={store.social_links} onOpen={track} /></div>}
+        </div>
+      ) : <Header store={store} t={t} go={go} track={track} langPill={<LangPill langs={langs} lang={lang} setLang={setLang} />} />}
       <main key={`${v}-${loc.id}`} className="max-w-3xl mx-auto pt-4 pb-28 sm:pb-6 space-y-5 page-in" data-testid={`store-view-${v}`}>
         <Suspense fallback={fallback}>
           {v === "home" && <HomeView {...ctx} />}
