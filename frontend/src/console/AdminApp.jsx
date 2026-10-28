@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
-import { LayoutDashboard, Store, BookOpen, QrCode, Stamp, MessageSquareQuote, UserCog, ExternalLink, CalendarClock } from "lucide-react";
+import { LayoutDashboard, Store, BookOpen, QrCode, Stamp, MessageSquareQuote, UserCog, ExternalLink, CalendarClock, Images, Sparkles, MessageSquareHeart, Ticket, Megaphone, CalendarCheck, Award, LayoutTemplate, CreditCard, BadgeCheck, Users, BarChart3, ScanLine } from "lucide-react";
 import { AuthProvider, RequireRole, useAuth } from "@/lib/auth";
 import { Shell } from "@/console/Shell";
 import { PageHeader, Badge, Loading, useStore, Empty } from "@/console/kit";
@@ -12,6 +12,25 @@ import StampsManager from "@/console/StampsManager";
 import StoreReviews from "@/console/StoreReviews";
 import Account from "@/console/Account";
 import { fmtDate } from "@/lib/api";
+import Catalogs from "@/console/v3/Catalogs";
+import { FeedbackInbox, Offers, Campaigns, Bookings, Loyalty } from "@/console/v3/Engage";
+import { AiSettings, HomepageBuilder, DynamicQr, Billing, GoogleBusiness, Team, AnalyticsPro } from "@/console/v3/Setup";
+
+const V3 = [
+  ["catalogs", "Catalogs & galleries", Images, "menu_catalog", Catalogs, "Multiple catalogs, item galleries and details."],
+  ["insights", "Advanced analytics", BarChart3, "analytics", AnalyticsPro, "Every metric with date filters and exports."],
+  ["ai", "AI & review topics", Sparkles, "ai_assist", AiSettings, "Assistance mode, limits and usage."],
+  ["feedback", "Feedback & complaints", MessageSquareHeart, "feedback", FeedbackInbox, "Private customer feedback tickets."],
+  ["offers", "Offers", Ticket, "offers", Offers, "Create offers and validate redemption codes."],
+  ["loyalty", "Points & customers", Award, "points", Loyalty, "Verified visits, points, tiers and customers."],
+  ["campaigns", "Revisit journeys", Megaphone, "campaigns", Campaigns, "Consent-based customer messages."],
+  ["bookings", "Bookings", CalendarCheck, "bookings", Bookings, "Appointment requests."],
+  ["dynamic-qr", "Dynamic QR", ScanLine, "qr_codes", DynamicQr, "Change destinations without reprinting."],
+  ["homepage", "Homepage & sharing", LayoutTemplate, null, HomepageBuilder, "Section order, direct links and widgets."],
+  ["google-business", "Google Business", BadgeCheck, "google_business", GoogleBusiness, "Published reviews and owner replies."],
+  ["team", "Team", Users, null, Team, "Roles for your store team."],
+  ["billing", "Plan & billing", CreditCard, null, Billing, "Subscription, invoices and payments."],
+];
 
 const FEATURE_LABELS = { reviews: "Reviews", qr_codes: "QR codes", menu_catalog: "Catalog", social_links: "Social links", stamp_cards: "Stamp cards", rewards: "Rewards", customer_auth: "Customer login", analytics: "Analytics", custom_domain: "Custom domain" };
 
@@ -53,6 +72,7 @@ function Inner() {
     f.qr_codes && { id: "qr", to: "/admin/qr", label: "QR codes", icon: QrCode },
     f.stamp_cards && { id: "stamps", to: "/admin/stamps", label: "Stamps & rewards", icon: Stamp },
     f.reviews && { id: "reviews", to: "/admin/reviews", label: "Review templates", icon: MessageSquareQuote },
+    ...V3.filter(([, , , feat]) => !feat || f[feat]).map(([id, label, icon]) => ({ id, to: `/admin/${id}`, label, icon })),
     { id: "account", to: "/admin/account", label: "Account", icon: UserCog },
   ].filter(Boolean);
   const switcher = stores.length > 1 ? (
@@ -72,6 +92,7 @@ function Inner() {
           <Route path="stamps" element={<><PageHeader title="Stamps & rewards" desc="Approve customers, award verified stamps and redeem rewards." /><StampsManager storeId={storeId} store={s} /></>} />
           <Route path="reviews" element={<><PageHeader title="Review templates" desc="Suggestions assigned to your store and their usage." /><StoreReviews storeId={storeId} /></>} />
           <Route path="account" element={<Account />} />
+          {V3.map(([id, label, , , C, desc]) => <Route key={id} path={id} element={<><PageHeader title={label} desc={desc} /><C storeId={storeId} store={s} /></>} />)}
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </Routes>
       )}

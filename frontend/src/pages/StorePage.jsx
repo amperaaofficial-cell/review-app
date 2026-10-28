@@ -1,20 +1,9 @@
-import { useEffect, useState, useCallback } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useEffect, useCallback } from "react";
+import { useParams, useSearchParams, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Store } from "lucide-react";
-import { get, api, sessionId } from "@/lib/api";
+import { get, api, sessionId, API_BASE } from "@/lib/api";
 import { StoreView } from "@/storefront/StoreView";
-
-function useDesktop() {
-  const [d, setD] = useState(() => window.matchMedia("(min-width: 768px)").matches);
-  useEffect(() => {
-    const m = window.matchMedia("(min-width: 768px)");
-    const h = (e) => setD(e.matches);
-    m.addEventListener("change", h);
-    return () => m.removeEventListener("change", h);
-  }, []);
-  return d;
-}
 
 function Skeleton() {
   return (
@@ -28,8 +17,9 @@ function Skeleton() {
 
 export default function StorePage({ byHost }) {
   const params = useParams();
+  const nav = useNavigate();
   const [sp] = useSearchParams();
-  const desktop = useDesktop();
+  const sub = params["*"] || "";
   const hostQ = useQuery({ queryKey: ["resolve", window.location.hostname], queryFn: () => get("/public/resolve", { host: window.location.hostname }), enabled: !!byHost, staleTime: 3600_000 });
   const slug = byHost ? hostQ.data?.slug : params.slug;
   const q = useQuery({ queryKey: ["public-store", slug], queryFn: () => get(`/public/stores/${slug}`), enabled: !!slug, staleTime: 60_000, retry: 1 });
@@ -53,6 +43,14 @@ export default function StorePage({ byHost }) {
       l.href = store.favicon_url || store.logo_url;
     }
     const k = `amp_pv_${store.slug}`;
+    let m = document.querySelector("link[rel='manifest']");
+    if (!m) {
+      m = document.createElement("link");
+      m.rel = "manifest";
+      document.head.appendChild(m);
+    }
+    m.href = `${API_BASE}/public/stores/${store.slug}/manifest.json`;
+    if (store.features?.pwa && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
     if (!sessionStorage.getItem(k)) {
       sessionStorage.setItem(k, "1");
       track("page_view");
@@ -73,8 +71,8 @@ export default function StorePage({ byHost }) {
     );
   }
   return (
-    <div className={desktop ? "min-h-screen" : "min-h-[100dvh] flex flex-col [&>*]:flex-1"}>
-      <StoreView store={store} desktop={desktop} track={track} />
+    <div className="min-h-[100dvh]">
+      <StoreView store={store} track={track} path={sub} onPath={(p) => nav(byHost ? `/${p}` : `/s/${slug}${p ? `/${p}` : ""}`)} />
     </div>
   );
 }

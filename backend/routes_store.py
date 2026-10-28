@@ -242,6 +242,19 @@ class CategoryIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     sort: int = 0
     active: bool = True
+    catalog_id: Optional[str] = None
+    parent_id: Optional[str] = None
+    translations: dict = Field(default_factory=dict)
+
+
+class ImageIn(BaseModel):
+    url: str = Field(max_length=600)
+    alt: Optional[str] = Field(default="", max_length=120)
+
+
+class VariantIn(BaseModel):
+    name: str = Field(max_length=60)
+    price: Optional[float] = Field(default=None, ge=0)
 
 
 class ItemIn(BaseModel):
@@ -254,6 +267,19 @@ class ItemIn(BaseModel):
     active: bool = True
     sort: int = 0
     tags: List[str] = Field(default_factory=list, max_length=10)
+    catalog_id: Optional[str] = None
+    images: List[ImageIn] = Field(default_factory=list, max_length=12)
+    short_description: Optional[str] = Field(default="", max_length=160)
+    ingredients: Optional[str] = Field(default="", max_length=600)
+    allergens: List[str] = Field(default_factory=list, max_length=15)
+    variants: List[VariantIn] = Field(default_factory=list, max_length=20)
+    sizes: List[str] = Field(default_factory=list, max_length=20)
+    colors: List[str] = Field(default_factory=list, max_length=20)
+    discount_price: Optional[float] = Field(default=None, ge=0)
+    featured: bool = False
+    bestseller: bool = False
+    duration: Optional[str] = Field(default="", max_length=40)
+    translations: dict = Field(default_factory=dict)
 
     @field_validator("image_url")
     @classmethod
@@ -283,6 +309,8 @@ async def get_menu(store_id: str, user: dict = Depends(staff)):
 async def add_category(store_id: str, body: CategoryIn, request: Request, user: dict = Depends(staff)):
     store = await menu_store(store_id, user)
     doc = {**body.model_dump(), "store_id": store["_id"], "created_at": now()}
+    doc["catalog_id"] = oid(doc["catalog_id"]) if doc.get("catalog_id") else None
+    doc["parent_id"] = oid(doc["parent_id"]) if doc.get("parent_id") else None
     doc["_id"] = (await db.menu_categories.insert_one(doc)).inserted_id
     await audit(user, "menu.category.create", "menu_category", doc["_id"], store["_id"], request=request)
     return ser(doc)
@@ -291,8 +319,11 @@ async def add_category(store_id: str, body: CategoryIn, request: Request, user: 
 @router.patch("/menu/categories/{cid}")
 async def edit_category(store_id: str, cid: str, body: CategoryIn, request: Request, user: dict = Depends(staff)):
     store = await menu_store(store_id, user)
+    upd = body.model_dump()
+    upd["catalog_id"] = oid(upd["catalog_id"]) if upd.get("catalog_id") else None
+    upd["parent_id"] = oid(upd["parent_id"]) if upd.get("parent_id") else None
     r = await db.menu_categories.find_one_and_update({"_id": oid(cid), "store_id": store["_id"]},
-                                                    {"$set": body.model_dump()}, return_document=ReturnDocument.AFTER)
+                                                    {"$set": upd}, return_document=ReturnDocument.AFTER)
     if not r:
         raise HTTPException(404, "Category not found")
     await audit(user, "menu.category.update", "menu_category", cid, store["_id"], request=request)
@@ -310,13 +341,28 @@ async def del_category(store_id: str, cid: str, request: Request, user: dict = D
     return {"ok": True}
 
 
-async def _item_doc(store, body: ItemIn):
-    d = body.model_dump()
-    if d["category_id"]:
+async def _item_doc(store, body: ItemIn, partial=False):
+    d = body.model_dump(exclude_unset=partial)
+    if d.get("category_id"):
         c = await db.menu_categories.find_one({"_id": oid(d["category_id"]), "store_id": store["_id"]})
         if not c:
             raise HTTPException(400, "Category does not belong to this store")
         d["category_id"] = c["_id"]
+        if not d.get("catalog_id") and c.get("catalog_id"):
+            d["catalog_id"] = str(c["catalog_id"])
+    if d.get("catalog_id"):
+        cat = await db.catalogs.find_one({"_id": oid(d["catalog_id"]), "store_id": store["_id"]})
+        if not cat:
+            raise HTTPException(400, "Catalog does not belong to this store")
+        d["catalog_id"] = cat["_id"]
+    for im in d.get("images") or []:
+        if not (URL_RE.match(im["url"]) or im["url"].startswith("/api/media/file/")):
+            raise HTTPException(422, "Image URLs must be http(s) links or uploaded files")
+    if "translations" in d:
+        d["translations"] = {k: {f: str(v)[:600] for f, v in (val or {}).items() if f in ("name", "description", "short_description")}
+                             for k, val in d["translations"].items() if k in LANGS}
+    if d.get("images"):
+        d["image_url"] = d["images"][0]["url"]
     return d
 
 
@@ -333,7 +379,7 @@ async def add_item(store_id: str, body: ItemIn, request: Request, user: dict = D
 async def edit_item(store_id: str, iid: str, body: ItemIn, request: Request, user: dict = Depends(staff)):
     store = await menu_store(store_id, user)
     r = await db.menu_items.find_one_and_update({"_id": oid(iid), "store_id": store["_id"]},
-                                               {"$set": await _item_doc(store, body)}, return_document=ReturnDocument.AFTER)
+                                               {"$set": await _item_doc(store, body, partial=True)}, return_document=ReturnDocument.AFTER)
     if not r:
         raise HTTPException(404, "Item not found")
     await audit(user, "menu.item.update", "menu_item", iid, store["_id"], request=request)

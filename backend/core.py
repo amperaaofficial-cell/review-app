@@ -18,8 +18,20 @@ db = client[os.environ["DB_NAME"]]
 JWT_ALG = "HS256"
 ACCESS_MIN = 30
 REFRESH_DAYS = 7
+V3_FEATURES = ["ai_assist", "feedback", "offers", "campaigns", "bookings", "google_business", "favorites",
+               "points", "widgets", "page_builder", "notifications"]
 FEATURES = ["reviews", "qr_codes", "menu_catalog", "social_links", "stamp_cards", "rewards",
-            "customer_auth", "analytics", "custom_domain"]
+            "customer_auth", "analytics", "custom_domain"] + V3_FEATURES
+ACTIONS = ["view", "create", "edit", "delete", "publish", "unpublish", "import", "export", "share", "configure", "manage"]
+MODULES = {"profile": None, "branding": None, "languages": None, "reviews": "reviews", "ai": "ai_assist",
+           "menu": "menu_catalog", "catalogs": "menu_catalog", "homepage": None, "loyalty": "stamp_cards",
+           "points": "points", "rewards": "rewards", "feedback": "feedback", "offers": "offers",
+           "marketing": "campaigns", "qr": "qr_codes", "analytics": "analytics", "customers": None, "team": None,
+           "subscription": None, "domains": "custom_domain", "notifications": "notifications", "sharing": None,
+           "bookings": "bookings", "business_profile": "google_business", "widgets": "widgets"}
+LEGACY_PERM = {"profile": "edit_profile", "branding": "edit_branding", "menu": "manage_menu", "catalogs": "manage_menu",
+               "loyalty": "manage_stamps", "rewards": "manage_stamps"}
+STAFF_MODULES = {"loyalty", "points", "rewards", "feedback", "bookings", "offers", "customers"}
 DEFAULT_FEATURES = {f: f in ("reviews", "qr_codes", "social_links", "analytics") for f in FEATURES}
 OWNER_PERMS = ["edit_profile", "edit_branding", "edit_social", "manage_menu", "manage_stamps"]
 DEFAULT_OWNER_PERMS = {p: True for p in OWNER_PERMS}
@@ -220,6 +232,61 @@ def add_months(dt: datetime, months: int) -> datetime:
 async def get_settings() -> dict:
     s = await db.settings.find_one({"_id": "global"})
     return s or {"_id": "global", "cooldown_months": 6, "default_language": "en", "platform_name": "Amperaa Review"}
+
+
+def sub_state(store: dict) -> str:
+    s = store.get("subscription") or {}
+    st = s.get("status") or "legacy"
+    if st in ("active", "trial") and s.get("ends_at"):
+        end = aware(s["ends_at"])
+        if end < now():
+            return "grace" if end + timedelta(days=int(s.get("grace_days", 7))) > now() else "expired"
+    return st
+
+
+async def member_role(store: dict, user: dict) -> str:
+    if user["role"] == "super_admin":
+        return "super_admin"
+    m = await db.store_memberships.find_one({"user_id": user["_id"], "store_id": store["_id"]})
+    return (m or {}).get("role") or "owner"
+
+
+def perm_allowed(store: dict, role: str, module: str, action: str) -> tuple:
+    if role == "super_admin":
+        return True, None
+    feat = MODULES.get(module)
+    if feat and not (store.get("features") or {}).get(feat):
+        return False, f"The '{module}' module is not enabled for this store"
+    if (store.get("action_permissions") or {}).get(module, {}).get(action) is False:
+        return False, f"Super Admin has locked '{action}' for {module}"
+    if action != "view":
+        if sub_state(store) == "expired":
+            return False, "Subscription expired — the console is read-only until renewal"
+        legacy = LEGACY_PERM.get(module)
+        if legacy and not (store.get("owner_permissions") or {}).get(legacy, True):
+            return False, f"Permission '{legacy}' is not granted by Super Admin"
+        if role == "staff" and module not in STAFF_MODULES:
+            return False, "Staff members cannot change this module"
+    return True, None
+
+
+async def authorize(store_id: str, user: dict, module: str, action: str = "view") -> dict:
+    store = await store_access(store_id, user)
+    ok, why = perm_allowed(store, await member_role(store, user), module, action)
+    if not ok:
+        raise HTTPException(403, why)
+    return store
+
+
+async def effective_perms(store: dict, user: dict) -> dict:
+    role = await member_role(store, user)
+    return {"role": role, "subscription": sub_state(store),
+            "perms": {m: {a: perm_allowed(store, role, m, a)[0] for a in ACTIONS} for m in MODULES}}
+
+
+def rand_code(n=8) -> str:
+    import secrets
+    return "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(n))
 
 
 def page_args(page: int, size: int):

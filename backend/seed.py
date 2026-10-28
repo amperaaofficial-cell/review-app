@@ -1,7 +1,7 @@
 import os
 import logging
 from datetime import timedelta
-from core import db, now, hash_password, text_hash, DEFAULT_OWNER_PERMS, FEATURES
+from core import db, now, hash_password, text_hash, DEFAULT_OWNER_PERMS, FEATURES, V3_FEATURES
 
 I18N_TEMPLATES = {
     "hi": {
@@ -50,6 +50,57 @@ async def migrate_v3():
         await db.stores.update_one({"_id": demo["_id"]}, {"$addToSet": {"enabled_languages": {"$each": ["en", "hi", "gu"]}}})
     await db.migrations.update_one({"_id": "v3_demo_languages"}, {"$setOnInsert": {"applied_at": now()}}, upsert=True)
     await db.migrations.update_one({"_id": "v3_backfill"}, {"$setOnInsert": {"applied_at": now()}}, upsert=True)
+    await migrate_v3b(demo)
+
+
+PLANS = [("starter", "Starter", 499, 4990, ["reviews", "qr_codes", "social_links", "analytics", "feedback"], {"ai_monthly": 0, "catalogs": 1, "campaign_messages": 0}),
+         ("growth", "Growth", 1299, 12990, ["reviews", "qr_codes", "social_links", "analytics", "feedback", "menu_catalog", "stamp_cards", "rewards", "customer_auth", "offers", "favorites", "ai_assist"], {"ai_monthly": 300, "catalogs": 3, "campaign_messages": 1000}),
+         ("professional", "Professional", 2499, 24990, [f for f in FEATURES if f not in ("google_business",)], {"ai_monthly": 1500, "catalogs": 10, "campaign_messages": 5000}),
+         ("enterprise", "Enterprise", 4999, 49990, list(FEATURES), {"ai_monthly": 10000, "catalogs": 50, "campaign_messages": 50000}),
+         ("custom", "Custom", 0, 0, [], {})]
+
+TOPICS = {"cafe": [("food_quality", "Food Quality", "खाने की गुणवत्ता", "ખોરાકની ગુણવત્તા"), ("taste", "Taste", "स्वाद", "સ્વાદ"), ("staff", "Staff", "स्टाफ", "સ્ટાફ"),
+                   ("hygiene", "Hygiene", "साफ-सफाई", "સ્વચ્છતા"), ("ambience", "Ambience", "माहौल", "વાતાવરણ"), ("service", "Service", "सेवा", "સેવા"), ("pricing", "Pricing", "कीमत", "કિંમત")],
+          "salon": [("haircut", "Haircut", "हेयरकट", "હેરકટ"), ("staff", "Staff", "स्टाफ", "સ્ટાફ"), ("styling", "Styling", "स्टाइलिंग", "સ્ટાઇલિંગ"),
+                    ("cleanliness", "Cleanliness", "सफाई", "સફાઈ"), ("waiting_time", "Waiting Time", "इंतज़ार का समय", "રાહ જોવાનો સમય")],
+          "medical-clinic": [("staff", "Staff", "स्टाफ", "સ્ટાફ"), ("communication", "Communication", "बातचीत", "વાતચીત"),
+                             ("waiting_time", "Waiting Time", "इंतज़ार का समय", "રાહ જોવાનો સમય"), ("facilities", "Facilities", "सुविधाएँ", "સુવિધાઓ")],
+          "retail-store": [("product_quality", "Product Quality", "प्रोडक्ट क्वालिटी", "પ્રોડક્ટ ગુણવત્તા"), ("price", "Price", "कीमत", "કિંમત"),
+                           ("collection", "Collection", "कलेक्शन", "કલેક્શન"), ("service", "Service", "सेवा", "સેવા"), ("billing", "Billing", "बिलिंग", "બિલિંગ")]}
+
+
+async def migrate_v3b(demo):
+    # Additive and idempotent: only fills missing fields, never overwrites existing values.
+    for s in await db.stores.find({}, {"features": 1}).to_list(10000):
+        missing = {f"features.{f}": False for f in V3_FEATURES if f not in (s.get("features") or {})}
+        if missing:
+            await db.stores.update_one({"_id": s["_id"]}, {"$set": missing})
+    await db.stores.update_many({"subscription": {"$exists": False}}, {"$set": {"subscription": {"plan_key": "legacy", "plan_name": "Legacy", "status": "legacy"}}})
+    await db.stores.update_many({"action_permissions": {"$exists": False}}, {"$set": {"action_permissions": {}}})
+    await db.store_memberships.update_many({"role": {"$exists": False}}, {"$set": {"role": "owner"}})
+    for key, name, m, a, feats, limits in PLANS:
+        await db.plans.update_one({"key": key}, {"$setOnInsert": {"name": name, "monthly_price": m, "annual_price": a, "currency": "INR", "trial_days": 14,
+                                                               "features": {f: f in feats for f in FEATURES}, "limits": limits, "active": True, "created_at": now()}}, upsert=True)
+    for ind, items in TOPICS.items():
+        for key, en, hi, gu in items:
+            await db.review_topics.update_one({"key": key, "industry": ind}, {"$setOnInsert": {
+                "labels": {"en": en, "hi": hi, "gu": gu}, "prompts": {"en": f"What stood out about the {en.lower()}?"}, "ai_context": "",
+                "ratings": [1, 2, 3, 4, 5], "store_ids": [], "active": True, "created_at": now()}}, upsert=True)
+    for s in await db.stores.find({}, {"catalog_label": 1}).to_list(10000):
+        if await db.menu_items.count_documents({"store_id": s["_id"], "catalog_id": {"$exists": False}}, limit=1):
+            c = await db.catalogs.find_one({"store_id": s["_id"], "legacy": True})
+            if not c:
+                c = {"store_id": s["_id"], "name": s.get("catalog_label") or "Menu", "type": "menu", "slug": "main", "description": "",
+                     "translations": {}, "active": True, "sort": 0, "legacy": True, "created_at": now()}
+                c["_id"] = (await db.catalogs.insert_one(c)).inserted_id
+            await db.menu_items.update_many({"store_id": s["_id"], "catalog_id": {"$exists": False}}, {"$set": {"catalog_id": c["_id"]}})
+            await db.menu_categories.update_many({"store_id": s["_id"], "catalog_id": {"$exists": False}}, {"$set": {"catalog_id": c["_id"]}})
+    if demo and not await db.migrations.find_one({"_id": "v3b_demo_modules"}):
+        await db.stores.update_one({"_id": demo["_id"]}, {"$set": {**{f"features.{f}": True for f in V3_FEATURES if f != "google_business"},
+                                                                  "ai": {"mode": "hybrid", "daily_limit": 100, "monthly_limit": 1500, "monthly_budget_usd": 5,
+                                                                         "max_regenerations": 3, "max_tokens": 350}}})
+        await db.migrations.insert_one({"_id": "v3b_demo_modules", "applied_at": now()})
+    await db.migrations.update_one({"_id": "v3b_backfill"}, {"$setOnInsert": {"applied_at": now()}}, upsert=True)
 
 log = logging.getLogger("seed")
 
@@ -136,6 +187,34 @@ async def ensure_indexes():
     await db.media.create_index("store_id")
     await db.audit_logs.create_index([("created_at", -1)])
     await db.audit_logs.create_index("store_id")
+    await db.catalogs.create_index([("store_id", 1), ("slug", 1)], unique=True)
+    await db.menu_items.create_index([("store_id", 1), ("catalog_id", 1)])
+    await db.review_topics.create_index([("key", 1), ("industry", 1)])
+    await db.ai_usage_events.create_index([("store_id", 1), ("created_at", -1)])
+    await db.ai_usage_events.create_index([("store_id", 1), ("session_id", 1)])
+    await db.feedback_tickets.create_index([("store_id", 1), ("updated_at", -1)])
+    await db.feedback_tickets.create_index("customer_id")
+    await db.offers.create_index("store_id")
+    await db.offer_redemptions.create_index([("store_id", 1), ("code", 1)], unique=True)
+    await db.offer_redemptions.create_index([("offer_id", 1), ("customer_id", 1)])
+    await db.loyalty_accounts.create_index([("store_id", 1), ("customer_id", 1)], unique=True)
+    await db.loyalty_transactions.create_index("key", unique=True)
+    await db.loyalty_transactions.create_index([("store_id", 1), ("created_at", -1)])
+    await db.favorites.create_index([("store_id", 1), ("customer_id", 1), ("kind", 1), ("ref_id", 1)], unique=True)
+    await db.customer_collections.create_index("share_id", unique=True)
+    await db.customer_prefs.create_index([("store_id", 1), ("customer_id", 1)], unique=True)
+    await db.notifications.create_index([("customer_id", 1), ("created_at", -1)])
+    await db.campaigns.create_index([("store_id", 1), ("status", 1)])
+    await db.delivery_logs.create_index([("store_id", 1), ("created_at", -1)])
+    await db.qr_links.create_index("code", unique=True)
+    await db.bookings.create_index([("store_id", 1), ("preferred_at", -1)])
+    await db.plans.create_index("key", unique=True)
+    await db.invoices.create_index("store_id")
+    await db.payment_orders.create_index("order_id", unique=True)
+    await db.password_resets.create_index("token_hash", unique=True)
+    await db.password_resets.create_index("expires_at", expireAfterSeconds=0)
+    await db.users.create_index("google_sub", unique=True, sparse=True)
+    await db.gbp_reviews.create_index([("store_id", 1), ("review_id", 1)], unique=True)
 
 
 async def upsert_user(email, password, name, role):

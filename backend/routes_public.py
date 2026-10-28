@@ -14,7 +14,7 @@ PUBLIC_FIELDS = ["name", "slug", "industry", "description", "welcome_message", "
                  "website", "address", "maps_url", "hours", "google_review_url", "logo_url", "favicon_url",
                  "cover_url", "gallery", "primary_color", "secondary_color", "default_language", "catalog_label", "currency", "enabled_languages", "show_amperaa_branding"]
 EVENT_TYPES = {"page_view", "qr_visit", "rating_select", "regenerate", "google_open", "own_review_open",
-               "directions_open", "contact_open", "social_open"}
+               "directions_open", "contact_open", "social_open", "item_view", "catalog_view", "share", "pwa_install", "copy_failed", "topic_select"}
 
 
 async def live_store(slug: str) -> dict:
@@ -45,6 +45,8 @@ async def public_payload(store: dict) -> dict:
         p = await db.stamp_programs.find_one({"store_id": store["_id"]})
         out["stamp_program"] = ser({k: p.get(k) for k in ("target", "reward_description", "conditions", "active",
                                                           "active_from", "active_to")}) if p else None
+    from routes_v3_public import v3_payload
+    await v3_payload(store, out)
     return out
 
 
@@ -105,10 +107,13 @@ class SuggestIn(BaseModel):
     exclude_ids: List[str] = Field(default_factory=list, max_length=300)
     language: Optional[str] = Field(default=None, max_length=10)
     regenerate: bool = False
+    topics: List[str] = Field(default_factory=list, max_length=8)
 
 
-async def sample_eligible(store, rating, language, exclude):
+async def sample_eligible(store, rating, language, exclude, topics=None):
     match = {"active": True, "rating": rating, "language": language, **template_scope(store)}
+    if topics:
+        match["tags"] = {"$in": topics}
     if exclude:
         match["_id"] = {"$nin": exclude}
     pipe = [{"$match": match},
@@ -134,7 +139,10 @@ async def suggestions(slug: str, body: SuggestIn, request: Request):
             exclude.append(oid(i))
         except HTTPException:
             pass
-    items, remaining = await sample_eligible(store, body.rating, lang, exclude)
+    topics = [t[:40] for t in body.topics]
+    items, remaining = await sample_eligible(store, body.rating, lang, exclude, topics)
+    if topics and not items:
+        items, remaining = await sample_eligible(store, body.rating, lang, exclude)
     cycled = False
     if not items and exclude:
         items, remaining = await sample_eligible(store, body.rating, lang, [])

@@ -7,6 +7,9 @@ const StorePage = lazy(() => import("@/pages/StorePage"));
 const Login = lazy(() => import("@/pages/Login"));
 const AdminApp = lazy(() => import("@/console/AdminApp"));
 const SuperApp = lazy(() => import("@/console/SuperApp"));
+const Extra = lazy(() => import("@/pages/Extra"));
+const ResetPassword = lazy(() => import("@/pages/Extra").then((m) => ({ default: m.ResetPassword })));
+const SharedCollection = lazy(() => import("@/pages/Extra").then((m) => ({ default: m.SharedCollection })));
 
 function Fallback() {
   return (
@@ -22,11 +25,14 @@ export default function App() {
       <Suspense fallback={<Fallback />}>
         <Routes>
           <Route path="/" element={isPlatformHost() ? <Navigate to="/login" replace /> : <StorePage byHost />} />
-          <Route path="/s/:slug" element={<StorePage />} />
+          <Route path="/s/:slug/*" element={<StorePage />} />
+          <Route path="/embed/:slug/:module" element={<Extra />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/c/:shareId" element={<SharedCollection />} />
           <Route path="/login" element={<Login />} />
           <Route path="/admin/*" element={<AdminApp />} />
           <Route path="/super/*" element={<SuperApp />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={isPlatformHost() ? <Navigate to="/" replace /> : <StorePage byHost />} />
         </Routes>
       </Suspense>
       <Toaster position="top-right" toastOptions={{ style: { borderRadius: 4, border: "1px solid #DFE7F2", fontFamily: "inherit" } }} />
