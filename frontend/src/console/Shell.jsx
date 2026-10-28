@@ -31,10 +31,11 @@ export function Shell({ items, label, headerExtra, children }) {
     nav("/login");
   };
   const brand = (c) => (
-    <div className={`h-16 flex items-center gap-2 px-4 border-b border-[#DFE7F2] ${c ? "justify-center px-0" : ""}`}>
+    <a href="https://amperaa.com" target="_blank" rel="noopener noreferrer" title="Amperaa — Technology Solutions" data-testid="amperaa-brand-link"
+      className={`h-16 flex items-center gap-2 px-4 border-b border-[#DFE7F2] hover:bg-[#F8FAFF] transition-colors ${c ? "justify-center px-0" : ""}`}>
       <span className="h-8 w-8 rounded-[4px] bg-[#2563EB] grid place-items-center text-white text-sm font-extrabold shrink-0">A</span>
-      {!c && <div className="min-w-0"><p className="text-sm font-extrabold leading-tight">Amperaa</p><p className="text-[10px] uppercase tracking-wider text-[#64748B] font-semibold">{label}</p></div>}
-    </div>
+      {!c && <div className="min-w-0"><p className="text-sm font-extrabold leading-tight">Amperaa <span className="text-[10px] font-semibold text-[#64748B]">Technology Solutions</span></p><p className="text-[10px] uppercase tracking-wider text-[#64748B] font-semibold">{label}</p></div>}
+    </a>
   );
   return (
     <div className="min-h-screen app-bg flex">

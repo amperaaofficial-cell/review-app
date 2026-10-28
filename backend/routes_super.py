@@ -20,8 +20,8 @@ sa = require_roles("super_admin")
 
 
 @router.get("/dashboard")
-async def dashboard(days: int = 30, user: dict = Depends(sa)):
-    a = await build_analytics({}, days)
+async def dashboard(days: int = 30, start: Optional[str] = None, end: Optional[str] = None, user: dict = Depends(sa)):
+    a = await build_analytics({}, days, start, end)
     top = await db.analytics_events.aggregate([
         {"$match": {"type": "page_view", "created_at": {"$gte": now() - timedelta(days=min(max(days, 1), 365))}}}, {"$group": {"_id": "$store_id", "n": {"$sum": 1}}},
         {"$sort": {"n": -1}}, {"$limit": 5},
@@ -308,6 +308,8 @@ def parse_csv(raw: bytes):
             err = "Text must be at least 10 characters"
         if not err and len(txt) > 1500:
             err = "Text exceeds 1500 characters"
+        if not err and (r.get("language") or "en").lower() not in ("en", "hi", "gu"):
+            err = "Language must be en, hi or gu"
         tags = [t for t in (r.get("tags", "").replace("|", ";").split(";")) if t.strip()]
         rows.append({"line": i, "rating": rating, "text": txt, "language": (r.get("language") or "en").lower()[:10],
                      "tags": tags, "industry": r.get("industry", ""), "error": err})

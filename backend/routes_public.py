@@ -12,7 +12,7 @@ router = APIRouter(prefix="/api/public")
 
 PUBLIC_FIELDS = ["name", "slug", "industry", "description", "welcome_message", "email", "phone", "whatsapp",
                  "website", "address", "maps_url", "hours", "google_review_url", "logo_url", "favicon_url",
-                 "cover_url", "gallery", "primary_color", "secondary_color", "default_language", "catalog_label", "currency"]
+                 "cover_url", "gallery", "primary_color", "secondary_color", "default_language", "catalog_label", "currency", "enabled_languages", "show_amperaa_branding"]
 EVENT_TYPES = {"page_view", "qr_visit", "rating_select", "regenerate", "google_open", "own_review_open",
                "directions_open", "contact_open", "social_open"}
 
@@ -126,6 +126,8 @@ async def suggestions(slug: str, body: SuggestIn, request: Request):
     if not (store.get("features") or {}).get("reviews"):
         raise HTTPException(403, "Reviews are not enabled")
     lang = body.language or store.get("default_language") or "en"
+    if lang not in (store.get("enabled_languages") or [store.get("default_language") or "en"]):
+        raise HTTPException(422, "This language is not enabled for this store")
     exclude = []
     for i in body.exclude_ids:
         try:

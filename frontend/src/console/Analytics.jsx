@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid, BarChart, Bar, Legend } from "recharts";
 import { Eye, QrCode, Star, Copy, ExternalLink } from "lucide-react";
-import { get } from "@/lib/api";
+import { get, errMsg } from "@/lib/api";
 import { Stat, Loading, FeatureOff } from "@/console/kit";
 
 const SERIES = [
@@ -13,12 +13,37 @@ const SERIES = [
 ];
 const tip = { contentStyle: { borderRadius: 4, border: "1px solid #DFE7F2", fontSize: 12 } };
 
-export function DaysPicker({ days, setDays }) {
+export function useRange() {
+  const [r, setR] = useState(() => JSON.parse(sessionStorage.getItem("amp_range") || "null") || { days: 30 });
+  const set = (v) => {
+    sessionStorage.setItem("amp_range", JSON.stringify(v));
+    setR(v);
+  };
+  const params = r.custom ? { start: r.start, end: r.end } : { days: r.days };
+  return [r, set, params];
+}
+
+export function DateFilter({ value, onChange, bounds }) {
+  const [s, setS] = useState(value.start || bounds?.start || "");
+  const [e, setE] = useState(value.end || bounds?.end || "");
+  const min = bounds?.min || undefined;
+  const max = bounds?.max || undefined;
   return (
-    <div className="inline-flex p-1 bg-white border border-[#DFE7F2] rounded-[4px]" data-testid="days-picker">
-      {[7, 30, 90].map((d) => (
-        <button key={d} onClick={() => setDays(d)} data-testid={`days-${d}`} className={`h-7 px-3 text-xs font-semibold rounded-[3px] ${days === d ? "bg-[#2563EB] text-white" : "text-[#475569]"}`}>{d}d</button>
-      ))}
+    <div className="flex flex-wrap items-center gap-2 justify-end" data-testid="date-filter">
+      <div className="inline-flex p-1 bg-white border border-[#DFE7F2] rounded-[4px]">
+        {[7, 30, 90].map((d) => (
+          <button key={d} onClick={() => onChange({ days: d })} data-testid={`days-${d}`} className={`h-7 px-3 text-xs font-semibold rounded-[3px] ${!value.custom && value.days === d ? "bg-[#2563EB] text-white" : "text-[#475569]"}`}>{d}d</button>
+        ))}
+        <button onClick={() => onChange({ ...value, custom: true, start: s || bounds?.start, end: e || bounds?.end })} data-testid="days-custom" className={`h-7 px-3 text-xs font-semibold rounded-[3px] ${value.custom ? "bg-[#2563EB] text-white" : "text-[#475569]"}`}>Custom</button>
+      </div>
+      {value.custom && (
+        <div className="flex items-center gap-1.5">
+          <input type="date" className="inp h-8 w-[150px]" min={min} max={e || max} value={s} onChange={(x) => setS(x.target.value)} data-testid="date-start" />
+          <span className="text-xs text-[#64748B]">to</span>
+          <input type="date" className="inp h-8 w-[150px]" min={s || min} max={max} value={e} onChange={(x) => setE(x.target.value)} data-testid="date-end" />
+          <button className="btn-primary btn-sm" disabled={!s || !e || s > e} onClick={() => onChange({ custom: true, start: s, end: e })} data-testid="date-apply">Apply</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -70,12 +95,14 @@ export function AnalyticsView({ data }) {
 }
 
 export function StoreAnalytics({ storeId, store, isSuper }) {
-  const [days, setDays] = useState(30);
-  const q = useQuery({ queryKey: ["analytics", storeId, days], queryFn: () => get(`/stores/${storeId}/analytics`, { days }), enabled: isSuper || !!store?.features?.analytics });
+  const [range, setRange, params] = useRange();
+  const q = useQuery({ queryKey: ["analytics", storeId, params], queryFn: () => get(`/stores/${storeId}/analytics`, params), enabled: isSuper || !!store?.features?.analytics, retry: false });
   if (!isSuper && store && !store.features?.analytics) return <FeatureOff feature="analytics" />;
   return (
     <div className="space-y-4">
-      <div className="flex justify-end"><DaysPicker days={days} setDays={setDays} /></div>
+      <DateFilter value={range} onChange={setRange} bounds={q.data?.range} />
+      {q.data?.range && <p className="text-xs text-[#64748B] text-right" data-testid="range-label">Showing {q.data.range.start} → {q.data.range.end}{q.data.range.min ? ` · store active from ${q.data.range.min}` : ""}</p>}
+      {q.isError && <div className="card p-3 text-sm text-[#B91C1C]" data-testid="range-error">{errMsg(q.error)}</div>}
       {q.isLoading || !q.data ? <Loading rows={6} /> : <AnalyticsView data={q.data} />}
     </div>
   );

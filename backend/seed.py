@@ -1,7 +1,55 @@
 import os
 import logging
 from datetime import timedelta
-from core import db, now, hash_password, verify_password, text_hash, DEFAULT_FEATURES, DEFAULT_OWNER_PERMS, FEATURES
+from core import db, now, hash_password, text_hash, DEFAULT_OWNER_PERMS, FEATURES
+
+I18N_TEMPLATES = {
+    "hi": {
+        5: ["बहुत बढ़िया अनुभव रहा। स्टाफ बहुत विनम्र था और सब कुछ साफ-सुथरा था।", "शानदार सेवा और अच्छी क्वालिटी। मैं ज़रूर दोबारा आऊँगा।",
+            "टीम ने बहुत अच्छे से मदद की, माहौल भी बहुत अच्छा लगा।", "हर चीज़ समय पर और बेहतरीन तरीके से हुई। पूरी टीम को धन्यवाद!"],
+        4: ["कुल मिलाकर अच्छा अनुभव रहा, बस थोड़ा इंतज़ार करना पड़ा।", "सेवा अच्छी थी और जगह साफ थी। थोड़ा और तेज़ हो सकता है।",
+            "अच्छी क्वालिटी और सही दाम। मैं फिर से आना चाहूँगा।", "स्टाफ मददगार था, अनुभव काफ़ी अच्छा रहा।"],
+        3: ["अनुभव ठीक-ठाक रहा। कुछ चीज़ें अच्छी थीं, कुछ में सुधार की ज़रूरत है।", "सेवा औसत थी, इंतज़ार थोड़ा लंबा था।",
+            "क्वालिटी ठीक थी लेकिन कुछ खास नहीं लगा।", "स्टाफ विनम्र था, पर सेवा और बेहतर हो सकती है।"],
+        2: ["इस बार अनुभव उम्मीद के मुताबिक नहीं रहा। सेवा धीमी थी।", "क्वालिटी पहले से कम लगी, थोड़ी निराशा हुई।",
+            "काफ़ी देर इंतज़ार करना पड़ा और कोई जानकारी नहीं दी गई।", "साफ-सफाई और ध्यान देने में सुधार की ज़रूरत है।"],
+        1: ["बहुत खराब अनुभव रहा। मेरी समस्या का कोई समाधान नहीं हुआ।", "स्टाफ का व्यवहार ठीक नहीं था और सेवा बहुत धीमी थी।",
+            "इस बार की विज़िट से बहुत निराशा हुई।", "सेवा स्वीकार्य नहीं थी, उम्मीद है प्रबंधन ध्यान देगा।"],
+    },
+    "gu": {
+        5: ["ખૂબ જ સરસ અનુભવ રહ્યો. સ્ટાફ ખૂબ નમ્ર હતો અને બધું સ્વચ્છ હતું.", "ઉત્તમ સેવા અને સારી ગુણવત્તા. હું ચોક્કસ ફરી આવીશ.",
+            "ટીમે ખૂબ સરસ રીતે મદદ કરી, વાતાવરણ પણ સુંદર હતું.", "બધું સમયસર અને શ્રેષ્ઠ રીતે થયું. આખી ટીમનો આભાર!"],
+        4: ["એકંદરે સારો અનુભવ રહ્યો, ફક્ત થોડી રાહ જોવી પડી.", "સેવા સારી હતી અને જગ્યા સ્વચ્છ હતી. થોડી ઝડપ વધે તો ઉત્તમ.",
+            "સારી ગુણવત્તા અને યોગ્ય કિંમત. ફરી આવવાનું ગમશે.", "સ્ટાફ મદદરૂપ હતો, અનુભવ ઘણો સારો રહ્યો."],
+        3: ["અનુભવ ઠીકઠાક રહ્યો. કેટલીક બાબતો સારી હતી, કેટલીકમાં સુધારાની જરૂર છે.", "સેવા સરેરાશ હતી, રાહ થોડી લાંબી હતી.",
+            "ગુણવત્તા ઠીક હતી પણ ખાસ યાદગાર નહોતી.", "સ્ટાફ નમ્ર હતો, પણ સેવા વધુ સારી થઈ શકે."],
+        2: ["આ વખતે અનુભવ અપેક્ષા મુજબ ન રહ્યો. સેવા ધીમી હતી.", "ગુણવત્તા પહેલા કરતાં ઓછી લાગી, થોડી નિરાશા થઈ.",
+            "ઘણી રાહ જોવી પડી અને કોઈ માહિતી આપવામાં ન આવી.", "સ્વચ્છતા અને ધ્યાન આપવામાં સુધારાની જરૂર છે."],
+        1: ["ખૂબ ખરાબ અનુભવ રહ્યો. મારી સમસ્યાનો કોઈ ઉકેલ ન આવ્યો.", "સ્ટાફનું વર્તન યોગ્ય ન હતું અને સેવા ખૂબ ધીમી હતી.",
+            "આ મુલાકાતથી ખૂબ નિરાશા થઈ.", "સેવા સ્વીકાર્ય ન હતી, આશા છે મેનેજમેન્ટ ધ્યાન આપશે."],
+    },
+}
+
+
+async def migrate_v3():
+    # Additive, idempotent backfill: only sets fields that are missing.
+    for s in await db.stores.find({"enabled_languages": {"$exists": False}}, {"default_language": 1}).to_list(10000):
+        await db.stores.update_one({"_id": s["_id"]}, {"$set": {"enabled_languages": [s.get("default_language") or "en"]}})
+    await db.stores.update_many({"show_amperaa_branding": {"$exists": False}}, {"$set": {"show_amperaa_branding": True}})
+    await db.stores.update_many({"timezone": {"$exists": False}}, {"$set": {"timezone": "Asia/Kolkata"}})
+    demo = await db.stores.find_one({"slug": "amperaa-demo"}, {"_id": 1})
+    sa = await db.users.find_one({"role": "super_admin"}, {"_id": 1})
+    for lang, by_rating in I18N_TEMPLATES.items():
+        for rating, texts in by_rating.items():
+            for t in texts:
+                await db.review_templates.update_one({"hash": text_hash(t)}, {"$setOnInsert": {
+                    "text": t, "rating": rating, "language": lang, "industry": "", "tags": ["general"], "source": "global",
+                    "is_global": True, "store_ids": [demo["_id"]] if demo else [], "active": True,
+                    "created_by": sa["_id"] if sa else None, "created_at": now()}}, upsert=True)
+    if demo and not await db.migrations.find_one({"_id": "v3_demo_languages"}):
+        await db.stores.update_one({"_id": demo["_id"]}, {"$addToSet": {"enabled_languages": {"$each": ["en", "hi", "gu"]}}})
+    await db.migrations.update_one({"_id": "v3_demo_languages"}, {"$setOnInsert": {"applied_at": now()}}, upsert=True)
+    await db.migrations.update_one({"_id": "v3_backfill"}, {"$setOnInsert": {"applied_at": now()}}, upsert=True)
 
 log = logging.getLogger("seed")
 
@@ -97,8 +145,6 @@ async def upsert_user(email, password, name, role):
         r = await db.users.insert_one({"email": email, "name": name, "role": role, "active": True, "token_version": 0,
                                        "password_hash": hash_password(password), "created_at": now()})
         return r.inserted_id
-    if not verify_password(password, u["password_hash"]):
-        await db.users.update_one({"_id": u["_id"]}, {"$set": {"password_hash": hash_password(password)}})
     return u["_id"]
 
 
@@ -121,6 +167,7 @@ async def seed_all():
     if store:
         await db.store_memberships.update_one({"user_id": owner_id, "store_id": store["_id"]},
                                               {"$setOnInsert": {"role": "owner", "created_at": now()}}, upsert=True)
+        await migrate_v3()
         return
     features = {f: True for f in FEATURES}
     features["custom_domain"] = False
@@ -164,4 +211,5 @@ async def seed_all():
     await db.stamp_programs.update_one({"store_id": sid}, {"$setOnInsert": {
         "target": 6, "reward_description": "Free coffee of your choice", "conditions": "One stamp per verified purchase above ₹150.",
         "expiry_days": 180, "active_from": None, "active_to": None, "active": True, "updated_at": now()}}, upsert=True)
+    await migrate_v3()
     log.info("Seeded demo store")
