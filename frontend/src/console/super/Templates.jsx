@@ -56,7 +56,7 @@ function TemplateForm({ t, stores, cats, onDone }) {
       <Field label="Text"><textarea rows={4} className="inp" required minLength={10} value={f.text} onChange={(e) => set("text", e.target.value)} data-testid="template-text-input" /></Field>
       <div className="grid grid-cols-3 gap-3">
         <Field label="Rating"><select className="inp" value={f.rating} onChange={(e) => set("rating", e.target.value)} data-testid="template-rating-select">{[5, 4, 3, 2, 1].map((r) => <option key={r} value={r}>{r}★</option>)}</select></Field>
-        <Field label="Language"><input className="inp" value={f.language} onChange={(e) => set("language", e.target.value)} data-testid="template-language-input" /></Field>
+        <Field label="Language"><select className="inp" value={f.language} onChange={(e) => set("language", e.target.value)} data-testid="template-language-input"><option value="en">English</option><option value="hi">Hindi</option><option value="gu">Gujarati</option></select></Field>
         <Field label="Industry"><select className="inp" value={f.industry} onChange={(e) => set("industry", e.target.value)} data-testid="template-industry-select"><option value="">Any</option>{cats.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}</select></Field>
       </div>
       <Field label="Tags" hint="Comma separated"><input className="inp" value={f.tags} onChange={(e) => set("tags", e.target.value)} data-testid="template-tags-input" /></Field>

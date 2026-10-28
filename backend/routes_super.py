@@ -5,6 +5,7 @@ import os
 import secrets
 from typing import Optional, List
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 import httpx
 from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File, Form
 from pydantic import BaseModel, Field, EmailStr
@@ -22,8 +23,10 @@ sa = require_roles("super_admin")
 @router.get("/dashboard")
 async def dashboard(days: int = 30, start: Optional[str] = None, end: Optional[str] = None, user: dict = Depends(sa)):
     a = await build_analytics({}, days, start, end)
+    since = datetime.fromisoformat(a["range"]["start"]).replace(tzinfo=ZoneInfo("Asia/Kolkata"))
+    until = datetime.fromisoformat(a["range"]["end"]).replace(tzinfo=ZoneInfo("Asia/Kolkata")) + timedelta(days=1)
     top = await db.analytics_events.aggregate([
-        {"$match": {"type": "page_view", "created_at": {"$gte": now() - timedelta(days=min(max(days, 1), 365))}}}, {"$group": {"_id": "$store_id", "n": {"$sum": 1}}},
+        {"$match": {"type": "page_view", "created_at": {"$gte": since, "$lt": until}}}, {"$group": {"_id": "$store_id", "n": {"$sum": 1}}},
         {"$sort": {"n": -1}}, {"$limit": 5},
         {"$lookup": {"from": "stores", "localField": "_id", "foreignField": "_id", "as": "s"}},
         {"$project": {"n": 1, "name": {"$arrayElemAt": ["$s.name", 0]}}}]).to_list(5)
@@ -104,6 +107,7 @@ async def create_store(body: StoreCreate, request: Request, user: dict = Depends
     doc = {"features": dict(DEFAULT_FEATURES), "owner_permissions": dict(DEFAULT_OWNER_PERMS), "status": "active",
            "primary_color": "#2563EB", "secondary_color": "#0F172A", "social_links": [], "gallery": [],
            "default_language": settings.get("default_language", "en"), "catalog_label": "Menu",
+           "enabled_languages": [settings.get("default_language", "en")], "show_amperaa_branding": True, "timezone": "Asia/Kolkata",
            **data, "created_at": now(), "updated_at": now(), "created_by": user["_id"]}
     try:
         doc["_id"] = (await db.stores.insert_one(doc)).inserted_id
@@ -183,7 +187,7 @@ async def del_cat(cid: str, request: Request, user: dict = Depends(sa)):
 class TemplateIn(BaseModel):
     text: str = Field(min_length=10, max_length=1500)
     rating: int = Field(ge=1, le=5)
-    language: str = Field(default="en", max_length=10)
+    language: str = Field(default="en", pattern="^(en|hi|gu)$")
     industry: Optional[str] = Field(default="", max_length=60)
     tags: List[str] = Field(default_factory=list, max_length=15)
     is_global: bool = True

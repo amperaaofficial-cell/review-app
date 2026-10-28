@@ -9,7 +9,7 @@ import { PageHeader, Loading, Badge, Empty, Pager, Field, TableWrap, Stat } from
 import { AnalyticsView, DateFilter, useRange } from "@/console/Analytics";
 
 export function SuperDashboard() {
-  const [range, setRange, params] = useRange();
+  const [range, setRange, params] = useRange("super");
   const q = useQuery({ queryKey: ["super-dash", params], queryFn: () => get("/super/dashboard", params), retry: false });
   const d = q.data;
   return (

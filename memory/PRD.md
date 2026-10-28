@@ -16,6 +16,8 @@ Super Admin (platform operator), Store owner (any industry), Customer (anonymous
 - 2026-10-20: Image uploads switched to built-in Emergent object storage (logo, cover, favicon, menu). Images are checked and converted to WebP on the server, served publicly through the API, and deleted images are hidden rather than erased. R2 is still supported when its credentials are set. Tested end to end (iteration_2).
 
 ## Backlog
+- v3 upgrade (see docs/AMPERAA_V3_MASTER_PLAN.md and AMPERAA_V3_PROGRESS.md). Session 1 done: seed password safety, credentials removed from tests, EN/HI/GU library + language pill, customer header icons, Amperaa attribution, store-bounded custom date filter, specification.txt (hosting).
+- v3 next: Google sign-in (needs a client ID), AI review drafts, multi-image catalogs + deep links, plans/entitlements, loyalty/feedback/offers, Razorpay, Google Business Profile.
 - P0: add Cloudflare for SaaS credentials and reverse-proxy setup for custom domains
 - P1: AlertDialog/DatePicker polish instead of native confirm/date inputs; keep the review state when the viewport crosses the breakpoint
 - P2: multi-language templates UI, gallery section on the customer page, Lighthouse measurement

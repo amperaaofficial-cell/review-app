@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid, BarChart, Bar, Legend } from "recharts";
 import { Eye, QrCode, Star, Copy, ExternalLink } from "lucide-react";
@@ -13,10 +13,11 @@ const SERIES = [
 ];
 const tip = { contentStyle: { borderRadius: 4, border: "1px solid #DFE7F2", fontSize: 12 } };
 
-export function useRange() {
-  const [r, setR] = useState(() => JSON.parse(sessionStorage.getItem("amp_range") || "null") || { days: 30 });
+export function useRange(scope) {
+  const key = `amp_range_${scope}`;
+  const [r, setR] = useState(() => JSON.parse(sessionStorage.getItem(key) || "null") || { days: 30 });
   const set = (v) => {
-    sessionStorage.setItem("amp_range", JSON.stringify(v));
+    sessionStorage.setItem(key, JSON.stringify(v));
     setR(v);
   };
   const params = r.custom ? { start: r.start, end: r.end } : { days: r.days };
@@ -28,6 +29,12 @@ export function DateFilter({ value, onChange, bounds }) {
   const [e, setE] = useState(value.end || bounds?.end || "");
   const min = bounds?.min || undefined;
   const max = bounds?.max || undefined;
+  useEffect(() => {
+    if (value.custom || !bounds) return;
+    setS(bounds.start);
+    setE(bounds.end);
+  }, [bounds, value.custom]);
+  const bad = !s || !e || s > e || (min && s < min) || (max && e > max);
   return (
     <div className="flex flex-wrap items-center gap-2 justify-end" data-testid="date-filter">
       <div className="inline-flex p-1 bg-white border border-[#DFE7F2] rounded-[4px]">
@@ -41,7 +48,7 @@ export function DateFilter({ value, onChange, bounds }) {
           <input type="date" className="inp h-8 w-[150px]" min={min} max={e || max} value={s} onChange={(x) => setS(x.target.value)} data-testid="date-start" />
           <span className="text-xs text-[#64748B]">to</span>
           <input type="date" className="inp h-8 w-[150px]" min={s || min} max={max} value={e} onChange={(x) => setE(x.target.value)} data-testid="date-end" />
-          <button className="btn-primary btn-sm" disabled={!s || !e || s > e} onClick={() => onChange({ custom: true, start: s, end: e })} data-testid="date-apply">Apply</button>
+          <button className="btn-primary btn-sm" disabled={bad} onClick={() => onChange({ custom: true, start: s, end: e })} data-testid="date-apply">Apply</button>
         </div>
       )}
     </div>
@@ -95,7 +102,7 @@ export function AnalyticsView({ data }) {
 }
 
 export function StoreAnalytics({ storeId, store, isSuper }) {
-  const [range, setRange, params] = useRange();
+  const [range, setRange, params] = useRange(`store_${storeId}`);
   const q = useQuery({ queryKey: ["analytics", storeId, params], queryFn: () => get(`/stores/${storeId}/analytics`, params), enabled: isSuper || !!store?.features?.analytics, retry: false });
   if (!isSuper && store && !store.features?.analytics) return <FeatureOff feature="analytics" />;
   return (
@@ -103,7 +110,9 @@ export function StoreAnalytics({ storeId, store, isSuper }) {
       <DateFilter value={range} onChange={setRange} bounds={q.data?.range} />
       {q.data?.range && <p className="text-xs text-[#64748B] text-right" data-testid="range-label">Showing {q.data.range.start} → {q.data.range.end}{q.data.range.min ? ` · store active from ${q.data.range.min}` : ""}</p>}
       {q.isError && <div className="card p-3 text-sm text-[#B91C1C]" data-testid="range-error">{errMsg(q.error)}</div>}
-      {q.isLoading || !q.data ? <Loading rows={6} /> : <AnalyticsView data={q.data} />}
+      {q.isError ? (
+        <button className="btn-outline btn-sm" onClick={() => setRange({ days: 30 })} data-testid="range-reset">Reset to last 30 days</button>
+      ) : q.isLoading || !q.data ? <Loading rows={6} /> : <AnalyticsView data={q.data} />}
     </div>
   );
 }
