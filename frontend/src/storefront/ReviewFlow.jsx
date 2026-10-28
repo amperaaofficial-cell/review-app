@@ -49,8 +49,10 @@ function Keywords({ topics, lang, sel, setSel, t }) {
 }
 
 function Generating({ t }) {
+  const ref = useRef(null);
+  useEffect(() => { ref.current?.scrollIntoView?.({ behavior: "smooth", block: "center" }); }, []);
   return (
-    <div className="card p-5 overflow-hidden relative ai-card" role="status" aria-live="polite" data-testid="review-generating">
+    <div ref={ref} className="card p-5 overflow-hidden relative ai-card" role="status" aria-live="polite" data-testid="review-generating">
       <div className="flex items-center gap-3">
         <span className="ai-orb h-11 w-11 rounded-full grid place-items-center text-white shrink-0"><Sparkles size={20} /></span>
         <div className="min-w-0">
