@@ -1,0 +1,43 @@
+{
+  "summary": "Tested the v3 session-1 upgrade on backend and UI. Backend: the new pytest file test_v3_i18n_analytics.py passes 16/16 (hi/gu suggestions come back in Devanagari/Gujarati script, fr returns 422, disabling a language per store returns 422 for it, language/default/timezone validation, branding flag on the public page, owner gets 403 on v3 super-only fields, analytics 7/30/90/custom with 422 out of range and bad format, super dashboard custom range, template language filter, CSV fr row invalid). Regression: test_amperaa_api.py + test_core.py 27/28 pass, plus 1 flaky fixture setup error that passes on rerun. Seed safety checked by hand: changed the owner password to a temp value, restarted the backend, the temp password still worked and the original did not. Restored Prince@123123, restarted again, both logins work and the user ids did not change. UI at 375px and 1440px: the language pill shows English/हिंदी/ગુજરાતી, UI strings and suggestions switch language, and the choice survives a reload. Header Info opens address/directions/4 social links and the back button works. The header star opens the review tab. Bottom nav is Review/Menu/Stamps with no Info tab. Attribution links to amperaa.com. Branding toggle OFF hides the attribution on the public page and ON brings it back (restored ON). Console brand link goes to amperaa.com. Store admin and super analytics filters work. Review library language pills filter correctly (hi 20, gu 20). Sample CSV has hi/gu rows. CSV preview marks the fr row INVALID. Copy flow, QR, menu, stamps, reviews and profile pages load without errors.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/super/dashboard", "issue": "top_stores ignores the custom start/end range and always uses now()-days. With a custom range the 'Top stores' card does not match the totals."},
+      {"endpoint": "POST /api/super/templates, PATCH /api/super/templates/{id}", "issue": "TemplateIn.language is only max_length=10 and is not checked against en/hi/gu (the CSV import does check it). A manual template with language 'fr' or 'Hindi' is saved and will never be served. The UI field is free text."},
+      {"endpoint": "POST /api/super/stores", "issue": "New stores are created without enabled_languages/show_amperaa_branding/timezone unless sent in the request; migrate_v3 only backfills at startup. The code reads them with defaults so it works, but the data is inconsistent until the next restart."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Analytics useRange (sessionStorage 'amp_range')", "issue": "One range key is shared by the super dashboard and every store's analytics. After Super applies a custom range on Platform overview (e.g. 2026-09-01→2026-10-28), opening /super/stores/{demo}/analytics shows the error 'Date range must be between 2026-10-19 and 2026-10-28' and the skeleton keeps loading. The same happens between stores with different start dates. Fix: key the range by scope/store id, or clamp/clear a custom range to bounds when it does not fit.", "selector": "[data-testid='range-error']", "priority": "MEDIUM"},
+      {"component": "DateFilter", "issue": "When Custom is clicked, the date-start/date-end inputs are empty because the local state s/e is set once before bounds load, even though the query uses bounds.start/end. Sync state with bounds through useEffect.", "selector": "[data-testid='date-start'],[data-testid='date-end']", "priority": "LOW"},
+      {"component": "DateFilter", "issue": "Typing a date outside min/max (e.g. 2020-01-01) leaves Apply enabled. The backend correctly returns 422 and the error appears, but the charts are replaced by an endless skeleton (Loading is shown whenever !q.data). Disable Apply when the date is outside min/max, and show the error without the skeleton.", "selector": "[data-testid='date-apply']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Customer page (hi/gu)", "issues": ["StampSection is not translated: it gets no t(), so it stays English in Hindi/Gujarati mode", "The info back button reads 'Store information' with a back arrow, so it looks like a heading rather than 'Back'", "Switching language remounts ReviewFlow (key={lang}), so the chosen star rating and suggestions are lost"]},
+      {"screen": "Analytics date filter", "issues": ["Uses the browser's native <input type=date> instead of the shadcn Calendar/Popover date picker"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_v3_i18n_analytics.py", "/app/backend/tests/seed_safety_check.py", "/app/test_reports/pytest/pytest_v3.xml", "/app/test_reports/pytest/pytest_regression_it3.xml"],
+  "action_items": [
+    "Scope the analytics range in sessionStorage per view (super overview vs each store id), or reset a custom range that falls outside the store bounds",
+    "DateFilter: sync start/end inputs with bounds on Custom, and disable Apply when outside min/max",
+    "Validate template language (en/hi/gu) in TemplateIn and use a select in the template form",
+    "Super dashboard top_stores should use the same since/until window as the custom range",
+    "Optional: translate StampSection; keep the rating when the language changes"
+  ],
+  "critical_code_review_comments": [
+    "Hindi/Gujarati pools are only 4 templates per rating, with a global 6-month cooldown per copy, so hi/gu will run out quickly in production. The super admin needs to import more.",
+    "Admin live preview LangPill writes the same localStorage key (amp_lang_{slug}) as the real customer page. Harmless, but the preview changes the admin's own customer-page language.",
+    "Password hashes are argon2 ($argon2...), not bcrypt $2b$. This is acceptable and stronger; the playbook item does not apply.",
+    "upsert_user intentionally never updates existing passwords (as requested). This means rotating SUPER_ADMIN_PASSWORD in .env has no effect; document this for ops."
+  ],
+  "updated_files": ["/app/backend/tests/test_v3_i18n_analytics.py (new)", "/app/backend/tests/seed_safety_check.py (new helper)"],
+  "success_rate": {"backend": "100% (16/16 new; regression 27/28, 1 flaky fixture setup passes on rerun)", "frontend": "~90% (all requested flows pass; analytics range key-sharing bug + DateFilter UX issues)"},
+  "seed_data_creation": "Created TEST_V3 Lang store (test-v3-*). Afterwards removed from MongoDB all test-* stores (5) with their memberships/menu/stamp programs/domains, pulled their ids from templates, and deleted 2 test* customer/store_admin users. One English 5★ demo template was copied in the UI copy test and is now in cooldown. The demo store was left at en/hi/gu, branding ON, Asia/Kolkata, active. Owner password restored to the original and verified after a restart.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with REACT_APP_BACKEND_URL exported. pytest.ini adds -n/--dist loadscope (xdist). test_amperaa_api.py::TestDomainsMedia sometimes fails fixture setup with a 409 slug conflict under xdist and passes when rerun alone. The demo store name is currently 'Amperaa Business' (it was already like that before testing). Demo store id 6ad75d5c0a1e341d48685f07, SA id ...f05, owner id ...f06. seed_safety_check.py has the steps ids/change/login_temp/restore; always run restore."
+}

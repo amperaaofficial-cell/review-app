@@ -1,0 +1,135 @@
+{
+  "project_name": "Amperaa Review",
+  "app_type": "Hybrid Fullstack Enterprise SaaS Dashboard + Mobile Web App",
+  "archetype": "Swiss & Clean Enterprise Glassmorphism (2026 Edition)",
+  "visual_theme": {
+    "mode": "Light (Clean Blue & White with Minimal Translucency)",
+    "aesthetic": "Premium 2026 enterprise SaaS, subtle frosted glass surfaces, precise 8px grid, sharp 4px border radius, high functional density",
+    "background": "#F6F9FE",
+    "surface": "#FFFFFF",
+    "surface_glass": "rgba(255, 255, 255, 0.85)",
+    "glass_blur": "backdrop-blur-md",
+    "primary": "#2563EB",
+    "primary_hover": "#1D4ED8",
+    "primary_light": "#EFF6FF",
+    "dark_text": "#0F172A",
+    "secondary_text": "#64748B",
+    "muted_text": "#94A3B8",
+    "border": "#DFE7F2",
+    "border_focus": "#2563EB",
+    "card_radius": "rounded-[4px]",
+    "button_radius": "rounded-[4px]",
+    "badge_radius": "rounded-[3px]",
+    "forbidden_colors": ["#7351B7", "#1B93A4", "Heavy bright neon gradients", "Full-screen dark mode forced on customer storefronts"]
+  },
+  "typography": {
+    "heading_font": "'Plus Jakarta Sans', 'Outfit', sans-serif",
+    "body_font": "'Inter', 'DM Sans', sans-serif",
+    "mono_font": "'JetBrains Mono', 'Fira Code', monospace",
+    "scale": {
+      "h1": "text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-[#0F172A]",
+      "h2": "text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-[#0F172A]",
+      "h3": "text-lg sm:text-xl font-semibold text-[#0F172A]",
+      "h4": "text-base font-semibold text-[#0F172A]",
+      "body": "text-sm sm:text-base text-[#64748B] leading-relaxed",
+      "body_dense": "text-xs sm:text-sm text-[#0F172A] leading-normal",
+      "caption": "text-xs text-[#94A3B8] font-medium tracking-wide",
+      "mono_code": "font-mono text-xs text-[#2563EB] bg-[#EFF6FF] px-1.5 py-0.5 rounded-[3px]"
+    }
+  },
+  "spacing_and_layout": {
+    "system": "Strict 8px grid system (p-2, p-4, p-6, p-8, p-12, gap-4, gap-6)",
+    "container_padding": "px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto",
+    "sidebar_width": "w-64 collapsed:w-16 transition-all duration-300",
+    "top_header_height": "h-16",
+    "mobile_bottom_nav_height": "h-16",
+    "card_padding": "p-5 sm:p-6",
+    "table_padding": "px-4 py-3"
+  },
+  "image_urls": {
+    "hero_cafe": "https://images.unsplash.com/photo-1529676468696-f3a47aba7d5d?crop=entropy&cs=srgb&fm=jpg&q=85&w=800",
+    "hero_storefront": "https://images.unsplash.com/photo-1595245761073-0eb3ca3f179c?crop=entropy&cs=srgb&fm=jpg&q=85&w=800",
+    "hero_retail": "https://images.unsplash.com/photo-1646624867902-b970108e9137?crop=entropy&cs=srgb&fm=jpg&q=85&w=800",
+    "store_logo_default": "https://images.unsplash.com/photo-1523475472560-d2df97ec485c?crop=entropy&cs=srgb&fm=jpg&q=85&w=200",
+    "avatar_user": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?crop=entropy&cs=srgb&fm=jpg&q=85&w=150"
+  },
+  "panels_architecture": {
+    "customer_panel": {
+      "route": "/s/:slug",
+      "target_device": "Mobile-First (320px - 430px optimal, responsive to desktop container frame)",
+      "header_hero": "Store logo thumbnail, store name in H2 font-bold, subtle store category tag, customizable accent border, optional ambient banner image",
+      "star_selector": "1 to 5 interactable animated star rating bar with hover/touch states and instant feedback micro-copy ('We regret your experience', 'Average', 'Good', 'Very Good!', 'Exceptional!')",
+      "review_suggestions": "3 AI-assisted review card prompts with dynamic tone tags ('Friendly & Fast', 'Detailed Experience', 'Short & Sweet'), 'Regenerate' button, 'Edit' modal/inline input, and 'Copy Text' button with toast feedback",
+      "google_cta": "High-contrast primary CTA button 'Open Google Review' linking directly to store's place_id / write review URL, plus secondary 'Write your own review' toggle area",
+      "store_info_drawer": "Address with 'Get Directions' Google Maps link, operating hours, phone, email, website link, and social media icon chips (Instagram, Facebook, WhatsApp)",
+      "menu_catalog": "Filterable catalog grid/list of items (e.g. Special Espresso, Avocado Toast) with prices and tags",
+      "loyalty_stamp_card": "Interactive digital stamp card (e.g., 5/10 stamps collected) with customer email login/auth modal, reward claim trigger, and pending approval indicator",
+      "mobile_bottom_nav": "Sticky bottom bar with tab items: Review, Menu, Stamps, Store Info"
+    },
+    "store_admin_panel": {
+      "route": "/admin",
+      "layout": "Collapsible left sidebar + fixed glass top header + breadcrumbs + fluid main container",
+      "dashboard_analytics": "Recharts charts showing daily QR Code Scans, Page Visits, Rating Taps (1-5 star breakdown), Copy Actions, and Google Link Conversions with date range pickers (7d, 30d, custom)",
+      "store_profile_manager": "Form to edit store name, slug, address, phone, Google Review URL, brand primary color, logo uploader, banner image, and social media links",
+      "menu_crud": "Table & drawer/dialog for adding, editing, deleting menu items with title, price, category, photo URL, and active toggle",
+      "qr_generator": "Custom QR code generator with downloadable PNG/SVG options, logo inlay toggle, and printable table tent template generator",
+      "stamp_management": "Stamp request queue (Approve/Reject), manual stamp granting modal for customer email, active reward redemption log",
+      "review_history": "Usage history logs showing generated reviews, copy count, and rating distribution",
+      "account_settings": "Admin user profile, email update, password reset"
+    },
+    "super_admin_panel": {
+      "route": "/super",
+      "layout": "Enterprise Admin Command Center layout with top metric banners, global navigation, and split-screen live preview controls",
+      "global_analytics": "Total Stores, Active Tenants, Total Scans, Total Google Reviews Generated, System Conversion Rate",
+      "store_crud_split_screen": {
+        "left_column": "Store Configuration Form (Slug, Name, Category, Custom Color, Google Place ID, Feature Toggles, Stamp Program status)",
+        "right_column": "Sticky Live Mobile Device Simulator showing exact real-time Customer Panel (/s/:slug) rendered with live state sync and desktop/mobile frame switcher toggle"
+      },
+      "store_categories": "Category management list (Cafes, Restaurants, Salon & Spa, Automotive, Retail, Dental)",
+      "review_templates_library": "Template library CRUD with tags ('Positive', 'Service', 'Atmosphere', 'Speed'), tone filters, CSV import modal with preview & sample template download, bulk assign to stores",
+      "cooldown_and_limits": "Usage quotas, AI generation limits per store per month, rate limiting controls",
+      "feature_flags": "Toggle feature matrices per store tier (Stamp Cards Enabled, Menu Enabled, AI Custom Tone, White Label Custom Domain)",
+      "custom_domains": "Custom domain routing table with DNS verification status badge (Active, Pending CNAME, Error) and verification re-test button",
+      "audit_logs_and_activity": "Global system audit logs table with search, timestamp, admin user, action type, and IP address"
+    },
+    "shared_auth": {
+      "route": "/login",
+      "design": "Centered glassmorphism card on #F6F9FE background, single login form for Customer loyalty, Store Admin, and Super Admin with role switcher toggle tabs and demo one-click credentials"
+    }
+  },
+  "component_patterns": {
+    "buttons": "Default height h-9 or h-10, rounded-[4px], font-medium text-sm, shadow-sm hover:shadow transition-all duration-150 active:scale-[0.98]",
+    "cards": "bg-white border border-[#DFE7F2] rounded-[4px] shadow-[0_1px_3px_rgba(15,23,42,0.04)] hover:border-[#CBD5E1]",
+    "glass_panels": "bg-white/85 backdrop-blur-md border border-[#DFE7F2] rounded-[4px]",
+    "tables": "W-full text-left text-xs sm:text-sm border-collapse, headers bg-[#F8FAFC] border-b border-[#DFE7F2] text-[#64748B] font-semibold py-3 px-4, rows hover:bg-[#F1F5F9]/50 transition-colors border-b border-[#E2E8F0]",
+    "inputs": "h-9 rounded-[4px] border border-[#DFE7F2] bg-white px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:border-transparent placeholder:text-[#94A3B8]",
+    "badges": "inline-flex items-center px-2 py-0.5 rounded-[3px] text-xs font-semibold uppercase tracking-wider",
+    "modals": "Fixed inset-0 z-50 bg-[#0F172A]/40 backdrop-blur-sm flex items-center justify-center p-4",
+    "toasts": "Sonner toast placed top-right with custom border-[#DFE7F2] and clean enterprise typography"
+  },
+  "test_id_conventions": {
+    "rule": "Every interactive element (button, link, input, select, tab, star rating, card CTA, table action, modal trigger) MUST include data-testid",
+    "examples": [
+      "data-testid='customer-star-5'",
+      "data-testid='suggested-review-copy-btn-0'",
+      "data-testid='open-google-review-btn'",
+      "data-testid='regenerate-review-btn'",
+      "data-testid='admin-sidebar-menu-crud'",
+      "data-testid='admin-qr-download-png'",
+      "data-testid='super-store-create-btn'",
+      "data-testid='super-live-preview-mobile-toggle'",
+      "data-testid='csv-import-submit-btn'",
+      "data-testid='login-submit-btn'"
+    ]
+  },
+  "instructions_to_main_agent": [
+    "1. Maintain strict consistent styling: rounded-[4px] everywhere, primary color #2563EB, background #F6F9FE, subtle borders #DFE7F2.",
+    "2. Ensure all 3 panels (/s/:slug, /admin, /super) are fully navigable and feature-complete within ONE React frontend application.",
+    "3. Build the customer storefront (/s/:slug) with top mobile experience: star selector, dynamic 3 review suggestion cards, instant copy button with Sonner toast, open Google link button, stamp card module, and menu catalog tab.",
+    "4. Build the Super Admin store editor with live side-by-side preview: left form updates store state instantly reflected on the right sticky mobile simulator.",
+    "5. Use Recharts for all analytics charts in Store Admin and Super Admin with smooth animations and tooltips.",
+    "6. Include mock CSV sample download and interactive CSV upload parsing preview for review templates.",
+    "7. Include QR Code generation (rendering actual SVG/Canvas QR using qrcode.react or lightweight QR generator) with PNG/SVG download actions.",
+    "8. Add data-testid attributes to all buttons, inputs, tabs, and interactive elements across all 3 panels."
+  ]
+}
