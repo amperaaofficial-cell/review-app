@@ -13,7 +13,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 from core import db, client
 from seed import ensure_indexes, seed_all
-import routes_auth, routes_public, routes_store, routes_super, routes_media
+import routes_auth, routes_public, routes_store, routes_super, routes_media, routes_v3_store, routes_v3_public, routes_v3_super
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title="Amperaa Review API")
@@ -27,7 +27,7 @@ app.add_middleware(CORSMiddleware, allow_origins=[o for o in origins if o != "*"
 
 @app.middleware("http")
 async def csrf_origin_guard(request: Request, call_next):
-    if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.cookies.get("access_token"):
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and (request.cookies.get("access_token") or request.cookies.get("refresh_token")):
         origin = request.headers.get("origin")
         if origin:
             host = urlparse(origin).netloc
@@ -43,7 +43,8 @@ async def csrf_origin_guard(request: Request, call_next):
     return resp
 
 
-for r in (routes_auth.router, routes_public.router, routes_store.router, routes_super.router, routes_media.router):
+for r in (routes_auth.router, routes_public.router, routes_store.router, routes_super.router, routes_media.router,
+          routes_v3_store.router, routes_v3_public.router, routes_v3_super.router):
     app.include_router(r)
 
 

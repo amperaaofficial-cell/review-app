@@ -11,6 +11,10 @@ const SAMPLE = `rating,text,language,tags,industry
 3,"It was okay. Some things were good, a few could be better.",en,average,
 2,"Service was slower than expected and nobody updated me.",en,wait;service,salon
 1,"Very disappointing visit, my issue was not resolved.",en,complaint,
+5,"बहुत अच्छा अनुभव, स्टाफ विनम्र और जगह साफ थी।",hi,service,
+3,"अनुभव ठीक रहा, सेवा और तेज़ हो सकती है।",hi,average,
+5,"ખૂબ સરસ અનુભવ, સ્ટાફ મદદરૂપ અને જગ્યા સ્વચ્છ હતી.",gu,service,
+2,"સેવા ધીમી હતી અને રાહ લાંબી જોવી પડી.",gu,wait,
 `;
 
 export function StoreMulti({ stores, value, onChange, testid = "store-multi" }) {
@@ -52,7 +56,7 @@ function TemplateForm({ t, stores, cats, onDone }) {
       <Field label="Text"><textarea rows={4} className="inp" required minLength={10} value={f.text} onChange={(e) => set("text", e.target.value)} data-testid="template-text-input" /></Field>
       <div className="grid grid-cols-3 gap-3">
         <Field label="Rating"><select className="inp" value={f.rating} onChange={(e) => set("rating", e.target.value)} data-testid="template-rating-select">{[5, 4, 3, 2, 1].map((r) => <option key={r} value={r}>{r}★</option>)}</select></Field>
-        <Field label="Language"><input className="inp" value={f.language} onChange={(e) => set("language", e.target.value)} data-testid="template-language-input" /></Field>
+        <Field label="Language"><select className="inp" value={f.language} onChange={(e) => set("language", e.target.value)} data-testid="template-language-input"><option value="en">English</option><option value="hi">Hindi</option><option value="gu">Gujarati</option></select></Field>
         <Field label="Industry"><select className="inp" value={f.industry} onChange={(e) => set("industry", e.target.value)} data-testid="template-industry-select"><option value="">Any</option>{cats.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}</select></Field>
       </div>
       <Field label="Tags" hint="Comma separated"><input className="inp" value={f.tags} onChange={(e) => set("tags", e.target.value)} data-testid="template-tags-input" /></Field>
@@ -195,11 +199,17 @@ export default function Templates() {
           <button className="btn-outline" onClick={() => setModal({ type: "assign" })} data-testid="bulk-assign-btn"><Link2 /> Bulk assign</button>
           <button className="btn-primary" onClick={() => setModal({ type: "form" })} data-testid="add-template-btn"><Plus /> Add template</button>
         </>} />
+      <div className="flex flex-wrap gap-2 mb-3" data-testid="language-departments">
+        {[["", "All languages"], ["en", "English library"], ["hi", "हिंदी Hindi library"], ["gu", "ગુજરાતી Gujarati library"]].map(([k, l]) => (
+          <button key={k || "all"} onClick={() => setF("language", k)} data-testid={`lang-dept-${k || "all"}`}
+            className={`h-8 px-3.5 rounded-full text-xs font-semibold border transition-colors ${flt.language === k ? "bg-[#2563EB] text-white border-transparent" : "bg-white border-[#DFE7F2] text-[#334155] hover:border-[#B8C7DC]"}`}>{l}</button>
+        ))}
+      </div>
       <div className="card p-3 mb-4 grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-2" data-testid="template-filters">
         <input className="inp col-span-2" placeholder="Search text" value={flt.q} onChange={(e) => setF("q", e.target.value)} data-testid="filter-q" />
         <select className="inp" value={flt.rating} onChange={(e) => setF("rating", e.target.value)} data-testid="filter-rating"><option value="">All ratings</option>{[5, 4, 3, 2, 1].map((r) => <option key={r} value={r}>{r}★</option>)}</select>
         <select className="inp" value={flt.industry} onChange={(e) => setF("industry", e.target.value)} data-testid="filter-industry"><option value="">Any industry</option>{cats.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}</select>
-        <input className="inp" placeholder="Language" value={flt.language} onChange={(e) => setF("language", e.target.value)} data-testid="filter-language" />
+        <select className="inp" value={flt.language} onChange={(e) => setF("language", e.target.value)} data-testid="filter-language"><option value="">Any language</option><option value="en">English</option><option value="hi">Hindi</option><option value="gu">Gujarati</option></select>
         <select className="inp" value={flt.store_id} onChange={(e) => setF("store_id", e.target.value)} data-testid="filter-store"><option value="">Any store</option>{stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         <select className="inp" value={flt.usage} onChange={(e) => setF("usage", e.target.value)} data-testid="filter-usage"><option value="">Any usage</option><option value="available">Available</option><option value="cooldown">In cooldown</option><option value="never">Never used</option></select>
       </div>

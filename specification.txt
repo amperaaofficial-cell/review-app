@@ -1,0 +1,61 @@
+AMPERAA REVIEW — HOSTING & SERVER SPECIFICATION
+================================================
+
+1. WHAT THIS APP NEEDS TO RUN
+-----------------------------
+- Frontend: React (static build after `yarn build`), served by Nginx or a static host/CDN.
+- Backend: Python 3.11 FastAPI (uvicorn/gunicorn), port 8001, stateless (can run several copies).
+- Database: MongoDB 7 (MongoDB Atlas recommended).
+- Image storage: Emergent built-in object storage today; Cloudflare R2 (free 10 GB) later.
+- HTTPS (free Let's Encrypt or Cloudflare) and a reverse proxy that sends /api/* to the backend
+  and everything else to the frontend build. This same-origin setup keeps login cookies working,
+  including on custom domains.
+
+2. EMERGENT HOSTING (WHAT THIS APP USES TODAY)
+---------------------------------------------
+- Each deployed Emergent app runs in a Kubernetes container. The preview pod currently has
+  about 2 vCPU and 4–8 GB RAM, shared between frontend, backend and a local MongoDB.
+- Production deployment on Emergent is the simplest option: one click, HTTPS and domain included,
+  billed in Emergent credits. Confirm current resources and pricing with Emergent support.
+
+3. RECOMMENDED VPS (SELF-HOSTED, FAST LIKE EMERGENT)
+----------------------------------------------------
+Minimum (up to about 50 stores and a few thousand visits per day):
+  - 2 vCPU, 4 GB RAM, 80 GB NVMe SSD, Ubuntu 24.04 LTS, 1 Gbps network, India or Singapore region
+Recommended (about 50–500 stores, heavy QR traffic):
+  - 4 vCPU, 8 GB RAM, 160 GB NVMe SSD, Ubuntu 24.04 LTS
+Large (500+ stores): 8 vCPU, 16 GB RAM, plus a separate managed MongoDB Atlas cluster (M10+).
+
+Good VPS providers. Prices are approximate, check before buying:
+  - Hetzner Cloud (CPX21 3 vCPU/4 GB about €8/month; CPX31 4 vCPU/8 GB about €15/month)
+    Best price/performance. Datacenters in Germany, Finland, USA and Singapore.
+  - DigitalOcean (Basic Premium 2 vCPU/4 GB about $28/month; Bangalore region, low latency in India)
+  - Vultr High Frequency (2 vCPU/4 GB about $24/month; Mumbai/Bangalore regions)
+  - Hostinger VPS KVM 2 (2 vCPU/8 GB about ₹600–800/month; India region) — very budget friendly
+  - AWS Lightsail (2 vCPU/4 GB about $24/month; Mumbai region)
+Best value for an India audience: Hostinger KVM 2 or DigitalOcean Bangalore.
+Best global performance per rupee: Hetzner CPX31 (choose the Singapore region for India).
+
+Software stack on the VPS:
+  - Nginx (reverse proxy + gzip/brotli + static files), Certbot for SSL
+  - Python 3.11 venv + gunicorn -k uvicorn.workers.UvicornWorker -w 3 server:app --bind 127.0.0.1:8001
+  - systemd service (or Docker Compose) for the backend
+  - MongoDB: use Atlas (free M0 512 MB to start, M10 when larger) instead of installing it locally
+  - Optional: Cloudflare free plan in front (CDN, DDoS protection, caching for /static and images)
+  - Daily backups: Atlas backups or mongodump to object storage
+
+4. MANAGED HOSTING ALTERNATIVE (NO SERVER ADMIN)
+------------------------------------------------
+  - Frontend: Cloudflare Pages / Vercel / Netlify (free tier is enough)
+  - Backend: Render (Starter $7/month), Railway (about $5–10/month usage) or Fly.io
+  - Database: MongoDB Atlas M0 free (512 MB) → M10 (about $57/month) when needed
+  - Note: the frontend and API must share one domain (proxy /api) so cookies work.
+
+5. ENVIRONMENT VARIABLES
+------------------------
+See /app/.env.example. Never commit real secrets. Set them on the server only.
+
+6. SHARED HOSTING
+-----------------
+Classic cPanel shared hosting (GoDaddy, Hostinger web hosting, etc.) CANNOT run this app
+because it needs a long-running Python process. Use a VPS, Emergent or managed Python hosting.

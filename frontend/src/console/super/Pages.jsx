@@ -6,15 +6,16 @@ import { toast } from "sonner";
 import { api, get, errMsg, fmtDate, fmtDateTime } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { PageHeader, Loading, Badge, Empty, Pager, Field, TableWrap, Stat } from "@/console/kit";
-import { AnalyticsView, DaysPicker } from "@/console/Analytics";
+import { AnalyticsView, DateFilter, useRange } from "@/console/Analytics";
 
 export function SuperDashboard() {
-  const [days, setDays] = useState(30);
-  const q = useQuery({ queryKey: ["super-dash", days], queryFn: () => get("/super/dashboard", { days }) });
+  const [range, setRange, params] = useRange("super");
+  const q = useQuery({ queryKey: ["super-dash", params], queryFn: () => get("/super/dashboard", params), retry: false });
   const d = q.data;
   return (
     <div>
-      <PageHeader title="Platform overview" desc="Global engagement across every store." actions={<DaysPicker days={days} setDays={setDays} />} />
+      <PageHeader title="Platform overview" desc="Global engagement across every store." actions={<DateFilter value={range} onChange={setRange} bounds={q.data?.range} />} />
+      {q.isError && <div className="card p-3 mb-4 text-sm text-[#B91C1C]">{errMsg(q.error)}</div>}
       {!d ? <Loading rows={8} /> : (
         <div className="space-y-4">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 stagger">

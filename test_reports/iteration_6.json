@@ -1,0 +1,27 @@
+{
+  "summary": "Frontend-only test of the redesigned customer review tab (/s/amperaa-demo/review) on mobile (390px) and desktop (1920px), plus the admin live preview. All 7 requested items passed. Hero header (store-hero, store-name, header-review-btn, header-info-btn, language pill) is shown on the review tab with no store-header. Social icons (4) appear right after the welcome message, above the review section. Home, explore, rewards and account tabs show the sticky store-header and no hero. Before a star is picked there are no keyword chips and no generate button. After a star, 7 chips appear and the generate button stays disabled until a chip is selected. The generating animation shows (about 2.2s end to end), then 3 radio options with 0 copy buttons. Selecting an option sets aria-checked, puts the exact text on the clipboard, and shows the copied badge and copied-hint. With clipboard failure simulated (writeText rejects, execCommand returns false), the error toast appears, there is no badge, and no /copy request is sent. Generate again returns different texts. Switching to Hindi while options are shown regenerates them in Hindi (this fixes the iteration_5 gap). open-google-review-btn href equals google_review_url, target is _blank, and a new tab opens. In the admin Profile & branding live preview the review tab shows the hero and social icons, generates the sample options, and shows the 'Preview only' toast on select. No page errors anywhere.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Admin Profile & branding", "issues": ["'Changes saved and live' toast fired twice just from opening the page with no edits. Looks like autosave runs on mount. Outside the scope of this task, but worth a check."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "(Low) ReviewFlow.generate race: if the user taps a different star while a generate request is in flight, the old request still finishes with setItems/setPhase('ready') and shows suggestions for the previous rating. Guard it with a request id or ref.",
+    "(Low) If the language changes during phase 'generating', lastLang is updated but nothing regenerates, so the options arrive in the old language.",
+    "(Low) Check why the admin profile editor autosaves on mount (duplicate 'Changes saved and live' toasts)."
+  ],
+  "critical_code_review_comments": [
+    "ReviewFlow.jsx: generate() has no stale-response guard (see action items).",
+    "select(): sel stays set (radio checked) after a clipboard failure. That is acceptable UX because the toast explains it."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "100%"},
+  "seed_data_creation": "None. 1 real copy used: rating 5, language hi, text 'बहुत बढ़िया अनुभव रहा। स्टाफ बहुत विनम्र था और सब कुछ साफ-सुथरा था।' (now in the 6-month cooldown). The clipboard-failure test made no copy call.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Review tab uses the Hero from parts.jsx; the lang pill appears once on the review tab. Admin live preview lives in /admin -> nav-profile. Login testids: login-email-input, login-password-input, login-submit-button. To simulate clipboard failure, use add_init_script to override navigator.clipboard.writeText (reject) and document.execCommand (return false)."
+}

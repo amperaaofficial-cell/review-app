@@ -1,0 +1,56 @@
+{
+  "summary": "Retest of the iteration_4 fixes. Backend: the new test_v3_retest_iter5.py passed 6/6, and the regression run of test_v3_phases.py, test_core.py and test_v3_i18n_analytics.py passed 49/49. Frontend (Playwright, desktop and mobile): all 10 requested items verified. One small new gap: switching language on the review tab keeps the star, but the suggestion cards are not reloaded in the new language.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "ReviewFlow (storefront/ReviewFlow.jsx)",
+        "issue": "Switching language after picking a star keeps the star, the rating label (Good to अच्छा) and the topics, which is the requested fix. But the suggestion cards stay in the old language (English text under the Hindi UI). The flow has no useEffect that calls load(rating) when lang changes. The API returns Hindi suggestions for language=hi, so this is front-end only.",
+        "selector": "[data-testid^=suggested-review-card-]",
+        "priority": "LOW"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "Admin Catalogs",
+        "issues": ["Item cards still say '1 images' (pluralisation, carried over from iteration_4)."]
+      },
+      {
+        "screen": "Customer Account",
+        "issues": ["Empty favourites still uses the generic 'Nothing listed here yet.'. Birthday still uses the native input type=date."]
+      }
+    ]
+  },
+  "verified_fixes": [
+    "Gallery: typing a URL with keyboard.type adds 0 images. The Add button adds 1 and clears the input. Enter adds 1 and the modal stays open. Invalid text plus Enter adds nothing. Upload of an 800x800 PNG adds 1. A 1x1 PNG is rejected with 'Image is too small'.",
+    "Prefs delete shows the confirm 'Delete my data at this store?'. Dismissing keeps the data. Accepting removes the favourite from the list straight away, with no reload.",
+    "The prefs language select shows —, English, हिंदी, ગુજરાતી.",
+    "Birthday button is hidden when the prefs birthday is in another month and shown when it is in the current month.",
+    "/s/amperaa-demo/bogus renders store-view-home.",
+    "Review: the star 4 state is kept after switching to hi.",
+    "PUT subscription: ends_at='notadate' gives 422. legacy plus active gives 422. A manual payment with extend_cycle on a legacy subscription keeps status legacy and ends_at stays null.",
+    "Campaign run twice: the first run delivered at least 1, the second returns 409, and the customer has exactly 1 notification.",
+    "QR on a suspended store returns 404 (it returned 302 before the suspend).",
+    "Dynamic QR table shows a Status column with 'Disabled' for soft-deleted links.",
+    "Regression: admin login, /admin/catalogs, /admin/dynamic-qr, super login and /super/control all render."
+  ],
+  "test_report_links": ["/app/backend/tests/test_v3_retest_iter5.py", "/app/test_reports/pytest/pytest_iter5.xml"],
+  "action_items": [
+    "ReviewFlow: when lang changes and rating > 0, reload the suggestions (useEffect on lang calling load(rating)), so the cards match the selected language (LOW)",
+    "Optional: fix '1 images' pluralisation and add a favourites-specific empty message"
+  ],
+  "critical_code_review_comments": [
+    "The ReviewFlow load() callback depends on lang, but nothing triggers it again, so the cards go stale after a language switch.",
+    "Gallery upload goes through MediaInput onChange with an includes('/api/media/file/') check, so uploads auto-add. This works, but it depends on the URL shape."
+  ],
+  "updated_files": ["/app/backend/tests/test_v3_retest_iter5.py"],
+  "success_rate": {"backend": "100%", "frontend": "95%"},
+  "seed_data_creation": "None kept. TEST_ QR links (8) and TEST_ campaigns (6) were deleted from the DB, the test customers were deleted, and the TEST_ Iter5 store was left suspended. The demo store subscription is legacy with ends_at None, and action_permissions is {}.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Campaign audience needs prefs with consent=true and marketing.in_app=true. Run: cd /app/backend/tests && REACT_APP_BACKEND_URL=<url> pytest test_v3_retest_iter5.py -n0. Media upload rejects tiny images, so use an 800x800 PNG. The gallery file input is '[data-testid=gallery-editor] input[type=file]'. AI draft was not called."
+}

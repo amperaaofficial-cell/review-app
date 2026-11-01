@@ -3,9 +3,16 @@ import { Instagram, Facebook, Youtube, Linkedin, Twitter, Globe, MessageCircle, 
 const ICONS = { instagram: Instagram, facebook: Facebook, youtube: Youtube, linkedin: Linkedin, twitter: Twitter, x: Twitter, whatsapp: MessageCircle };
 export const SOCIAL_PLATFORMS = ["instagram", "facebook", "whatsapp", "youtube", "linkedin", "x", "tiktok", "pinterest", "website"];
 
-export function Hero({ store }) {
+export function Hero({ store, t, onInfo, onReview, langPill }) {
   return (
     <header className="relative" data-testid="store-hero">
+      <div className="absolute top-3 inset-x-3 z-10 flex items-center justify-between gap-2">
+        <div className="min-w-0">{langPill}</div>
+        <button onClick={onInfo} aria-label={t("storeInfo")} data-testid="header-info-btn"
+          className="h-10 w-10 shrink-0 grid place-items-center rounded-full glass border border-white/60 text-[#0F172A] shadow-[0_2px_10px_rgba(15,23,42,.12)] hover:scale-105 transition-transform">
+          <Info size={18} />
+        </button>
+      </div>
       <div className="h-36 sm:h-44 w-full overflow-hidden bg-[var(--brand)]">
         {store.cover_url ? (
           <img src={store.cover_url} alt="" className="h-full w-full object-cover" fetchPriority="high" decoding="async" />
@@ -24,7 +31,15 @@ export function Hero({ store }) {
         </div>
         <div className="pb-1 min-w-0">
           {store.industry && <span className="badge bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)]">{store.industry.replace(/-/g, " ")}</span>}
-          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0F172A] truncate mt-1" data-testid="store-name">{store.name || "Business name"}</h1>
+          <div className="flex items-center gap-2 mt-1 min-w-0">
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0F172A] truncate" data-testid="store-name">{store.name || "Business name"}</h1>
+            {store.features?.reviews && (
+              <button onClick={onReview} aria-label={t("writeReview")} data-testid="header-review-btn"
+                className="h-8 w-8 shrink-0 grid place-items-center rounded-full bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)] hover:scale-110 transition-transform">
+                <Star size={15} className="fill-current" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
       {store.welcome_message && <p className="px-4 mt-3 text-sm text-[#475569] leading-relaxed">{store.welcome_message}</p>}
@@ -61,7 +76,7 @@ function Row({ icon: Icon, children, href, onClick, testid }) {
   );
 }
 
-export function InfoSection({ store, track }) {
+export function InfoSection({ store, track, t }) {
   const f = store.features || {};
   return (
     <section className="px-4 space-y-4 fade-up" data-testid="store-info-section">
@@ -73,17 +88,17 @@ export function InfoSection({ store, track }) {
         {store.email && <Row icon={Mail} href={`mailto:${store.email}`} onClick={() => track?.("contact_open", { via: "email" })} testid="store-email">{store.email}</Row>}
         {store.whatsapp && <Row icon={MessageCircle} href={`https://wa.me/${store.whatsapp.replace(/\D/g, "")}`} onClick={() => track?.("contact_open", { via: "whatsapp" })} testid="store-whatsapp">WhatsApp {store.whatsapp}</Row>}
         {store.website && <Row icon={Globe} href={store.website} testid="store-website">{store.website.replace(/^https?:\/\//, "")}</Row>}
-        {!store.address && !store.phone && !store.email && <p className="py-4 text-sm text-[#64748B]">Contact details coming soon.</p>}
+        {!store.address && !store.phone && !store.email && <p className="py-4 text-sm text-[#64748B]">{t("contactSoon")}</p>}
       </div>
       {store.maps_url && (
         <a href={store.maps_url} target="_blank" rel="noopener noreferrer" onClick={() => track?.("directions_open")} data-testid="store-directions-btn"
           className="btn h-11 w-full bg-white border border-[#DFE7F2] text-[#0F172A] hover:border-[var(--brand)]">
-          <Navigation /> Get directions
+          <Navigation /> {t("directions")}
         </a>
       )}
       {f.social_links && store.social_links?.length > 0 && (
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B] mb-2">Follow us</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B] mb-2">{t("followUs")}</p>
           <SocialIcons links={store.social_links} onOpen={track} />
         </div>
       )}
@@ -91,7 +106,7 @@ export function InfoSection({ store, track }) {
   );
 }
 
-export function MenuSection({ store, active, setActive }) {
+export function MenuSection({ store, active, setActive, t }) {
   const menu = store.menu || { categories: [], items: [] };
   const items = menu.items.filter((i) => !active || i.category_id === active);
   return (
@@ -99,7 +114,7 @@ export function MenuSection({ store, active, setActive }) {
       <h2 className="text-base font-bold text-[#0F172A] mb-3">{store.catalog_label || "Menu"}</h2>
       {menu.categories.length > 0 && (
         <div className="flex gap-2 overflow-x-auto no-scrollbar pb-3 -mx-4 px-4">
-          {[{ id: null, name: "All" }, ...menu.categories].map((c) => (
+          {[{ id: null, name: t("all") }, ...menu.categories].map((c) => (
             <button key={c.id || "all"} onClick={() => setActive(c.id)} data-testid={`menu-cat-${c.id || "all"}`}
               className={`h-9 px-3.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap transition-colors ${active === c.id ? "bg-[var(--brand)] text-white border-transparent" : "bg-white border-[#DFE7F2] text-[#334155]"}`}>
               {c.name}
@@ -108,7 +123,7 @@ export function MenuSection({ store, active, setActive }) {
         </div>
       )}
       {items.length === 0 ? (
-        <div className="card p-6 text-center text-sm text-[#64748B]" data-testid="menu-empty">Nothing listed here yet.</div>
+        <div className="card p-6 text-center text-sm text-[#64748B]" data-testid="menu-empty">{t("menuEmpty")}</div>
       ) : (
         <ul className="space-y-2.5">
           {items.map((it) => (
@@ -120,7 +135,7 @@ export function MenuSection({ store, active, setActive }) {
                   {it.price != null && <p className="text-sm font-bold text-[var(--brand)] whitespace-nowrap">{store.currency || ""}{Number(it.price).toLocaleString()}</p>}
                 </div>
                 {it.description && <p className="text-xs text-[#64748B] mt-1 leading-relaxed line-clamp-2">{it.description}</p>}
-                {!it.available && <span className="badge bg-[#F1F5F9] text-[#64748B] mt-1.5">Unavailable</span>}
+                {!it.available && <span className="badge bg-[#F1F5F9] text-[#64748B] mt-1.5">{t("unavailable")}</span>}
               </div>
             </li>
           ))}
@@ -130,13 +145,12 @@ export function MenuSection({ store, active, setActive }) {
   );
 }
 
-export function tabsFor(store) {
+export function tabsFor(store, t) {
   const f = store.features || {};
   return [
-    f.reviews && { key: "review", label: "Review", icon: Star },
+    f.reviews && { key: "review", label: t("review"), icon: Star },
     f.menu_catalog && { key: "menu", label: store.catalog_label || "Menu", icon: BookOpen },
-    f.stamp_cards && f.customer_auth && { key: "stamps", label: "Stamps", icon: Stamp },
-    { key: "info", label: "Info", icon: Info },
+    f.stamp_cards && f.customer_auth && { key: "stamps", label: t("stamps"), icon: Stamp },
   ].filter(Boolean);
 }
 

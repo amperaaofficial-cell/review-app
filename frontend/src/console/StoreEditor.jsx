@@ -16,8 +16,8 @@ const GROUPS = {
   edit_branding: ["logo_url", "favicon_url", "cover_url", "gallery", "primary_color", "secondary_color"],
   edit_social: ["social_links"],
 };
-const SUPER = ["slug", "industry", "features", "owner_permissions", "status", "start_date", "expiry_date", "default_language", "catalog_label", "currency"];
-const NEW = { name: "", slug: "", industry: "cafe", description: "", welcome_message: "", primary_color: "#2563EB", secondary_color: "#0F172A", social_links: [], gallery: [], status: "active", default_language: "en", catalog_label: "Menu", currency: "",
+const SUPER = ["slug", "industry", "features", "owner_permissions", "status", "start_date", "expiry_date", "default_language", "catalog_label", "currency", "enabled_languages", "show_amperaa_branding", "timezone"];
+const NEW = { name: "", slug: "", industry: "cafe", description: "", welcome_message: "", primary_color: "#2563EB", secondary_color: "#0F172A", social_links: [], gallery: [], status: "active", default_language: "en", enabled_languages: ["en"], show_amperaa_branding: true, timezone: "Asia/Kolkata", catalog_label: "Menu", currency: "",
   features: { reviews: true, qr_codes: true, social_links: true, analytics: true, menu_catalog: false, stamp_cards: false, rewards: false, customer_auth: false, custom_domain: false },
   owner_permissions: Object.fromEntries(PERMS.map(([k]) => [k, true])) };
 const dateIn = (d) => (d ? String(d).slice(0, 10) : "");
@@ -190,6 +190,21 @@ export default function StoreEditor({ storeId, mode = "super" }) {
                 <Field label="Review language"><input className="inp" value={f.default_language || "en"} onChange={(e) => set("default_language", e.target.value.toLowerCase())} data-testid="store-language-input" /></Field>
                 <Field label="Catalog label"><input className="inp" value={f.catalog_label || ""} onChange={(e) => set("catalog_label", e.target.value)} data-testid="store-catalog-label-input" /></Field>
                 <Field label="Currency symbol"><input className="inp" value={f.currency || ""} placeholder="₹, $, €" onChange={(e) => set("currency", e.target.value)} data-testid="store-currency-input" /></Field>
+                <Field label="Timezone" hint="Used for analytics day boundaries"><input className="inp" value={f.timezone || "Asia/Kolkata"} onChange={(e) => set("timezone", e.target.value)} data-testid="store-timezone-input" /></Field>
+              </div>
+              <Field label="Customer languages" hint="Customers see a language toggle when more than one is enabled. Default language must be enabled.">
+                <div className="flex flex-wrap gap-4">
+                  {[["en", "English"], ["hi", "हिंदी Hindi"], ["gu", "ગુજરાતી Gujarati"]].map(([k, l]) => (
+                    <label key={k} className="flex items-center gap-2 text-sm cursor-pointer">
+                      <input type="checkbox" checked={(f.enabled_languages || ["en"]).includes(k)} data-testid={`store-lang-${k}`}
+                        onChange={(e) => { const cur = f.enabled_languages || ["en"]; set("enabled_languages", e.target.checked ? [...cur, k] : cur.filter((x) => x !== k)); }} />
+                      {l}
+                    </label>
+                  ))}
+                </div>
+              </Field>
+              <Toggle label="Show 'Powered by Amperaa' attribution" desc="Subtle footer link on the customer page" checked={f.show_amperaa_branding !== false} onChange={(v) => set("show_amperaa_branding", v)} testid="store-amperaa-branding-toggle" />
+              <div className="hidden">
               </div>
             </Section>
             {!storeId && (

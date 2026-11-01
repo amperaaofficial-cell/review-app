@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans+Gujarati:wght@400;600;700&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -66,6 +66,19 @@
 }
 
 .fade-up { animation: fadeUp .35s ease-out both; }
+.page-in { animation: fadeUp .3s cubic-bezier(.2,.7,.2,1) both; }
+.ai-btn { background: linear-gradient(110deg, var(--brand), color-mix(in srgb, var(--brand) 55%, #A855F7), var(--brand)); background-size: 200% 100%; animation: aiShift 3s linear infinite; }
+.ai-card { background: linear-gradient(135deg, #fff, color-mix(in srgb, var(--brand) 6%, #fff)); }
+.ai-orb { background: conic-gradient(from 0deg, var(--brand), #A855F7, #EC4899, var(--brand)); animation: aiSpin 2.2s linear infinite, aiPulse 1.4s ease-in-out infinite; }
+.ai-orb > svg { animation: aiSpin 2.2s linear infinite reverse; }
+.ai-line { background: linear-gradient(90deg, #EEF2F8 0%, color-mix(in srgb, var(--brand) 22%, #fff) 50%, #EEF2F8 100%); background-size: 200% 100%; animation: aiShift 1.2s ease-in-out infinite; }
+.ai-dots::after { content: ""; animation: aiDots 1.2s steps(4) infinite; }
+@keyframes aiShift { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes aiSpin { to { transform: rotate(360deg); } }
+@keyframes aiPulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 40%, transparent); } 50% { box-shadow: 0 0 0 10px transparent; } }
+@keyframes aiDots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+@media (prefers-reduced-motion: reduce) { .ai-btn, .ai-orb, .ai-orb > svg, .ai-line, .ai-dots::after { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .page-in, .fade-up, .stagger > * { animation: none !important; } }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .stagger > * { animation: fadeUp .35s ease-out both; }
 .stagger > *:nth-child(2) { animation-delay: .05s; }

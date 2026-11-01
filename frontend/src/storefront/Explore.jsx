@@ -1,0 +1,139 @@
+import { useState, useEffect, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Heart, Share2, MessageCircle, X, Search, Expand } from "lucide-react";
+import { toast } from "sonner";
+import { api, errMsg } from "@/lib/api";
+import { tr } from "@/storefront/i18n";
+import { ItemCard } from "@/storefront/Home";
+import { useMe, shareLink, storeUrl, waLink, pushRecent, money } from "@/storefront/hooks";
+
+export function ExploreView({ store, t, lang, go, catalogId, track, preview }) {
+  const menu = store.menu || { categories: [], items: [] };
+  const cats = store.catalogs || [];
+  const active = catalogId || (cats.length === 1 ? cats[0].id : null);
+  const [cat, setCat] = useState(null);
+  const [q, setQ] = useState("");
+  useEffect(() => { if (active && !preview) track?.("catalog_view", { catalog_id: active }); }, [active, preview, track]);
+  const categories = menu.categories.filter((c) => !active || !c.catalog_id || c.catalog_id === active);
+  const items = menu.items.filter((i) => (!active || i.catalog_id === active || !i.catalog_id) && (!cat || i.category_id === cat) &&
+    (!q || tr(i, "name", lang).toLowerCase().includes(q.toLowerCase())));
+  const catalog = cats.find((c) => c.id === active);
+  return (
+    <section className="space-y-4" data-testid="explore-section">
+      {cats.length > 1 && (
+        <div className="flex gap-2 overflow-x-auto no-scrollbar px-4">
+          {[{ id: null, name: t("all") }, ...cats].map((c) => (
+            <button key={c.id || "all"} onClick={() => go("explore", c.id)} data-testid={`catalog-pill-${c.id || "all"}`}
+              className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap border transition-colors ${active === c.id ? "bg-[#0F172A] text-white border-transparent" : "bg-white border-[#E6ECF5] text-[#334155]"}`}>{c.id ? tr(c, "name", lang) : c.name}</button>
+          ))}
+        </div>
+      )}
+      <div className="px-4 flex items-center gap-2">
+        <h2 className="text-lg font-extrabold tracking-tight flex-1">{catalog ? tr(catalog, "name", lang) : store.catalog_label || t("explore")}</h2>
+        {catalog && <button className="h-9 w-9 grid place-items-center rounded-full bg-white border border-[#E6ECF5]" aria-label={t("share")} data-testid="catalog-share-btn"
+          onClick={() => shareLink(storeUrl(store.slug, `catalog/${catalog.id}`), catalog.name, t, track)}><Share2 size={16} /></button>}
+      </div>
+      <label className="mx-4 flex items-center gap-2 h-11 px-4 rounded-full bg-white border border-[#E6ECF5]">
+        <Search size={16} className="text-[#94A3B8]" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("search")} className="flex-1 bg-transparent outline-none text-sm" data-testid="explore-search" />
+      </label>
+      {categories.length > 0 && (
+        <div className="flex gap-2 overflow-x-auto no-scrollbar px-4">
+          {[{ id: null, name: t("all") }, ...categories].map((c) => (
+            <button key={c.id || "all"} onClick={() => setCat(c.id)} data-testid={`menu-cat-${c.id || "all"}`}
+              className={`h-8 px-3 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${cat === c.id ? "bg-[var(--brand)] text-white" : "bg-[#E9EEF6] text-[#334155]"}`}>{c.id ? tr(c, "name", lang) : c.name}</button>
+          ))}
+        </div>
+      )}
+      {items.length === 0 ? <div className="mx-4 card p-6 text-center text-sm text-[#64748B]" data-testid="menu-empty">{t("menuEmpty")}</div> : (
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 px-4 stagger">{items.map((it) => <ItemCard key={it.id} it={it} store={store} lang={lang} t={t} go={go} />)}</div>
+      )}
+    </section>
+  );
+}
+
+function Viewer({ images, index, onClose }) {
+  const [i, setI] = useState(index);
+  const [zoom, setZoom] = useState(false);
+  useEffect(() => {
+    const h = (e) => { if (e.key === "Escape") onClose(); if (e.key === "ArrowRight") setI((x) => Math.min(x + 1, images.length - 1)); if (e.key === "ArrowLeft") setI((x) => Math.max(x - 1, 0)); };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [images.length, onClose]);
+  return (
+    <div className="fixed inset-0 z-50 bg-black/95 flex flex-col" role="dialog" aria-modal="true" data-testid="image-viewer">
+      <div className="flex justify-between p-3 text-white text-sm"><span>{i + 1} / {images.length}</span><button onClick={onClose} aria-label="Close" data-testid="image-viewer-close"><X /></button></div>
+      <div className="flex-1 overflow-auto grid place-items-center" onClick={() => setZoom(!zoom)}>
+        <img src={images[i].url} alt={images[i].alt || ""} className={`transition-transform duration-300 ${zoom ? "scale-[2] cursor-zoom-out" : "max-h-[80vh] max-w-full object-contain cursor-zoom-in"}`} />
+      </div>
+      <div className="flex gap-2 justify-center p-3 overflow-x-auto">{images.map((im, k) => <button key={k} onClick={() => { setI(k); setZoom(false); }} className={`h-12 w-12 rounded-md overflow-hidden border-2 ${k === i ? "border-white" : "border-transparent opacity-60"}`}><img src={im.url} alt="" className="h-full w-full object-cover" /></button>)}</div>
+    </div>
+  );
+}
+
+function FavButton({ store, it, t, preview }) {
+  const me = useMe(!preview);
+  const qc = useQueryClient();
+  const favs = useQuery({ queryKey: ["favs", store.slug], queryFn: () => api.get(`/public/stores/${store.slug}/favorites`).then((r) => r.data), enabled: !!me.data });
+  const saved = favs.data?.favorites?.some((f) => f.kind === "item" && f.ref_id === it.id);
+  if (!store.features?.favorites || preview) return null;
+  const toggle = async () => {
+    if (!me.data) return toast(t("signInToContinue"));
+    try {
+      await api.post(`/public/stores/${store.slug}/favorites`, { kind: "item", ref_id: it.id, label: it.name });
+      qc.invalidateQueries({ queryKey: ["favs", store.slug] });
+    } catch (e) { toast.error(errMsg(e)); }
+  };
+  return <button onClick={toggle} aria-label={t("saveFav")} aria-pressed={!!saved} data-testid="item-fav-btn" className="h-11 w-11 grid place-items-center rounded-full bg-white border border-[#E6ECF5]"><Heart size={18} className={saved ? "fill-[#EF4444] text-[#EF4444]" : ""} /></button>;
+}
+
+export function ItemView({ store, t, lang, go, itemId, track, preview }) {
+  const it = (store.menu?.items || []).find((x) => x.id === itemId);
+  const images = useMemo(() => (it?.images?.length ? it.images : it?.image_url ? [{ url: it.image_url }] : []), [it]);
+  const [view, setView] = useState(null);
+  useEffect(() => { if (it && !preview) { pushRecent(store.slug, it); track?.("item_view", { item_id: it.id }); } }, [it, preview, store.slug, track]);
+  if (!it) return <div className="mx-4 card p-6 text-center text-sm text-[#64748B]" data-testid="item-not-found">{t("menuEmpty")}</div>;
+  const url = storeUrl(store.slug, `item/${it.id}`);
+  const name = tr(it, "name", lang);
+  const List = ({ label, xs }) => xs?.length > 0 && <div><p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] mb-1.5">{label}</p><div className="flex flex-wrap gap-1.5">{xs.map((x, i) => <span key={i} className="badge bg-[#EEF2F8] text-[#334155]">{x}</span>)}</div></div>;
+  return (
+    <article className="space-y-4" data-testid="item-detail">
+      <button onClick={() => go("explore", it.catalog_id)} className="mx-4 btn-ghost btn-sm" data-testid="item-back-btn"><ArrowLeft /> {t("back")}</button>
+      {images.length > 0 && (
+        <div className="relative">
+          <div className="flex overflow-x-auto snap-x snap-mandatory no-scrollbar gap-2 px-4" data-testid="item-gallery">
+            {images.map((im, i) => (
+              <button key={i} onClick={() => setView(i)} className="relative snap-center shrink-0 w-full aspect-[4/3] rounded-[22px] overflow-hidden bg-[#EEF2F8]" data-testid={`item-image-${i}`}>
+                <img src={im.url} alt={im.alt || name} loading={i ? "lazy" : "eager"} className="h-full w-full object-cover" />
+                <span className="absolute bottom-3 right-3 h-8 w-8 grid place-items-center rounded-full bg-black/45 text-white"><Expand size={14} /></span>
+              </button>
+            ))}
+          </div>
+          {images.length > 1 && <p className="text-center text-[11px] text-[#64748B] mt-1.5">{images.length} photos · swipe</p>}
+        </div>
+      )}
+      <div className="px-4 space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="flex-1 min-w-0">
+            <h1 className="text-xl font-extrabold tracking-tight">{name}</h1>
+            <p className="text-lg font-extrabold text-[var(--brand)] mt-1">{it.discount_price != null ? <>{money(store, it.discount_price)} <s className="text-sm text-[#94A3B8]">{money(store, it.price)}</s></> : money(store, it.price)}</p>
+            {!it.available && <span className="badge bg-[#F1F5F9] text-[#64748B] mt-1">{t("unavailable")}</span>}
+          </div>
+          <FavButton store={store} it={it} t={t} preview={preview} />
+        </div>
+        {tr(it, "description", lang) && <p className="text-sm text-[#475569] leading-relaxed whitespace-pre-line">{tr(it, "description", lang)}</p>}
+        {it.variants?.length > 0 && <div className="card divide-y divide-[#EEF2F8]">{it.variants.map((v, i) => <div key={i} className="flex justify-between px-4 py-2.5 text-sm"><span>{v.name}</span><span className="font-bold">{money(store, v.price)}</span></div>)}</div>}
+        <List label={t("sizes")} xs={it.sizes} />
+        <List label={t("colors")} xs={it.colors} />
+        <List label={t("allergens")} xs={it.allergens} />
+        {it.ingredients && <div><p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] mb-1">{t("ingredients")}</p><p className="text-sm text-[#475569]">{it.ingredients}</p></div>}
+        {it.duration && <p className="text-sm"><b>{t("duration")}:</b> {it.duration}</p>}
+        <div className="grid grid-cols-2 gap-2">
+          <button onClick={() => shareLink(url, name, t, track)} className="btn-outline h-11 rounded-full" data-testid="item-share-btn"><Share2 /> {t("share")}</button>
+          <a href={waLink(url, name)} target="_blank" rel="noopener noreferrer" className="btn h-11 rounded-full bg-[#16A34A] text-white" data-testid="item-whatsapp-btn"><MessageCircle /> WhatsApp</a>
+        </div>
+      </div>
+      {view !== null && <Viewer images={images} index={view} onClose={() => setView(null)} />}
+    </article>
+  );
+}

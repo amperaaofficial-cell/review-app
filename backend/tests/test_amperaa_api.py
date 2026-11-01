@@ -6,8 +6,7 @@ import requests
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL").rstrip("/")
 API = f"{BASE_URL}/api"
-SA = ("satasiyaprince9510@gmail.com", "Prince@123132")
-OWNER = ("info@amperaa.com", "Prince@123123")
+from creds import SA, OWNER
 SLUG = "amperaa-demo"
 RUN = uuid.uuid4().hex[:6]
 

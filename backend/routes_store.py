@@ -1,5 +1,6 @@
 import re
-from datetime import timedelta, datetime
+from datetime import timedelta, datetime, date, time as dtime
+from zoneinfo import ZoneInfo
 from typing import Optional, List
 from fastapi import APIRouter, Request, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
@@ -17,7 +18,8 @@ PROFILE = ["name", "description", "welcome_message", "email", "phone", "whatsapp
 BRANDING = ["logo_url", "favicon_url", "cover_url", "gallery", "primary_color", "secondary_color"]
 SOCIAL = ["social_links"]
 SUPER_ONLY = ["slug", "industry", "features", "owner_permissions", "status", "start_date", "expiry_date",
-              "default_language", "catalog_label", "currency"]
+              "default_language", "catalog_label", "currency", "enabled_languages", "show_amperaa_branding", "timezone"]
+LANGS = {"en", "hi", "gu"}
 URL_RE = re.compile(r"^https?://[^\s]+$")
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -56,6 +58,9 @@ class StoreIn(BaseModel):
     default_language: Optional[str] = Field(default=None, max_length=10)
     catalog_label: Optional[str] = Field(default=None, max_length=30)
     currency: Optional[str] = Field(default=None, max_length=5)
+    enabled_languages: Optional[List[str]] = Field(default=None, max_length=3)
+    show_amperaa_branding: Optional[bool] = None
+    timezone: Optional[str] = Field(default=None, max_length=50)
 
     @field_validator("website", "maps_url", "google_review_url", "logo_url", "favicon_url", "cover_url")
     @classmethod
@@ -96,6 +101,18 @@ def clean_store_update(body: StoreIn, user: dict, store: Optional[dict]) -> dict
         data["features"] = {k: bool(data["features"].get(k, False)) for k in FEATURES}
     if "owner_permissions" in data and data["owner_permissions"] is not None:
         data["owner_permissions"] = {k: bool(data["owner_permissions"].get(k, False)) for k in OWNER_PERMS}
+    if data.get("enabled_languages") is not None:
+        langs = [l for l in dict.fromkeys(data["enabled_languages"]) if l in LANGS]
+        if not langs:
+            raise HTTPException(422, "Enable at least one language: en, hi or gu")
+        data["enabled_languages"] = langs
+        if data.get("default_language") and data["default_language"] not in langs:
+            raise HTTPException(422, "Default language must be one of the enabled languages")
+    if data.get("timezone"):
+        try:
+            ZoneInfo(data["timezone"])
+        except Exception:
+            raise HTTPException(422, "Unknown timezone")
     if user["role"] != "super_admin":
         groups = [(PROFILE, "edit_profile"), (BRANDING, "edit_branding"), (SOCIAL, "edit_social")]
         for k in data:
@@ -139,20 +156,43 @@ async def update_store(store_id: str, body: StoreIn, request: Request, user: dic
 # ---------- analytics ----------
 
 @router.get("/analytics")
-async def analytics(store_id: str, days: int = 30, user: dict = Depends(staff)):
+async def analytics(store_id: str, days: int = 30, start: Optional[str] = None, end: Optional[str] = None,
+                    user: dict = Depends(staff)):
     store = await store_access(store_id, user)
     if user["role"] != "super_admin":
         require_feature(store, "analytics")
-    return await build_analytics({"store_id": store["_id"]}, days)
+    return await build_analytics({"store_id": store["_id"]}, days, start, end,
+                                 store.get("start_date") or store.get("created_at"), store.get("expiry_date"),
+                                 store.get("timezone") or "Asia/Kolkata")
 
 
-async def build_analytics(match: dict, days: int) -> dict:
-    days = min(max(days, 1), 365)
-    since = now() - timedelta(days=days)
-    m = {**match, "created_at": {"$gte": since}}
+async def build_analytics(match: dict, days: int, start: Optional[str] = None, end: Optional[str] = None,
+                          lo=None, hi=None, tz: str = "Asia/Kolkata") -> dict:
+    z = ZoneInfo(tz)
+    today = now().astimezone(z).date()
+    hi_d = min(aware(hi).astimezone(z).date(), today) if hi else today
+    lo_d = min(aware(lo).astimezone(z).date(), hi_d) if lo else None
+    if start or end:
+        try:
+            e = date.fromisoformat(end) if end else hi_d
+            s = date.fromisoformat(start) if start else (lo_d or e - timedelta(days=89))
+        except ValueError:
+            raise HTTPException(422, "Dates must be in YYYY-MM-DD format")
+        if (lo_d and s < lo_d) or e > hi_d or s > e:
+            raise HTTPException(422, f"Date range must be between {lo_d or 'the start'} and {hi_d}")
+        if (e - s).days > 366:
+            raise HTTPException(422, "Date range cannot exceed 366 days")
+    else:
+        e = hi_d
+        s = e - timedelta(days=min(max(days, 1), 365) - 1)
+        if lo_d and s < lo_d:
+            s = lo_d
+    since = datetime.combine(s, dtime.min, z)
+    until = datetime.combine(e + timedelta(days=1), dtime.min, z)
+    m = {**match, "created_at": {"$gte": since, "$lt": until}}
     pipe = [{"$match": m}, {"$facet": {
         "totals": [{"$group": {"_id": "$type", "n": {"$sum": 1}}}],
-        "daily": [{"$group": {"_id": {"d": {"$dateToString": {"format": "%Y-%m-%d", "date": "$created_at"}}, "t": "$type"}, "n": {"$sum": 1}}}],
+        "daily": [{"$group": {"_id": {"d": {"$dateToString": {"format": "%Y-%m-%d", "date": "$created_at", "timezone": tz}}, "t": "$type"}, "n": {"$sum": 1}}}],
         "ratings": [{"$match": {"type": "rating_select"}}, {"$group": {"_id": "$rating", "n": {"$sum": 1}}}],
     }}]
     r = (await db.analytics_events.aggregate(pipe).to_list(1))[0]
@@ -161,14 +201,15 @@ async def build_analytics(match: dict, days: int) -> dict:
     for x in r["daily"]:
         by_day.setdefault(x["_id"]["d"], {})[x["_id"]["t"]] = x["n"]
     series = []
-    for i in range(days, -1, -1):
-        d = (now() - timedelta(days=i)).strftime("%Y-%m-%d")
+    for i in range((e - s).days + 1):
+        d = (s + timedelta(days=i)).isoformat()
         row = by_day.get(d, {})
         series.append({"date": d[5:], "page_view": row.get("page_view", 0), "qr_visit": row.get("qr_visit", 0),
                        "suggestion_copy": row.get("suggestion_copy", 0), "google_open": row.get("google_open", 0),
                        "rating_select": row.get("rating_select", 0)})
     ratings = [{"rating": f"{i}★", "n": next((x["n"] for x in r["ratings"] if x["_id"] == i), 0)} for i in range(1, 6)]
-    return {"totals": totals, "series": series, "ratings": ratings, "days": days}
+    return {"totals": totals, "series": series, "ratings": ratings, "days": (e - s).days + 1,
+            "range": {"start": s.isoformat(), "end": e.isoformat(), "min": lo_d.isoformat() if lo_d else None, "max": hi_d.isoformat()}}
 
 
 # ---------- reviews (read-only for store) ----------
@@ -201,6 +242,19 @@ class CategoryIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     sort: int = 0
     active: bool = True
+    catalog_id: Optional[str] = None
+    parent_id: Optional[str] = None
+    translations: dict = Field(default_factory=dict)
+
+
+class ImageIn(BaseModel):
+    url: str = Field(max_length=600)
+    alt: Optional[str] = Field(default="", max_length=120)
+
+
+class VariantIn(BaseModel):
+    name: str = Field(max_length=60)
+    price: Optional[float] = Field(default=None, ge=0)
 
 
 class ItemIn(BaseModel):
@@ -213,6 +267,19 @@ class ItemIn(BaseModel):
     active: bool = True
     sort: int = 0
     tags: List[str] = Field(default_factory=list, max_length=10)
+    catalog_id: Optional[str] = None
+    images: List[ImageIn] = Field(default_factory=list, max_length=12)
+    short_description: Optional[str] = Field(default="", max_length=160)
+    ingredients: Optional[str] = Field(default="", max_length=600)
+    allergens: List[str] = Field(default_factory=list, max_length=15)
+    variants: List[VariantIn] = Field(default_factory=list, max_length=20)
+    sizes: List[str] = Field(default_factory=list, max_length=20)
+    colors: List[str] = Field(default_factory=list, max_length=20)
+    discount_price: Optional[float] = Field(default=None, ge=0)
+    featured: bool = False
+    bestseller: bool = False
+    duration: Optional[str] = Field(default="", max_length=40)
+    translations: dict = Field(default_factory=dict)
 
     @field_validator("image_url")
     @classmethod
@@ -242,6 +309,8 @@ async def get_menu(store_id: str, user: dict = Depends(staff)):
 async def add_category(store_id: str, body: CategoryIn, request: Request, user: dict = Depends(staff)):
     store = await menu_store(store_id, user)
     doc = {**body.model_dump(), "store_id": store["_id"], "created_at": now()}
+    doc["catalog_id"] = oid(doc["catalog_id"]) if doc.get("catalog_id") else None
+    doc["parent_id"] = oid(doc["parent_id"]) if doc.get("parent_id") else None
     doc["_id"] = (await db.menu_categories.insert_one(doc)).inserted_id
     await audit(user, "menu.category.create", "menu_category", doc["_id"], store["_id"], request=request)
     return ser(doc)
@@ -250,8 +319,11 @@ async def add_category(store_id: str, body: CategoryIn, request: Request, user: 
 @router.patch("/menu/categories/{cid}")
 async def edit_category(store_id: str, cid: str, body: CategoryIn, request: Request, user: dict = Depends(staff)):
     store = await menu_store(store_id, user)
+    upd = body.model_dump()
+    upd["catalog_id"] = oid(upd["catalog_id"]) if upd.get("catalog_id") else None
+    upd["parent_id"] = oid(upd["parent_id"]) if upd.get("parent_id") else None
     r = await db.menu_categories.find_one_and_update({"_id": oid(cid), "store_id": store["_id"]},
-                                                    {"$set": body.model_dump()}, return_document=ReturnDocument.AFTER)
+                                                    {"$set": upd}, return_document=ReturnDocument.AFTER)
     if not r:
         raise HTTPException(404, "Category not found")
     await audit(user, "menu.category.update", "menu_category", cid, store["_id"], request=request)
@@ -269,13 +341,28 @@ async def del_category(store_id: str, cid: str, request: Request, user: dict = D
     return {"ok": True}
 
 
-async def _item_doc(store, body: ItemIn):
-    d = body.model_dump()
-    if d["category_id"]:
+async def _item_doc(store, body: ItemIn, partial=False):
+    d = body.model_dump(exclude_unset=partial)
+    if d.get("category_id"):
         c = await db.menu_categories.find_one({"_id": oid(d["category_id"]), "store_id": store["_id"]})
         if not c:
             raise HTTPException(400, "Category does not belong to this store")
         d["category_id"] = c["_id"]
+        if not d.get("catalog_id") and c.get("catalog_id"):
+            d["catalog_id"] = str(c["catalog_id"])
+    if d.get("catalog_id"):
+        cat = await db.catalogs.find_one({"_id": oid(d["catalog_id"]), "store_id": store["_id"]})
+        if not cat:
+            raise HTTPException(400, "Catalog does not belong to this store")
+        d["catalog_id"] = cat["_id"]
+    for im in d.get("images") or []:
+        if not (URL_RE.match(im["url"]) or im["url"].startswith("/api/media/file/")):
+            raise HTTPException(422, "Image URLs must be http(s) links or uploaded files")
+    if "translations" in d:
+        d["translations"] = {k: {f: str(v)[:600] for f, v in (val or {}).items() if f in ("name", "description", "short_description")}
+                             for k, val in d["translations"].items() if k in LANGS}
+    if d.get("images"):
+        d["image_url"] = d["images"][0]["url"]
     return d
 
 
@@ -292,7 +379,7 @@ async def add_item(store_id: str, body: ItemIn, request: Request, user: dict = D
 async def edit_item(store_id: str, iid: str, body: ItemIn, request: Request, user: dict = Depends(staff)):
     store = await menu_store(store_id, user)
     r = await db.menu_items.find_one_and_update({"_id": oid(iid), "store_id": store["_id"]},
-                                               {"$set": await _item_doc(store, body)}, return_document=ReturnDocument.AFTER)
+                                               {"$set": await _item_doc(store, body, partial=True)}, return_document=ReturnDocument.AFTER)
     if not r:
         raise HTTPException(404, "Item not found")
     await audit(user, "menu.item.update", "menu_item", iid, store["_id"], request=request)

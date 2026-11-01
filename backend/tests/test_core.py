@@ -2,8 +2,7 @@ import os
 import requests
 
 API = os.environ.get("API_URL", "http://localhost:8001") + "/api"
-SA = ("satasiyaprince9510@gmail.com", "Prince@123132")
-OWNER = ("info@amperaa.com", "Prince@123123")
+from creds import SA, OWNER
 
 
 def login(email, pw):

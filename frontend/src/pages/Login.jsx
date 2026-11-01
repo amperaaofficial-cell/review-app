@@ -5,6 +5,7 @@ import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ShieldCheck, Lock, Mail, ArrowRight } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
+import { GoogleButton } from "@/storefront/hooks";
 
 const schema = z.object({ email: z.string().email("Enter a valid email"), password: z.string().min(1, "Password is required") });
 
@@ -58,6 +59,8 @@ export default function Login() {
             </div>
             {err && <p className="text-sm text-[#B91C1C] bg-[#FEF2F2] border border-[#FCD5D5] rounded-[4px] px-3 py-2" data-testid="login-error">{err}</p>}
             <button className="btn-primary w-full h-10" disabled={isSubmitting} data-testid="login-submit-button">{isSubmitting ? "Signing in…" : <>Sign in <ArrowRight /></>}</button>
+            <p className="text-center text-[11px] text-[#94A3B8]">or, if you linked Google to your account</p>
+            <GoogleButton onDone={async () => { const { data } = await api.get("/auth/me"); if (data.role === "super_admin") nav("/super"); else if (data.role === "store_admin") nav("/admin"); else setErr("Customer accounts sign in from a business page."); }} />
           </div>
         </form>
       </div>
