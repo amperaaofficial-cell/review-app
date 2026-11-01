@@ -2,6 +2,8 @@
 --find-links https://d33sy5i8bnduwe.cloudfront.net/simple/emergentintegrations/
 fastapi==0.110.1
 pydantic==2.14.1
+email-validator==2.3.0
+tzdata==2026.5
 motor==3.7.1
 pymongo==4.18.2
 python-dotenv==1.2.4
