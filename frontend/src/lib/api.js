@@ -1,6 +1,7 @@
 import axios from "axios";
+import { resolveBackendUrl } from "./backendUrl";
 
-const PLATFORM = (process.env.REACT_APP_BACKEND_URL || window.location.origin).replace(/\/$/, "");
+const PLATFORM = resolveBackendUrl(process.env.REACT_APP_BACKEND_URL || window.location.origin, window.location.hostname, process.env.NODE_ENV === "development");
 const platformHost = new URL(PLATFORM).hostname;
 
 export const isPlatformHost = () => ["localhost", "127.0.0.1", platformHost].includes(window.location.hostname);

@@ -20,7 +20,7 @@ ACCESS_MIN = 30
 REFRESH_DAYS = 7
 V3_FEATURES = ["ai_assist", "feedback", "offers", "campaigns", "bookings", "google_business", "favorites",
                "points", "widgets", "page_builder", "notifications"]
-FEATURES = ["reviews", "qr_codes", "menu_catalog", "social_links", "stamp_cards", "rewards",
+FEATURES = ["reviews", "review_voice_input", "qr_codes", "menu_catalog", "social_links", "stamp_cards", "rewards",
             "customer_auth", "analytics", "custom_domain"] + V3_FEATURES
 ACTIONS = ["view", "create", "edit", "delete", "publish", "unpublish", "import", "export", "share", "configure", "manage"]
 MODULES = {"profile": None, "branding": None, "languages": None, "reviews": "reviews", "ai": "ai_assist",
@@ -96,7 +96,7 @@ def make_token(user_id: str, kind: str, ver: int = 0) -> str:
 
 def set_auth_cookies(resp: Response, user: dict):
     uid, ver = str(user["_id"]), user.get("token_version", 0)
-    opts = dict(httponly=True, secure=True, samesite="lax", path="/")
+    opts = dict(httponly=True, secure=os.environ.get("AUTH_COOKIE_SECURE", "true").lower() != "false", samesite="lax", path="/")
     resp.set_cookie("access_token", make_token(uid, "access", ver), max_age=ACCESS_MIN * 60, **opts)
     resp.set_cookie("refresh_token", make_token(uid, "refresh", ver), max_age=REFRESH_DAYS * 86400, **opts)
 
