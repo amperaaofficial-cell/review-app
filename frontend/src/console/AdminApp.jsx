@@ -32,7 +32,7 @@ const V3 = [
   ["billing", "Plan & billing", CreditCard, null, Billing, "Subscription, invoices and payments."],
 ];
 
-const FEATURE_LABELS = { reviews: "Reviews", qr_codes: "QR codes", menu_catalog: "Catalog", social_links: "Social links", stamp_cards: "Stamp cards", rewards: "Rewards", customer_auth: "Customer login", analytics: "Analytics", custom_domain: "Custom domain" };
+const FEATURE_LABELS = { reviews: "Reviews", review_voice_input: "Review voice typing", qr_codes: "QR codes", menu_catalog: "Catalog", social_links: "Social links", stamp_cards: "Stamp cards", rewards: "Rewards", customer_auth: "Customer login", analytics: "Analytics", custom_domain: "Custom domain" };
 
 function Dashboard({ store }) {
   const expired = store.expiry_date && new Date(store.expiry_date) < new Date();

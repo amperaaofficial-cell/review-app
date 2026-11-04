@@ -30,7 +30,7 @@ export function Hero({ store, t, onInfo, onReview, langPill }) {
           )}
         </div>
         <div className="pb-1 min-w-0">
-          {store.industry && <span className="badge bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)]">{store.industry.replace(/-/g, " ")}</span>}
+          {store.industry && <span className="badge bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)] my-1">{store.industry.replace(/-/g, " ")}</span>}
           <div className="flex items-center gap-2 mt-1 min-w-0">
             <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0F172A] truncate" data-testid="store-name">{store.name || "Business name"}</h1>
             {store.features?.reviews && (
