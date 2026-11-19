@@ -7,6 +7,8 @@ import asyncio
 import os
 import time
 import logging
+import hmac
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -94,6 +96,90 @@ async def init_db(request: Request):
     await ensure_indexes()
     await seed_all()
     return {"ok": True, "message": "Database indexes and seed data initialized successfully"}
+
+
+DEFAULT_THIRD_PARTY_KEY = "JNaUDKT}rmP@92Z6*#WUu1aQNdllbYh);vTW*Ty;QH41[3z,C]F=:P$F5M@3sZ(4XJx-[wcayWZg{Gy#f$)l)"
+
+
+@app.get("/amperaa-cold-start-nerver-diese")
+@app.post("/amperaa-cold-start-nerver-diese")
+@app.get("/api/amperaa-cold-start-nerver-diese")
+@app.post("/api/amperaa-cold-start-nerver-diese")
+async def amperaa_cold_start_keepalive(request: Request):
+    """
+    Dedicated cold-start bypass and keep-alive ping endpoint.
+    Protected by third_party_key (headers or query params).
+    Zero user login restrictions.
+    Performs active DB ping to ensure connection pool stays open and warm.
+    Returns response time and database latency.
+    """
+    t0 = time.perf_counter()
+    expected_key = os.environ.get("THIRD_PARTY_KEY") or os.environ.get("third_party_key") or DEFAULT_THIRD_PARTY_KEY
+
+    # Check headers and query parameters for third_party_key
+    incoming_key = (
+        request.headers.get("x-third-party-key")
+        or request.headers.get("third-party-key")
+        or request.headers.get("third_party_key")
+        or request.headers.get("x-api-key")
+        or request.query_params.get("third_party_key")
+        or request.query_params.get("key")
+    )
+    if not incoming_key:
+        auth_header = request.headers.get("authorization", "")
+        if auth_header.startswith("Bearer "):
+            incoming_key = auth_header[7:].strip()
+        elif auth_header:
+            incoming_key = auth_header.strip()
+
+    if not incoming_key or not hmac.compare_digest(str(incoming_key).strip(), str(expected_key).strip()):
+        latency_ms = round((time.perf_counter() - t0) * 1000, 2)
+        return JSONResponse(
+            status_code=401,
+            headers={
+                "X-Response-Time": f"{latency_ms}ms",
+                "Cache-Control": "no-store, no-cache, must-revalidate",
+            },
+            content={
+                "ok": False,
+                "status": "unauthorized",
+                "error": "Unauthorized: invalid or missing third_party_key header.",
+                "response_time_ms": latency_ms,
+            }
+        )
+
+    # Active DB warm-up ping to keep the Motor pool and event loop alive
+    db_start = time.perf_counter()
+    db_status = "connected"
+    try:
+        await db.command("ping")
+        db_latency_ms = round((time.perf_counter() - db_start) * 1000, 2)
+    except Exception as e:
+        db_status = f"error: {e}"
+        db_latency_ms = round((time.perf_counter() - db_start) * 1000, 2)
+
+    total_latency_ms = round((time.perf_counter() - t0) * 1000, 2)
+
+    return JSONResponse(
+        status_code=200,
+        headers={
+            "X-Response-Time": f"{total_latency_ms}ms",
+            "X-Cold-Start-Bypassed": "true",
+            "Server-Timing": f"total;dur={total_latency_ms}, db;dur={db_latency_ms}",
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+        },
+        content={
+            "ok": True,
+            "status": "warm",
+            "cold_start_bypassed": True,
+            "response_time_ms": total_latency_ms,
+            "db_latency_ms": db_latency_ms,
+            "db_status": db_status,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "endpoint": request.url.path,
+            "message": "Cold start bypassed successfully. Server and database connection pool are active."
+        }
+    )
 
 
 @app.on_event("startup")
