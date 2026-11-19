@@ -1,3 +1,5 @@
+import asyncio
+import time
 from typing import Optional, List
 from fastapi import APIRouter, Request, Response, HTTPException, Depends
 from fastapi.responses import RedirectResponse
@@ -9,6 +11,32 @@ from core import (db, now, ser, oid, store_is_live, rate_limit, client_ip, get_s
                   current_user, aware)
 
 router = APIRouter(prefix="/api/public")
+
+_store_cache = {}  # slug -> (expiry_monotonic, payload_dict)
+
+
+def get_cached_store(slug: str):
+    item = _store_cache.get(slug)
+    if item:
+        exp, payload = item
+        if time.monotonic() < exp:
+            return payload
+        del _store_cache[slug]
+    return None
+
+
+def set_cached_store(slug: str, payload: dict, ttl_seconds: int = 60):
+    if len(_store_cache) > 200:
+        _store_cache.clear()
+    _store_cache[slug] = (time.monotonic() + ttl_seconds, payload)
+
+
+def invalidate_store_cache(slug: str = None):
+    if slug:
+        _store_cache.pop(slug, None)
+    else:
+        _store_cache.clear()
+
 
 PUBLIC_FIELDS = ["name", "slug", "industry", "description", "welcome_message", "email", "phone", "whatsapp",
                  "website", "address", "maps_url", "hours", "google_review_url", "logo_url", "favicon_url",
@@ -37,29 +65,57 @@ async def public_payload(store: dict) -> dict:
     out["social_links"] = store.get("social_links", []) if f.get("social_links") else []
     if not f.get("reviews"):
         out["google_review_url"] = None
+
+    sid = store["_id"]
+    coros = {}
+
     if f.get("menu_catalog"):
-        cats = await db.menu_categories.find({"store_id": store["_id"], "active": True}).sort("sort", 1).to_list(100)
-        items = await db.menu_items.find({"store_id": store["_id"], "active": True}).sort("sort", 1).to_list(500)
-        out["menu"] = {"categories": ser(cats), "items": ser(items)}
+        coros["cats"] = db.menu_categories.find({"store_id": sid, "active": True}).sort("sort", 1).to_list(100)
+        coros["items"] = db.menu_items.find({"store_id": sid, "active": True}).sort("sort", 1).to_list(500)
     if f.get("stamp_cards"):
-        p = await db.stamp_programs.find_one({"store_id": store["_id"]})
+        coros["stamp_prog"] = db.stamp_programs.find_one({"store_id": sid})
+
+    from routes_v3_public import v3_gather_coros, v3_apply_payload
+    coros.update(v3_gather_coros(store))
+
+    if coros:
+        keys = list(coros.keys())
+        results = await asyncio.gather(*(coros[k] for k in keys), return_exceptions=True)
+        res_dict = dict(zip(keys, results))
+    else:
+        res_dict = {}
+
+    if f.get("menu_catalog"):
+        cats = res_dict.get("cats")
+        items = res_dict.get("items")
+        out["menu"] = {"categories": ser(cats) if isinstance(cats, list) else [],
+                       "items": ser(items) if isinstance(items, list) else []}
+    if f.get("stamp_cards"):
+        p = res_dict.get("stamp_prog")
         out["stamp_program"] = ser({k: p.get(k) for k in ("target", "reward_description", "conditions", "active",
-                                                          "active_from", "active_to")}) if p else None
-    from routes_v3_public import v3_payload
-    await v3_payload(store, out)
+                                                          "active_from", "active_to")}) if isinstance(p, dict) else None
+
+    v3_apply_payload(store, out, res_dict)
     return out
 
 
 @router.get("/stores/{slug}")
 async def bootstrap(slug: str, request: Request, response: Response):
+    response.headers["Cache-Control"] = "public, max-age=60, s-maxage=300, stale-while-revalidate=600"
+    cached = get_cached_store(slug)
+    if cached is not None:
+        return cached
+
     await rate_limit(f"pub:{client_ip(request)}", 300, 60)
     store = await live_store(slug)
-    response.headers["Cache-Control"] = "public, max-age=15, stale-while-revalidate=60"
-    return await public_payload(store)
+    payload = await public_payload(store)
+    set_cached_store(slug, payload, ttl_seconds=60)
+    return payload
 
 
 @router.get("/resolve")
-async def resolve(host: str):
+async def resolve(host: str, response: Response):
+    response.headers["Cache-Control"] = "public, max-age=300, s-maxage=600, stale-while-revalidate=1200"
     d = await db.store_domains.find_one({"hostname": host.lower().split(":")[0], "status": "active"})
     if not d:
         raise HTTPException(404, "Domain not mapped")

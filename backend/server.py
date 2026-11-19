@@ -3,7 +3,9 @@ from pathlib import Path
 
 load_dotenv(Path(__file__).parent / ".env")
 
+import asyncio
 import os
+import time
 import logging
 from urllib.parse import urlparse
 from fastapi import FastAPI, Request
@@ -12,7 +14,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from core import db, client
-from seed import ensure_indexes, seed_all
 import routes_auth, routes_public, routes_store, routes_super, routes_media, routes_v3_store, routes_v3_public, routes_v3_super
 
 logging.basicConfig(level=logging.INFO)
@@ -50,15 +51,71 @@ for r in (routes_auth.router, routes_public.router, routes_store.router, routes_
 
 @app.get("/api/health")
 async def health():
-    return {"ok": True, "app": "amperaa-review"}
+    return {
+        "ok": True,
+        "status": "healthy",
+        "app": "amperaa-review"
+    }
+
+
+@app.get("/api/health/db")
+async def health_db():
+    t0 = time.perf_counter()
+    try:
+        await db.command("ping")
+        latency_ms = round((time.perf_counter() - t0) * 1000, 2)
+        return {
+            "ok": True,
+            "status": "connected",
+            "database": db.name,
+            "latency_ms": latency_ms
+        }
+    except Exception as e:
+        latency_ms = round((time.perf_counter() - t0) * 1000, 2)
+        return JSONResponse(
+            status_code=503,
+            content={
+                "ok": False,
+                "status": "disconnected",
+                "error": str(e),
+                "latency_ms": latency_ms
+            }
+        )
+
+
+@app.post("/api/health/init-db")
+async def init_db(request: Request):
+    # Optional on-demand trigger to run indexes and seeds without blocking startup
+    auth_header = request.headers.get("Authorization", "")
+    secret = os.environ.get("JWT_SECRET", "")
+    if auth_header != f"Bearer {secret}":
+        return JSONResponse({"detail": "Unauthorized"}, status_code=401)
+    from seed import ensure_indexes, seed_all
+    await ensure_indexes()
+    await seed_all()
+    return {"ok": True, "message": "Database indexes and seed data initialized successfully"}
 
 
 @app.on_event("startup")
 async def startup():
-    await ensure_indexes()
-    await seed_all()
+    # Warm up MongoDB connection pool in the background without blocking FastAPI initialization
+    try:
+        asyncio.create_task(db.command("ping"))
+    except Exception as e:
+        logging.warning("Background MongoDB warm-up ping failed: %s", e)
+
+    # Only run heavy indexing and seed migration if explicitly requested via environment variable
+    if os.environ.get("AUTO_SEED", "0").lower() in ("1", "true"):
+        try:
+            from seed import ensure_indexes, seed_all
+            await ensure_indexes()
+            await seed_all()
+        except Exception as e:
+            logging.error("Auto-seed on startup failed: %s", e)
 
 
 @app.on_event("shutdown")
 async def shutdown():
-    client.close()
+    # On serverless platforms like Vercel, do NOT prematurely close the global connection pool
+    # so thawed containers can reuse connection resources cleanly.
+    pass

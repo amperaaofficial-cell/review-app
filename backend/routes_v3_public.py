@@ -4,7 +4,7 @@ import secrets
 import uuid
 from datetime import datetime, timedelta
 from typing import Optional, List
-from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File
+from fastapi import APIRouter, Request, Response, Depends, HTTPException, UploadFile, File
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
@@ -34,22 +34,47 @@ def topic_scope(store):
                                     {"store_ids": {"$size": 0}, "industry": {"$in": [None, "", store.get("industry")]}}]}
 
 
-async def v3_payload(store: dict, out: dict):
+def v3_gather_coros(store: dict) -> dict:
+    coros = {}
+    sid = store["_id"]
+    if feat(store, "menu_catalog"):
+        coros["catalogs"] = db.catalogs.find({"store_id": sid, "active": True}).sort("sort", 1).to_list(50)
+    if feat(store, "reviews"):
+        coros["topics"] = db.review_topics.find(topic_scope(store), {"ai_context": 0, "store_ids": 0}).to_list(100)
+    if feat(store, "offers"):
+        t = now()
+        coros["offers"] = db.offers.find({"store_id": sid, "active": True, "$and": [
+            {"$or": [{"starts_at": None}, {"starts_at": {"$lte": t}}]}, {"$or": [{"ends_at": None}, {"ends_at": {"$gte": t}}]}]},
+            {"customer_emails": 0}).to_list(50)
+    return coros
+
+
+def v3_apply_payload(store: dict, out: dict, res_dict: dict):
     out["home_sections"] = store.get("home_sections") or DEFAULT_SECTIONS
     out["ai_mode"] = (store.get("ai") or {}).get("mode", "manual") if feat(store, "ai_assist") else "manual"
     if feat(store, "menu_catalog"):
-        out["catalogs"] = ser(await db.catalogs.find({"store_id": store["_id"], "active": True}).sort("sort", 1).to_list(50))
+        cats = res_dict.get("catalogs")
+        out["catalogs"] = ser(cats) if isinstance(cats, list) else []
     if feat(store, "reviews"):
-        out["topics"] = ser(await db.review_topics.find(topic_scope(store), {"ai_context": 0, "store_ids": 0}).to_list(100))
+        tops = res_dict.get("topics")
+        out["topics"] = ser(tops) if isinstance(tops, list) else []
     if feat(store, "offers"):
-        t = now()
-        offers = await db.offers.find({"store_id": store["_id"], "active": True, "$and": [
-            {"$or": [{"starts_at": None}, {"starts_at": {"$lte": t}}]}, {"$or": [{"ends_at": None}, {"ends_at": {"$gte": t}}]}]},
-            {"customer_emails": 0}).to_list(50)
-        out["offers"] = ser(offers)
+        offs = res_dict.get("offers")
+        out["offers"] = ser(offs) if isinstance(offs, list) else []
     lc = store.get("loyalty_config") or {}
     if feat(store, "points"):
         out["loyalty_config"] = {k: lc.get(k) for k in ("points_per_visit", "points_per_100", "birthday_points", "tiers", "milestones")}
+
+
+async def v3_payload(store: dict, out: dict):
+    coros = v3_gather_coros(store)
+    if coros:
+        keys = list(coros.keys())
+        results = await asyncio.gather(*(coros[k] for k in keys), return_exceptions=True)
+        res_dict = dict(zip(keys, results))
+    else:
+        res_dict = {}
+    v3_apply_payload(store, out, res_dict)
 
 
 # ---------- AI review drafting ----------
@@ -402,7 +427,8 @@ async def del_collection(slug: str, cid: str, user: dict = Depends(current_user)
 
 
 @router.get("/collections/{share_id}")
-async def shared_collection(share_id: str):
+async def shared_collection(share_id: str, response: Response):
+    response.headers["Cache-Control"] = "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
     c = await db.customer_collections.find_one({"share_id": share_id, "public": True})
     if not c:
         raise HTTPException(404, "Collection not found")
@@ -509,7 +535,8 @@ async def qr_redirect(code: str, request: Request):
 
 
 @router.get("/stores/{slug}/manifest.json")
-async def manifest(slug: str):
+async def manifest(slug: str, response: Response):
+    response.headers["Cache-Control"] = "public, max-age=300, s-maxage=600, stale-while-revalidate=1200"
     store = await live_store(slug)
     icon = store.get("logo_url") or store.get("favicon_url")
     return {"name": store["name"], "short_name": store["name"][:12], "start_url": f"/s/{slug}", "scope": f"/s/{slug}",

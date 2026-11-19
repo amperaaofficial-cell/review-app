@@ -1,0 +1,13 @@
+**/.env
+**/.env.*
+**/*.env
+**/.cache/**
+**/.venv/**
+**/node_modules/**
+**/__pycache__/**
+.emergent/**
+.screenshots/**
+memory/**
+test_reports/**
+tests/**
+backend/tests/**

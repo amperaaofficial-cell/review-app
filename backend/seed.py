@@ -215,6 +215,12 @@ async def ensure_indexes():
     await db.password_resets.create_index("expires_at", expireAfterSeconds=0)
     await db.users.create_index("google_sub", unique=True, sparse=True)
     await db.gbp_reviews.create_index([("store_id", 1), ("review_id", 1)], unique=True)
+    await db.menu_categories.create_index([("store_id", 1), ("active", 1), ("sort", 1)])
+    await db.menu_items.create_index([("store_id", 1), ("active", 1), ("sort", 1)])
+    await db.catalogs.create_index([("store_id", 1), ("active", 1), ("sort", 1)])
+    await db.offers.create_index([("store_id", 1), ("active", 1)])
+    await db.review_topics.create_index([("active", 1), ("industry", 1)])
+    await db.review_topics.create_index([("active", 1), ("store_ids", 1)])
 
 
 async def upsert_user(email, password, name, role):
@@ -292,3 +298,18 @@ async def seed_all():
         "expiry_days": 180, "active_from": None, "active_to": None, "active": True, "updated_at": now()}}, upsert=True)
     await migrate_v3()
     log.info("Seeded demo store")
+
+
+if __name__ == "__main__":
+    import asyncio
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+
+    async def main():
+        print("Ensuring indexes...")
+        await ensure_indexes()
+        print("Running seed and migrations...")
+        await seed_all()
+        print("Database initialization complete.")
+
+    asyncio.run(main())

@@ -9,6 +9,7 @@ from pymongo.errors import DuplicateKeyError
 
 from core import (db, now, ser, oid, current_user, require_roles, store_access, require_feature, require_perm,
                   audit, FEATURES, OWNER_PERMS, slugify, aware)
+from routes_public import invalidate_store_cache
 
 router = APIRouter(prefix="/api/stores/{store_id}")
 staff = require_roles("super_admin", "store_admin")
@@ -149,6 +150,9 @@ async def update_store(store_id: str, body: StoreIn, request: Request, user: dic
         updated = await db.stores.find_one_and_update({"_id": store["_id"]}, {"$set": data}, return_document=ReturnDocument.AFTER)
     except DuplicateKeyError:
         raise HTTPException(409, "That slug is already in use")
+    invalidate_store_cache(store.get("slug"))
+    if updated.get("slug") != store.get("slug"):
+        invalidate_store_cache(updated.get("slug"))
     await audit(user, "store.update", "store", store["_id"], store["_id"], {"fields": list(data.keys())}, request)
     return ser(updated)
 
@@ -312,6 +316,7 @@ async def add_category(store_id: str, body: CategoryIn, request: Request, user: 
     doc["catalog_id"] = oid(doc["catalog_id"]) if doc.get("catalog_id") else None
     doc["parent_id"] = oid(doc["parent_id"]) if doc.get("parent_id") else None
     doc["_id"] = (await db.menu_categories.insert_one(doc)).inserted_id
+    invalidate_store_cache(store.get("slug"))
     await audit(user, "menu.category.create", "menu_category", doc["_id"], store["_id"], request=request)
     return ser(doc)
 
@@ -326,6 +331,7 @@ async def edit_category(store_id: str, cid: str, body: CategoryIn, request: Requ
                                                     {"$set": upd}, return_document=ReturnDocument.AFTER)
     if not r:
         raise HTTPException(404, "Category not found")
+    invalidate_store_cache(store.get("slug"))
     await audit(user, "menu.category.update", "menu_category", cid, store["_id"], request=request)
     return ser(r)
 
@@ -337,6 +343,7 @@ async def del_category(store_id: str, cid: str, request: Request, user: dict = D
     if not r.deleted_count:
         raise HTTPException(404, "Category not found")
     await db.menu_items.update_many({"store_id": store["_id"], "category_id": oid(cid)}, {"$set": {"category_id": None}})
+    invalidate_store_cache(store.get("slug"))
     await audit(user, "menu.category.delete", "menu_category", cid, store["_id"], request=request)
     return {"ok": True}
 
@@ -371,6 +378,7 @@ async def add_item(store_id: str, body: ItemIn, request: Request, user: dict = D
     store = await menu_store(store_id, user)
     doc = {**await _item_doc(store, body), "store_id": store["_id"], "created_at": now()}
     doc["_id"] = (await db.menu_items.insert_one(doc)).inserted_id
+    invalidate_store_cache(store.get("slug"))
     await audit(user, "menu.item.create", "menu_item", doc["_id"], store["_id"], request=request)
     return ser(doc)
 
@@ -382,6 +390,7 @@ async def edit_item(store_id: str, iid: str, body: ItemIn, request: Request, use
                                                {"$set": await _item_doc(store, body, partial=True)}, return_document=ReturnDocument.AFTER)
     if not r:
         raise HTTPException(404, "Item not found")
+    invalidate_store_cache(store.get("slug"))
     await audit(user, "menu.item.update", "menu_item", iid, store["_id"], request=request)
     return ser(r)
 
@@ -392,6 +401,7 @@ async def del_item(store_id: str, iid: str, request: Request, user: dict = Depen
     r = await db.menu_items.delete_one({"_id": oid(iid), "store_id": store["_id"]})
     if not r.deleted_count:
         raise HTTPException(404, "Item not found")
+    invalidate_store_cache(store.get("slug"))
     await audit(user, "menu.item.delete", "menu_item", iid, store["_id"], request=request)
     return {"ok": True}
 

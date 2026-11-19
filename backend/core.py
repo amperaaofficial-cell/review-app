@@ -12,8 +12,64 @@ from bson import ObjectId
 from fastapi import HTTPException, Request, Depends, Response
 from motor.motor_asyncio import AsyncIOMotorClient
 
-client = AsyncIOMotorClient(os.environ["MONGO_URL"], maxPoolSize=50)
-db = client[os.environ["DB_NAME"]]
+import asyncio
+
+_client = None
+
+
+def get_client() -> AsyncIOMotorClient:
+    global _client
+    try:
+        current_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        current_loop = None
+
+    if (
+        _client is None
+        or (_client.get_io_loop() and _client.get_io_loop().is_closed())
+        or (current_loop and _client.get_io_loop() != current_loop)
+    ):
+        _client = AsyncIOMotorClient(
+            os.environ.get("MONGO_URL", "mongodb://localhost:27017"),
+            maxPoolSize=10,
+            minPoolSize=0,
+            maxIdleTimeMS=45000,
+            serverSelectionTimeoutMS=5000,
+            connectTimeoutMS=5000,
+            socketTimeoutMS=10000,
+            waitQueueTimeoutMS=5000,
+            retryWrites=True,
+            retryReads=True,
+        )
+    return _client
+
+
+class _ClientProxy:
+    def __getattr__(self, name):
+        return getattr(get_client(), name)
+
+    def __getitem__(self, name):
+        return get_client()[name]
+
+
+class _DatabaseProxy:
+    def __init__(self, db_name_env_var="DB_NAME", default_name="amperaa_emrgent_review_app"):
+        self._env_var = db_name_env_var
+        self._default = default_name
+
+    def _get_db(self):
+        name = os.environ.get(self._env_var, self._default)
+        return get_client()[name]
+
+    def __getattr__(self, name):
+        return getattr(self._get_db(), name)
+
+    def __getitem__(self, name):
+        return self._get_db()[name]
+
+
+client = _ClientProxy()
+db = _DatabaseProxy()
 
 JWT_ALG = "HS256"
 ACCESS_MIN = 30
@@ -35,7 +91,14 @@ STAFF_MODULES = {"loyalty", "points", "rewards", "feedback", "bookings", "offers
 DEFAULT_FEATURES = {f: f in ("reviews", "qr_codes", "social_links", "analytics") for f in FEATURES}
 OWNER_PERMS = ["edit_profile", "edit_branding", "edit_social", "manage_menu", "manage_stamps"]
 DEFAULT_OWNER_PERMS = {p: True for p in OWNER_PERMS}
-_ph = PasswordHasher()
+_ph = None
+
+
+def _get_hasher() -> PasswordHasher:
+    global _ph
+    if _ph is None:
+        _ph = PasswordHasher()
+    return _ph
 
 
 def now():
@@ -75,12 +138,12 @@ def aware(dt):
 
 
 def hash_password(p: str) -> str:
-    return _ph.hash(p)
+    return _get_hasher().hash(p)
 
 
 def verify_password(p: str, h: str) -> bool:
     try:
-        return _ph.verify(h, p)
+        return _get_hasher().verify(h, p)
     except (VerifyMismatchError, InvalidHashError, Exception):
         return False
 

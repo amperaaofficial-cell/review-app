@@ -2,10 +2,7 @@ import io
 import os
 import uuid
 from typing import Optional
-import boto3
 import httpx
-from botocore.config import Config
-from PIL import Image, UnidentifiedImageError
 from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File, Form, Response
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -27,6 +24,8 @@ def r2_configured():
 def s3():
     if not r2_configured():
         raise HTTPException(503, "Media storage is not configured. Add R2 credentials to the backend environment.")
+    import boto3
+    from botocore.config import Config
     return boto3.client("s3", endpoint_url=f"https://{os.environ['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com",
                         aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
                         aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
@@ -69,7 +68,7 @@ async def _storage(method, path, **kw):
     return r
 
 
-def _webp(img: Image.Image, side: int) -> tuple[bytes, int, int]:
+def _webp(img, side: int) -> tuple[bytes, int, int]:
     im = img.copy()
     im.thumbnail((side, side))
     if im.mode not in ("RGB", "RGBA"):
@@ -80,6 +79,7 @@ def _webp(img: Image.Image, side: int) -> tuple[bytes, int, int]:
 
 
 def _process(raw: bytes, kind: str):
+    from PIL import Image, UnidentifiedImageError
     try:
         img = Image.open(io.BytesIO(raw))
         img.load()
