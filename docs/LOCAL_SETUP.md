@@ -57,16 +57,16 @@ subject to the application's existing configuration checks.
 ## Dependencies and logs
 
 Python dependencies are installed in `backend/.venv`; frontend dependencies are
-in `frontend/node_modules`. The existing local requirements copy is
-`backend/.cache/requirements-local.txt`. The repository requirements file
-includes the documented CloudFront package source for
-`emergentintegrations==0.2.2`, which is not published on PyPI. The local copy
-uses PyPI `litellm==1.80.0` in place of the original direct wheel URL.
+in `frontend/node_modules`. Production dependencies are in
+`backend/requirements.txt`; tests and quality tools are in
+`backend/requirements-dev.txt`. The production requirements include the
+documented CloudFront package source for `emergentintegrations==0.2.2`, which
+is not published on PyPI.
 
 To resume the backend installation if necessary:
 
 ```powershell
-& .\backend\.venv\Scripts\python.exe -m pip install --disable-pip-version-check --no-input --cache-dir .cache/pip --find-links https://d33sy5i8bnduwe.cloudfront.net/simple/emergentintegrations/ -r backend/.cache/requirements-local.txt
+& .\backend\.venv\Scripts\python.exe -m pip install --disable-pip-version-check --no-input -r backend\requirements-dev.txt
 ```
 
 Launcher logs and process IDs are written under `backend/.cache/logs` and
