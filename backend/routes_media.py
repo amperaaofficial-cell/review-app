@@ -10,7 +10,7 @@ from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from core import db, now, ser, oid, require_roles, store_access, require_perm, rate_limit, audit
+from core import db, now, ser, oid, require_roles, store_access, require_perm, rate_limit, audit, authorize
 
 router = APIRouter(prefix="/api/media")
 staff = require_roles("super_admin", "store_admin")
@@ -107,6 +107,7 @@ async def upload(request: Request, store_id: str = Form(...), kind: str = Form(.
     if kind not in KINDS:
         raise HTTPException(422, "Invalid media kind")
     require_perm(store, user, KINDS[kind])
+    await authorize(store_id, user, "menu" if kind == "menu" else "branding", "create")
     raw = await file.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise HTTPException(413, "Image must be 5 MB or smaller")
@@ -156,6 +157,7 @@ async def presign(body: PresignIn, request: Request, user: dict = Depends(staff)
     if body.kind not in KINDS:
         raise HTTPException(422, "Invalid media kind")
     require_perm(store, user, KINDS[body.kind])
+    await authorize(body.store_id, user, "menu" if body.kind == "menu" else "branding", "create")
     if body.content_type not in MIME:
         raise HTTPException(422, "Only JPEG, PNG, WebP, AVIF or ICO images are allowed")
     if body.size > MAX_BYTES:
@@ -178,6 +180,10 @@ class ConfirmIn(BaseModel):
 @router.post("/confirm")
 async def confirm(body: ConfirmIn, request: Request, user: dict = Depends(staff)):
     store = await store_access(body.store_id, user)
+    if body.kind not in KINDS:
+        raise HTTPException(422, "Invalid media kind")
+    require_perm(store, user, KINDS[body.kind])
+    await authorize(body.store_id, user, "menu" if body.kind == "menu" else "branding", "create")
     prefix = f"stores/{store['_id']}/"
     if not body.key.startswith(prefix) or (body.thumb_key and not body.thumb_key.startswith(prefix)):
         raise HTTPException(403, "Object does not belong to this store")
@@ -212,6 +218,7 @@ async def delete_media(mid: str, request: Request, user: dict = Depends(staff)):
         raise HTTPException(404, "Not found")
     store = await store_access(str(m["store_id"]), user)
     require_perm(store, user, KINDS.get(m["kind"], "edit_branding"))
+    await authorize(str(m["store_id"]), user, "menu" if m["kind"] == "menu" else "branding", "delete")
     if m.get("provider") == "emergent":
         await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_deleted": True, "deleted_at": now()}})
         await audit(user, "media.delete", "media", mid, store["_id"], request=request)

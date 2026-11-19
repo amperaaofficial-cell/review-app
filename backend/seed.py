@@ -153,6 +153,9 @@ TEMPLATES = {
 
 
 async def ensure_indexes():
+    await db.service_requests.create_index([("store_id", 1), ("created_at", -1)])
+    await db.service_requests.create_index([("store_id", 1), ("request_key", 1)], unique=True)
+    await db.service_requests.create_index([("store_id", 1), ("number", 1)], unique=True)
     await db.users.create_index("email", unique=True)
     await db.users.create_index("role")
     await db.login_attempts.create_index("expires_at", expireAfterSeconds=0)

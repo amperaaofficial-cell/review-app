@@ -34,6 +34,11 @@ async def public_payload(store: dict) -> dict:
     out = {k: store.get(k) for k in PUBLIC_FIELDS}
     out["id"] = str(store["_id"])
     out["features"] = f
+    out["service_availability"] = {
+        kind: bool(f.get("menu_catalog") and f.get(feature) and
+                   (store.get("action_permissions") or {}).get(module, {}).get("create") is not False)
+        for kind, feature, module in (("order", "ordering", "orders"), ("room", "room_bookings", "room_bookings"))
+    }
     out["social_links"] = store.get("social_links", []) if f.get("social_links") else []
     if not f.get("reviews"):
         out["google_review_url"] = None

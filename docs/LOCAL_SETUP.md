@@ -18,6 +18,22 @@ that already respond on their expected ports. MongoDB must be running first
 Use the admin credentials already configured in `backend/.env`. Do not commit
 environment files or share their contents.
 
+## Open from a phone on the same Wi-Fi
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start-local.ps1 -Lan -LocalDatabase
+```
+
+`-Lan` binds both servers to `0.0.0.0` and permits login cookies over local HTTP
+for this development process. Production cookies remain secure by default.
+`-LocalDatabase` uses the existing MongoDB service on this PC without editing
+`backend/.env`; omit this switch to use the configured database.
+
+Run `ipconfig` and open `http://<Wi-Fi IPv4 address>:3000` on your phone.
+The frontend proxies `/api` to the backend, so phone requests never point to the
+phone's own `localhost`. Keep the phone and PC on the same Wi-Fi. Stop any older
+localhost-only servers before switching launch modes.
+
 ## Configuration
 
 The backend uses `backend/.env`, with local MongoDB on port 27017 and

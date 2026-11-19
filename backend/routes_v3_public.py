@@ -504,7 +504,7 @@ async def qr_redirect(code: str, request: Request):
         raise HTTPException(404, "This business page is not available")
     await db.analytics_events.insert_one({"store_id": q["store_id"], "type": "qr_scan", "session_id": f"qr-{client_ip(request)}", "source": q.get("source") or "qr",
                                           "meta": {"code": q["code"], "kind": q["kind"], "campaign": q.get("campaign")}, "created_at": now()})
-    path = q.get("target") or ("" if q["kind"] in ("store", "table", "counter", "campaign") else q["kind"])
+    path = q.get("target") or ("menu" if q["kind"] == "table" else "" if q["kind"] in ("store", "counter", "campaign") else q["kind"])
     return RedirectResponse(f"/s/{s['slug']}/{path}".rstrip("/") + f"?src=qr&qr={q['code']}", status_code=302)
 
 

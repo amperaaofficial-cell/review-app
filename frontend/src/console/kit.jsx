@@ -90,10 +90,10 @@ export function Toggle({ checked, onChange, label, desc, testid, disabled }) {
   );
 }
 
-export function Modal({ open, onClose, title, desc, children, wide, testid }) {
+export function Modal({ open, onClose, title, desc, children, wide, testid, className = "" }) {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className={`rounded-[4px] sm:rounded-[4px] max-h-[90vh] overflow-y-auto ${wide ? "max-w-3xl" : "max-w-lg"}`} data-testid={testid}>
+      <DialogContent className={`rounded-[4px] sm:rounded-[4px] max-h-[90vh] overflow-y-auto ${wide ? "max-w-3xl" : "max-w-lg"} ${className}`} data-testid={testid}>
         <DialogHeader>
           <DialogTitle className="text-lg font-bold">{title}</DialogTitle>
           {desc && <DialogDescription>{desc}</DialogDescription>}

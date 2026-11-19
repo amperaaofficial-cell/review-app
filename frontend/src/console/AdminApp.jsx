@@ -12,11 +12,15 @@ import StampsManager from "@/console/StampsManager";
 import StoreReviews from "@/console/StoreReviews";
 import Account from "@/console/Account";
 import { fmtDate } from "@/lib/api";
+import ServiceDesk, { LiveServiceNotifications } from "@/console/ServiceDesk";
+import { usePerms } from "@/console/v3/kitv3";
 import Catalogs from "@/console/v3/Catalogs";
 import { FeedbackInbox, Offers, Campaigns, Bookings, Loyalty } from "@/console/v3/Engage";
 import { AiSettings, HomepageBuilder, DynamicQr, Billing, GoogleBusiness, Team, AnalyticsPro } from "@/console/v3/Setup";
 
 const V3 = [
+  ["orders", "Table orders", BookOpen, "ordering", ServiceDesk, "Live table orders, fulfilment and totals."],
+  ["room-bookings", "Room bookings", CalendarCheck, "room_bookings", (props) => <ServiceDesk {...props} kind="room" />, "Room requests, guest details and stays."],
   ["catalogs", "Catalogs & galleries", Images, "menu_catalog", Catalogs, "Multiple catalogs, item galleries and details."],
   ["insights", "Advanced analytics", BarChart3, "analytics", AnalyticsPro, "Every metric with date filters and exports."],
   ["ai", "AI & review topics", Sparkles, "ai_assist", AiSettings, "Assistance mode, limits and usage."],
@@ -64,6 +68,8 @@ function Inner() {
   const storeId = stores.find((s) => s.id === sid)?.id || stores[0]?.id;
   const q = useStore(storeId);
   const s = q.data;
+  const perms = usePerms(storeId);
+  const isStaff = perms.data?.role === "staff";
   const f = s?.features || {};
   const items = [
     { id: "dashboard", to: "/admin", end: true, label: "Dashboard", icon: LayoutDashboard },
@@ -74,7 +80,14 @@ function Inner() {
     f.reviews && { id: "reviews", to: "/admin/reviews", label: "Review templates", icon: MessageSquareQuote },
     ...V3.filter(([, , , feat]) => !feat || f[feat]).map(([id, label, icon]) => ({ id, to: `/admin/${id}`, label, icon })),
     { id: "account", to: "/admin/account", label: "Account", icon: UserCog },
-  ].filter(Boolean);
+  ].filter(Boolean).filter((item) => {
+    if (isStaff) {
+      if (["dashboard", "account"].includes(item.id)) return true;
+      const module = { orders: "orders", "room-bookings": "room_bookings", stamps: "loyalty", loyalty: "points", feedback: "feedback", offers: "offers", bookings: "bookings" }[item.id];
+      return !!module && perms.can(module);
+    }
+    return item.id === "orders" ? perms.can("orders") : item.id === "room-bookings" ? perms.can("room_bookings") : true;
+  });
   const switcher = stores.length > 1 ? (
     <select className="inp h-9 max-w-[240px]" value={storeId} onChange={(e) => { localStorage.setItem("amp_store", e.target.value); setSid(e.target.value); }} data-testid="store-switcher">
       {stores.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
@@ -82,10 +95,10 @@ function Inner() {
   ) : <p className="text-sm font-bold truncate" data-testid="header-store-name">{s?.name}</p>;
 
   return (
-    <Shell items={items} label="Store console" headerExtra={switcher}>
+    <Shell items={items} label={isStaff ? "Staff console" : "Store console"} headerExtra={<div className="flex flex-wrap items-center gap-x-4 gap-y-1">{switcher}<LiveServiceNotifications storeId={storeId} /></div>}>
       {!storeId ? <div className="card"><Empty title="No store assigned" desc="Ask your Super Admin to assign you to a store." /></div> : !s ? <Loading rows={8} /> : (
         <Routes>
-          <Route index element={<Dashboard store={s} />} />
+          <Route index element={isStaff ? <><PageHeader title="Service desk" desc="Handle requests from your assigned service modules." />{perms.can("orders") ? <ServiceDesk storeId={storeId} store={s} /> : perms.can("room_bookings") ? <ServiceDesk storeId={storeId} store={s} kind="room" /> : <Empty title="No service access assigned" desc="Ask your owner to enable table orders or room bookings for your account." />}</> : <Dashboard store={s} />} />
           <Route path="profile" element={<><PageHeader title="Profile & branding" desc="Changes appear instantly in the preview and go live when saved." /><StoreEditor storeId={storeId} mode="owner" /></>} />
           <Route path="menu" element={<><PageHeader title={s.catalog_label || "Catalog"} desc="Categories, items, images and ordering." /><MenuManager storeId={storeId} store={s} /></>} />
           <Route path="qr" element={<><PageHeader title="QR codes" desc="Download print-ready PNG or SVG codes." /><QrCodes store={s} /></>} />

@@ -6,7 +6,7 @@ import { api, get, errMsg } from "@/lib/api";
 import { Modal, Empty, TableWrap, FeatureOff } from "@/console/kit";
 
 export function usePerms(storeId) {
-  const q = useQuery({ queryKey: ["perms", storeId], queryFn: () => get(`/stores/${storeId}/permissions`), enabled: !!storeId });
+  const q = useQuery({ queryKey: ["perms", storeId], queryFn: () => get(`/stores/${storeId}/permissions`), enabled: !!storeId, refetchInterval: 30000 });
   const can = (m, a = "view") => !!q.data?.perms?.[m]?.[a];
   return { can, data: q.data, ready: !!q.data };
 }

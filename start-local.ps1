@@ -1,3 +1,5 @@
+param([switch]$Lan, [switch]$LocalDatabase)
+
 $ErrorActionPreference = 'Stop'
 $projectRoot = $PSScriptRoot
 $backendDir = Join-Path $projectRoot 'backend'
@@ -9,6 +11,7 @@ if (!(Test-Path -LiteralPath $pythonPath) -or !(Test-Path -LiteralPath $cracoPat
     throw 'Install dependencies first. See docs/LOCAL_SETUP.md.'
 }
 $nodePath = (Get-Command node -ErrorAction Stop).Source
+$listenHost = if ($Lan) { '0.0.0.0' } else { '127.0.0.1' }
 
 function Test-LocalUrl([string]$Url) {
     try {
@@ -24,20 +27,27 @@ $frontendLogs = Join-Path $frontendDir '.cache\logs'
 New-Item -ItemType Directory -Force -Path $backendLogs, $frontendLogs | Out-Null
 
 if (!(Test-LocalUrl 'http://localhost:8001/api/health')) {
-    $backendProcess = Start-Process -FilePath $pythonPath -WorkingDirectory $backendDir `
-        -ArgumentList '-m', 'uvicorn', 'server:app', '--host', '127.0.0.1', '--port', '8001' `
-        -WindowStyle Hidden -PassThru `
-        -RedirectStandardOutput (Join-Path $backendLogs 'backend.out.log') `
-        -RedirectStandardError (Join-Path $backendLogs 'backend.err.log')
-    $backendProcess.Id | Set-Content (Join-Path $backendLogs 'backend.pid')
-    Write-Host "Starting backend (PID $($backendProcess.Id))..."
+    $savedMongoUrl, $savedCookieSecure = $env:MONGO_URL, $env:AUTH_COOKIE_SECURE
+    try {
+        if ($LocalDatabase) { $env:MONGO_URL = 'mongodb://127.0.0.1:27017' }
+        if ($Lan) { $env:AUTH_COOKIE_SECURE = 'false' }
+        $backendProcess = Start-Process -FilePath $pythonPath -WorkingDirectory $backendDir `
+            -ArgumentList '-m', 'uvicorn', 'server:app', '--host', $listenHost, '--port', '8001' `
+            -WindowStyle Hidden -PassThru `
+            -RedirectStandardOutput (Join-Path $backendLogs 'backend.out.log') `
+            -RedirectStandardError (Join-Path $backendLogs 'backend.err.log')
+        $backendProcess.Id | Set-Content (Join-Path $backendLogs 'backend.pid')
+        Write-Host "Starting backend (PID $($backendProcess.Id))..."
+    } finally {
+        $env:MONGO_URL, $env:AUTH_COOKIE_SECURE = $savedMongoUrl, $savedCookieSecure
+    }
 }
 
 if (!(Test-LocalUrl 'http://localhost:3000')) {
     $savedBrowser, $savedHost, $savedPort = $env:BROWSER, $env:HOST, $env:PORT
     try {
         $env:BROWSER = 'none'
-        $env:HOST = '127.0.0.1'
+        $env:HOST = $listenHost
         $env:PORT = '3000'
         $frontendProcess = Start-Process -FilePath $nodePath -WorkingDirectory $frontendDir `
             -ArgumentList 'node_modules/@craco/craco/dist/bin/craco.js', 'start' `
