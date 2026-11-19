@@ -5,9 +5,13 @@
 **/.venv/**
 **/node_modules/**
 **/__pycache__/**
+**/.pytest_cache/**
+**/*.pyc
+**/*.pyo
 .emergent/**
 .screenshots/**
 memory/**
 test_reports/**
 tests/**
 backend/tests/**
+backend/.cache/**
