@@ -4,6 +4,7 @@ import { Download, Printer, QrCode } from "lucide-react";
 import { toast } from "sonner";
 import { PUBLIC_ORIGIN, API_BASE } from "@/lib/api";
 import { FeatureOff, Toggle } from "@/console/kit";
+import { DynamicQr } from "@/console/v3/Setup";
 
 function save(href, name) {
   const a = document.createElement("a");
@@ -61,6 +62,7 @@ export default function QrCodes({ store, isSuper }) {
   const engage = `${PUBLIC_ORIGIN}/s/${store.slug}?src=qr`;
   const google = `${API_BASE}/public/go/${store.slug}`;
   return (
+    <div className="space-y-6">
     <div className="grid md:grid-cols-2 gap-4">
       <QrCard kind="engage" title="Business engagement QR" desc="Opens your branded page with reviews, menu and stamps. Scans are tracked as QR visits." url={engage} store={store} />
       {store.features?.reviews && store.google_review_url ? (
@@ -68,6 +70,8 @@ export default function QrCodes({ store, isSuper }) {
       ) : (
         <div className="card p-5 text-sm text-[#64748B]" data-testid="qr-google-missing">Add an official Google review URL and enable Reviews to generate the direct review QR.</div>
       )}
+    </div>
+    {store.features?.ordering && <div className="space-y-3"><h2 className="font-bold">Table QR codes</h2><p className="text-sm text-[#64748B]">Add a code with type “table” for each table. Use its table number as the label (for example, Table 4) and leave the destination empty to open the menu. Download and place each QR at its matching table. Orders use that label automatically.</p><DynamicQr storeId={store.id} /></div>}
     </div>
   );
 }

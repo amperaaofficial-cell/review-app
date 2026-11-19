@@ -1,12 +1,11 @@
 import axios from "axios";
-import { resolveBackendUrl } from "./backendUrl";
 
-const PLATFORM = resolveBackendUrl(process.env.REACT_APP_BACKEND_URL || window.location.origin, window.location.hostname, process.env.NODE_ENV === "development");
+const PLATFORM = process.env.REACT_APP_BACKEND_URL;
 const platformHost = new URL(PLATFORM).hostname;
 
 export const isPlatformHost = () => ["localhost", "127.0.0.1", platformHost].includes(window.location.hostname);
-export const API_BASE = isPlatformHost() ? `${PLATFORM}/api` : `${window.location.origin}/api`;
-export const PUBLIC_ORIGIN = isPlatformHost() ? PLATFORM : window.location.origin;
+export const API_BASE = process.env.NODE_ENV === "development" ? `${window.location.origin}/api` : isPlatformHost() ? `${PLATFORM}/api` : `${window.location.origin}/api`;
+export const PUBLIC_ORIGIN = process.env.NODE_ENV === "development" ? window.location.origin : isPlatformHost() ? PLATFORM : window.location.origin;
 
 export const api = axios.create({ baseURL: API_BASE, withCredentials: true });
 

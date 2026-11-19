@@ -15,7 +15,7 @@ function ItemForm({ storeId, item, cats, onDone }) {
   const save = async (e) => {
     e.preventDefault();
     setBusy(true);
-    const body = { name: f.name, category_id: f.category_id || null, description: f.description, price: f.price === "" ? null : Number(f.price), image_url: f.image_url || null, available: f.available, active: f.active, sort: Number(f.sort) || 0, tags: f.tags || [] };
+    const body = { name: f.name, service_kind: f.service_kind || "menu", max_guests: Number(f.max_guests || 2), category_id: f.category_id || null, description: f.description, price: f.price === "" ? null : Number(f.price), image_url: f.image_url || null, available: f.available, active: f.active, sort: Number(f.sort) || 0, tags: f.tags || [] };
     try {
       if (item) await api.patch(`/stores/${storeId}/menu/items/${item.id}`, body);
       else await api.post(`/stores/${storeId}/menu/items`, body);
@@ -36,6 +36,8 @@ function ItemForm({ storeId, item, cats, onDone }) {
         <Field label="Sort order"><input type="number" className="inp" value={f.sort} onChange={(e) => set("sort", e.target.value)} data-testid="menu-item-sort-input" /></Field>
       </div>
       <Field label="Description"><textarea rows={2} className="inp" value={f.description} onChange={(e) => set("description", e.target.value)} data-testid="menu-item-description-input" /></Field>
+      <Field label="Customer action" hint="Super Admin must enable the matching service. Room prices are per night."><select className="inp" value={f.service_kind || "menu"} onChange={(e) => set("service_kind", e.target.value)}><option value="menu">Menu item · table order</option><option value="room">Hotel room · booking request</option><option value="display">Display only</option></select></Field>
+      {f.service_kind === "room" && <Field label="Maximum guests"><input className="inp" type="number" min="1" max="30" value={f.max_guests || 2} onChange={(e) => set("max_guests", e.target.value)} /></Field>}
       <Field label="Image"><MediaInput storeId={storeId} kind="menu" value={f.image_url} onChange={(v) => set("image_url", v)} testid="menu-item-image-input" /></Field>
       <div className="grid grid-cols-2 gap-4">
         <Toggle label="Available" checked={f.available} onChange={(v) => set("available", v)} testid="menu-item-available-toggle" />

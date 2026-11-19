@@ -1,9 +1,8 @@
 import { useState, useCallback, useEffect, useRef } from "react";
-import { Star, ExternalLink, PenLine, Check, AlertCircle, Sparkles, Wand2, RefreshCw, Mic, Square } from "lucide-react";
+import { Star, ExternalLink, PenLine, Check, AlertCircle, Sparkles, Wand2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg, sessionId, fmtDate } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
-import { useReviewDictation } from "@/storefront/useReviewDictation";
 
 const SAMPLE = [
   { id: "p1", text: "The team was friendly and helpful, and the experience felt genuinely welcoming." },
@@ -68,25 +67,16 @@ function Generating({ t }) {
   );
 }
 
-function Option({ item, idx, selected, editing, draft, onSelect, onEdit, onChange, microphone, t }) {
+function Option({ item, idx, selected, copied, onSelect }) {
   return (
-    <div data-testid={`suggested-review-card-${idx}`}
-      className={`card w-full text-left p-4 transition-[border-color,box-shadow] ${selected ? "border-[var(--brand)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand)_15%,transparent)]" : "hover:border-[#B8C7DC]"}`}>
-      <div className="flex gap-3 items-start">
-      <button type="button" onClick={onSelect} role="radio" aria-checked={selected} data-testid={`select-review-${idx}`} className="flex flex-1 min-w-0 gap-3 text-left">
+    <button onClick={onSelect} role="radio" aria-checked={selected} data-testid={`suggested-review-card-${idx}`}
+      className={`card w-full text-left p-4 flex gap-3 items-start transition-[border-color,box-shadow,transform] active:scale-[.99] ${selected ? "border-[var(--brand)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand)_15%,transparent)]" : "hover:border-[#B8C7DC]"}`}>
       <span className={`mt-0.5 h-5 w-5 rounded-full border-2 grid place-items-center shrink-0 transition-colors ${selected ? "bg-[var(--brand)] border-[var(--brand)] text-white" : "border-[#CBD5E1]"}`}>
         {selected && <Check size={12} strokeWidth={3} />}
       </span>
-      <span className="flex-1 text-sm text-[#0F172A] leading-relaxed" data-testid={`suggested-review-text-${idx}`}>{editing ? t("editing") : item.text}</span>
-      </button>
-      {selected && <button type="button" onClick={onEdit} data-testid={`edit-review-${idx}`} aria-label={t("editReview")} className="shrink-0 inline-flex items-center gap-1 rounded bg-[color-mix(in_srgb,var(--brand)_10%,white)] px-2 py-1 text-[11px] font-semibold text-[var(--brand)]"><PenLine size={12} />{t("editReview")}</button>}
-      </div>
-      {editing && <div className="relative mt-3">
-        <textarea autoFocus rows={5} value={draft} onChange={(event) => onChange(event.target.value)} aria-label={t("editReview")} data-testid={`review-draft-${idx}`}
-          className="block w-full resize-y rounded-md border border-[#DFE7F2] bg-white p-3 pb-16 text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[var(--brand)]" />
-        {microphone && <div className="absolute bottom-3 right-3">{microphone}</div>}
-      </div>}
-    </div>
+      <span className="flex-1 text-sm text-[#0F172A] leading-relaxed" data-testid={`suggested-review-text-${idx}`}>{item.text}</span>
+      {copied && <span className="badge bg-[#F0FDF4] text-[#15803D] shrink-0" data-testid={`suggested-review-copied-${idx}`}>Copied</span>}
+    </button>
   );
 }
 
@@ -98,40 +88,12 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
   const [sel, setSel] = useState(null);
   const [copied, setCopied] = useState(null);
   const [nextDate, setNextDate] = useState(null);
-  const [editor, setEditor] = useState(null);
-  const [draft, setDraft] = useState("");
-  const [opening, setOpening] = useState(false);
-  const claimed = useRef(new Map());
-  const voiceEnabled = store.features?.review_voice_input === true;
-  const voice = useReviewDictation({ enabled: voiceEnabled, lang, context: `${rating}:${sel}`, t,
-    onTranscript: (words) => {
-      setDraft((text) => text ? `${text}${/\s$/.test(text) ? "" : " "}${words}` : words);
-      setCopied(null);
-    },
-  });
-  const stopDictation = voice.stop;
-  const microphone = (testid, compact = false) => voiceEnabled && (
-    <button type="button" data-testid={testid} onClick={() => {
-      if (!editor) {
-        setEditor(sel ? "edit" : "own");
-        if (!sel) setDraft("");
-      }
-      voice.toggle();
-    }} aria-label={t(voice.listening ? "voiceStop" : "voiceStart")} aria-pressed={voice.listening} title={t(voice.listening ? "voiceStop" : "voiceStart")}
-      className={`${compact ? "h-9 w-9" : "h-11 w-11"} shrink-0 grid place-items-center rounded-full text-white shadow-sm ${voice.listening ? "bg-red-600 animate-pulse" : "bg-[var(--brand)]"}`}>
-      {voice.listening ? <Square size={17} fill="currentColor" /> : <Mic size={20} />}
-    </button>
-  );
   const seenKey = `amp_seen_${store.slug}_${lang}`;
   const available = (store.topics || []).filter((x) => !x.ratings?.length || x.ratings.includes(rating));
 
   const generate = useCallback(async (regenerate = false) => {
-    stopDictation();
     setSel(null);
     setCopied(null);
-    setEditor(null);
-    setDraft("");
-    setNextDate(null);
     setPhase("generating");
     const started = Date.now();
     const wait = () => new Promise((r) => setTimeout(r, Math.max(0, MIN_ANIM_MS - (Date.now() - started))));
@@ -155,7 +117,7 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
       toast.error(errMsg(e));
       setPhase("idle");
     }
-  }, [preview, seenKey, store.slug, store.topics, lang, topics, rating, stopDictation]);
+  }, [preview, seenKey, store.slug, store.topics, lang, topics, rating]);
 
   const lastLang = useRef(lang);
   useEffect(() => {
@@ -166,72 +128,34 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
 
   const pick = (n) => {
     setRating(n);
-    setEditor(null);
-    setDraft("");
-    setSel(null);
-    setCopied(null);
-    setNextDate(null);
     setTopics([]);
     setItems([]);
     setPhase("idle");
     track?.("rating_select", {}, n);
   };
 
-  const select = (item) => {
-    if (sel === item.id && editor !== "own") return;
+  // Selecting an option copies it; the suggestion is only marked as used once the clipboard write succeeded.
+  const select = async (item) => {
     setSel(item.id);
-    setEditor(editor === "edit" ? "edit" : null);
-    setDraft(item.text);
-    setCopied(null);
-    setNextDate(null);
+    if (preview) return toast.success("Preview only — copying works on the live page");
+    if (copied === item.id) return;
+    if (!(await copyText(item.text))) {
+      track?.("copy_failed", {}, rating);
+      return toast.error(t("copyFailed"));
+    }
+    try {
+      const r = await api.post(`/public/stores/${store.slug}/copy`, { template_id: item.id, session_id: sessionId(), edited: false });
+      setNextDate(r.data.next_eligible_at);
+      setCopied(item.id);
+      toast.success(t("selectedCopied"));
+    } catch (e) {
+      toast.error(errMsg(e));
+      if (e?.response?.status === 409 || e?.response?.status === 404) setItems((xs) => xs.filter((x) => x.id !== item.id));
+    }
   };
 
   const g = store.google_review_url;
   const canGenerate = available.length === 0 || topics.length > 0;
-  const selected = phase === "ready" && items.find((item) => item.id === sel);
-  const showActions = rating > 0 && (selected || editor === "own");
-  const originalCopied = sel != null && copied === sel && editor !== "own";
-  const changeDraft = (text) => { setDraft(text); setCopied(null); };
-
-  const openGoogle = async () => {
-    if (!draft.trim() || opening) return;
-    voice.stop();
-    if (preview) return toast.success(t("reviewPreview"));
-    setOpening(true);
-    // Reserve the tab during the click so async clipboard work does not trigger popup blocking.
-    const tab = window.open("about:blank", "_blank");
-    if (tab) tab.opener = null;
-    try {
-      if (!(await copyText(draft))) {
-        tab?.close();
-        toast.error(t("reviewCopyFailed"));
-        return;
-      }
-      if (selected && editor !== "own") {
-        if (!claimed.current.has(selected.id)) {
-          const { data } = await api.post(`/public/stores/${store.slug}/copy`, { template_id: selected.id, session_id: sessionId(), edited: draft !== selected.text });
-          claimed.current.set(selected.id, data.next_eligible_at);
-        }
-        setNextDate(claimed.current.get(selected.id));
-        setCopied(selected.id);
-      }
-      track?.(editor === "own" ? "own_review_open" : "google_open", {}, rating);
-      toast.success(t("reviewCopiedForGoogle"));
-      if (tab) tab.location.href = g;
-      else window.location.assign(g);
-    } catch (error) {
-      tab?.close();
-      toast.error(errMsg(error));
-      if (error?.response?.status === 409 || error?.response?.status === 404) {
-        setItems((xs) => xs.filter((item) => item.id !== selected?.id));
-        setSel(null);
-        setEditor(null);
-        setDraft("");
-      }
-    } finally {
-      setOpening(false);
-    }
-  };
 
   return (
     <section className="px-4 space-y-4 fade-up" data-testid="review-section">
@@ -239,15 +163,7 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
         <h2 className="text-base font-bold text-[#0F172A]">{t("howWas")}</h2>
         <p className="text-xs text-[#64748B] mt-0.5">{t("tapStar")}</p>
         <div className="mt-3"><Stars value={rating} onPick={pick} /></div>
-        {rating > 0 ? (
-          <p className="text-center text-sm font-semibold text-[#334155] h-5 mt-1" data-testid="rating-label">{t(`r${rating}`)}</p>
-        ) : (
-          <div className="relative mt-3 flex items-center justify-center rounded-full bg-[var(--brand)] px-10 py-1 text-center text-sm font-semibold text-white" data-testid="review-star-hint">
-            <span aria-hidden="true" className="absolute -top-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 bg-[var(--brand)]" />
-            <Sparkles size={18} className="absolute left-4 top-1/2 -translate-y-1/2" aria-hidden="true" />
-            <span className="ml-3">{t("selectStarHint")}</span>
-          </div>
-        )}
+        <p className="text-center text-sm font-semibold text-[#334155] h-5 mt-1" data-testid="rating-label">{rating ? t(`r${rating}`) : ""}</p>
       </div>
 
       {rating > 0 && available.length > 0 && <Keywords topics={available} lang={lang} sel={topics} setSel={setTopics} t={t} />}
@@ -269,45 +185,32 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
           </div>
           {items.length ? (
             <div className="space-y-3 stagger" role="radiogroup">
-              {items.map((it, i) => <Option key={it.id} item={it} idx={i} selected={sel === it.id && editor !== "own"} editing={sel === it.id && editor === "edit"} draft={draft} onSelect={() => select(it)} onEdit={() => { select(it); setEditor("edit"); }} onChange={changeDraft} microphone={microphone(`review-mic-${i}`)} t={t} />)}
+              {items.map((it, i) => <Option key={it.id} item={it} idx={i} selected={sel === it.id} copied={copied === it.id} onSelect={() => select(it)} />)}
             </div>
           ) : (
             <div className="card p-4 flex gap-3 text-sm text-[#475569]" data-testid="suggestions-exhausted">
               <AlertCircle size={18} className="text-[#F59E0B] shrink-0" /><span>{t("exhausted")}</span>
             </div>
           )}
-          {originalCopied && <p className="text-xs font-semibold text-[#15803D]" data-testid="copied-hint">{t("reviewCopiedForGoogle")}</p>}
-          {originalCopied && nextDate && <p className="text-[11px] text-[#64748B]" data-testid="copy-next-eligible">{t("retired")} {fmtDate(nextDate)}.</p>}
+          {copied && <p className="text-xs font-semibold text-[#15803D]" data-testid="copied-hint">{t("selectedCopied")}</p>}
+          {copied && nextDate && <p className="text-[11px] text-[#64748B]" data-testid="copy-next-eligible">{t("retired")} {fmtDate(nextDate)}.</p>}
         </div>
       )}
 
       <div className="space-y-2">
-        {showActions && editor === "own" && (
-          <div className="card p-4 space-y-2" data-testid="review-editor">
-            <label htmlFor="customer-review-draft" className="block text-sm font-bold text-[#0F172A]">{t(editor === "own" ? "writeOwn" : "editReview")}</label>
-            <div className="relative">
-              <textarea id="customer-review-draft" data-testid="review-draft" autoFocus rows={5} value={draft} onChange={(event) => changeDraft(event.target.value)} placeholder={t("reviewDraftPlaceholder")}
-                className="block w-full resize-y rounded-md border border-[#DFE7F2] bg-white p-3 pb-16 text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[var(--brand)]" />
-              <div className="absolute bottom-3 right-3">{microphone("own-review-mic")}</div>
-            </div>
-            <p className="text-xs text-[#64748B]">{t("reviewDraftHint")}</p>
-          </div>
-        )}
-        {showActions && (g ? (
+        {g ? (
           <>
-            <button type="button" onClick={openGoogle} disabled={!draft.trim() || opening} data-testid="open-google-review-btn"
-              className={`btn h-12 w-full text-[15px] bg-[var(--brand)] text-white hover:opacity-90 disabled:opacity-50 shadow-[0_4px_14px_color-mix(in_srgb,var(--brand)_35%,transparent)] ${originalCopied ? "ring-4 ring-[color-mix(in_srgb,var(--brand)_25%,transparent)]" : ""}`}>
+            <a href={g} target="_blank" rel="noopener noreferrer" onClick={() => track?.("google_open", {}, rating || undefined)} data-testid="open-google-review-btn"
+              className={`btn h-12 w-full text-[15px] bg-[var(--brand)] text-white hover:opacity-90 shadow-[0_4px_14px_color-mix(in_srgb,var(--brand)_35%,transparent)] ${copied ? "ring-4 ring-[color-mix(in_srgb,var(--brand)_25%,transparent)]" : ""}`}>
               <ExternalLink /> {t("openGoogle")}
-            </button>
+            </a>
+            <a href={g} target="_blank" rel="noopener noreferrer" onClick={() => track?.("own_review_open", {}, rating || undefined)} data-testid="write-own-review-btn" className="btn-outline h-11 w-full">
+              <PenLine /> {t("writeOwn")}
+            </a>
           </>
         ) : (
           <div className="card p-3 text-xs text-[#64748B]" data-testid="google-link-missing">{t("noGoogle")}</div>
-        ))}
-        {rating > 0 && editor !== "own" && <div className="relative overflow-hidden rounded-[4px] border border-[#DFE7F2] bg-white hover:border-[#B8C7DC]">
-          <button type="button" onClick={() => { voice.stop(); setEditor("own"); setDraft(""); setSel(null); setCopied(null); setNextDate(null); }} data-testid="write-own-review-btn" className="btn h-11 w-full px-14 text-[#0F172A] hover:bg-[#F8FAFF]"><PenLine /> {t("writeOwn")}</button>
-          {editor !== "edit" && <div className="absolute right-1 top-1">{microphone("write-own-review-mic", true)}</div>}
-        </div>}
-        {voiceEnabled && voice.listening && <p role="status" className="text-xs font-semibold text-[var(--brand)]">{t("voiceListening")}</p>}
+        )}
         <p className="text-[11px] leading-relaxed text-[#64748B] pt-1">{t("disclaimer")}</p>
       </div>
     </section>

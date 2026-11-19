@@ -9,7 +9,7 @@ import { MediaInput } from "@/console/MediaInput";
 import { StoreView } from "@/storefront/StoreView";
 import { SOCIAL_PLATFORMS } from "@/storefront/parts";
 
-const FEATURES = [["reviews", "Review assistance"], ["review_voice_input", "Review microphone / voice typing"], ["qr_codes", "QR codes"], ["menu_catalog", "Menu / catalog"], ["social_links", "Social links"], ["stamp_cards", "Stamp cards"], ["rewards", "Rewards redemption"], ["customer_auth", "Customer login (for stamps)"], ["analytics", "Analytics for owner"], ["custom_domain", "Custom domain"]];
+const FEATURES = [["reviews", "Review assistance"], ["qr_codes", "QR codes"], ["menu_catalog", "Menu / catalog"], ["social_links", "Social links"], ["stamp_cards", "Stamp cards"], ["rewards", "Rewards redemption"], ["customer_auth", "Customer login (for stamps)"], ["analytics", "Analytics for owner"], ["custom_domain", "Custom domain"]];
 const PERMS = [["edit_profile", "Edit business profile"], ["edit_branding", "Edit logo, images & colors"], ["edit_social", "Edit social links"], ["manage_menu", "Manage menu / catalog"], ["manage_stamps", "Manage stamps & rewards"]];
 const GROUPS = {
   edit_profile: ["name", "description", "welcome_message", "email", "phone", "whatsapp", "website", "address", "maps_url", "hours", "google_review_url"],
@@ -18,7 +18,7 @@ const GROUPS = {
 };
 const SUPER = ["slug", "industry", "features", "owner_permissions", "status", "start_date", "expiry_date", "default_language", "catalog_label", "currency", "enabled_languages", "show_amperaa_branding", "timezone"];
 const NEW = { name: "", slug: "", industry: "cafe", description: "", welcome_message: "", primary_color: "#2563EB", secondary_color: "#0F172A", social_links: [], gallery: [], status: "active", default_language: "en", enabled_languages: ["en"], show_amperaa_branding: true, timezone: "Asia/Kolkata", catalog_label: "Menu", currency: "",
-  features: { reviews: true, review_voice_input: false, qr_codes: true, social_links: true, analytics: true, menu_catalog: false, stamp_cards: false, rewards: false, customer_auth: false, custom_domain: false },
+  features: { reviews: true, qr_codes: true, social_links: true, analytics: true, menu_catalog: false, stamp_cards: false, rewards: false, customer_auth: false, custom_domain: false },
   owner_permissions: Object.fromEntries(PERMS.map(([k]) => [k, true])) };
 const dateIn = (d) => (d ? String(d).slice(0, 10) : "");
 

@@ -6,6 +6,7 @@ import { LangPill, makeT } from "@/storefront/i18n";
 import { HomeView } from "@/storefront/Home";
 import { ExploreView, ItemView } from "@/storefront/Explore";
 import { shareLink, storeUrl } from "@/storefront/hooks";
+import { ServiceProvider, ServiceBar } from "@/storefront/Hospitality";
 
 const RewardsView = lazy(() => import("@/storefront/Rewards"));
 const AccountView = lazy(() => import("@/storefront/AccountView"));
@@ -105,7 +106,7 @@ function BottomNav({ items, view, go, preview }) {
 }
 
 // Shared by the live customer page and the admin live preview.
-export function StoreView({ store, preview = false, track, path = "", onPath }) {
+export function StoreView({ store, preview = false, track, path = "", onPath, qrCode }) {
   const { langs, lang, setLang } = useLang(store);
   const t = useMemo(() => makeT(lang), [lang]);
   const [loc, setLoc] = useState(() => parsePath(path));
@@ -124,6 +125,7 @@ export function StoreView({ store, preview = false, track, path = "", onPath }) 
   const v = loc.view;
   const fallback = <div className="mx-4 skel h-40" />;
   return (
+    <ServiceProvider key={store.slug} store={store} preview={preview} qrCode={qrCode}>
     <div style={style} className="min-h-full bg-[#F4F7FB] text-[#0F172A]" lang={lang} data-testid="store-view">
       {v === "review" ? (
         <div className="max-w-3xl mx-auto">
@@ -132,6 +134,7 @@ export function StoreView({ store, preview = false, track, path = "", onPath }) 
         </div>
       ) : <Header store={store} t={t} go={go} track={track} langPill={<LangPill langs={langs} lang={lang} setLang={setLang} />} />}
       <main key={`${v}-${loc.id}`} className="max-w-3xl mx-auto pt-4 pb-28 sm:pb-6 space-y-5 page-in" data-testid={`store-view-${v}`}>
+        <ServiceBar />
         <Suspense fallback={fallback}>
           {v === "home" && <HomeView {...ctx} />}
           {v === "explore" && <ExploreView {...ctx} catalogId={loc.id} />}
@@ -147,5 +150,6 @@ export function StoreView({ store, preview = false, track, path = "", onPath }) 
       </main>
       <BottomNav items={nav} view={v} go={go} preview={preview} />
     </div>
+    </ServiceProvider>
   );
 }

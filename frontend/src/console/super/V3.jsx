@@ -6,6 +6,7 @@ import { copyText } from "@/lib/clipboard";
 import { toast } from "sonner";
 import { Crud, run } from "@/console/v3/kitv3";
 import Catalogs from "@/console/v3/Catalogs";
+import ServiceDesk, { LiveServiceNotifications } from "@/console/ServiceDesk";
 import { FeedbackInbox, Offers, Campaigns, Bookings, Loyalty } from "@/console/v3/Engage";
 import { AiSettings, HomepageBuilder, DynamicQr, Billing, GoogleBusiness, Team, AnalyticsPro } from "@/console/v3/Setup";
 
@@ -58,7 +59,7 @@ function Subscription({ store, plans, onSaved }) {
   );
 }
 
-const TABS = ["permissions", "subscription", "billing", "catalogs", "ai", "feedback", "offers", "campaigns", "loyalty", "bookings", "qr", "homepage", "analytics", "team", "google"];
+const TABS = ["permissions", "subscription", "billing", "catalogs", "orders", "room-bookings", "ai", "feedback", "offers", "campaigns", "loyalty", "bookings", "qr", "homepage", "analytics", "team", "google"];
 
 export function StoreControl() {
   const stores = useQuery({ queryKey: ["all-stores"], queryFn: () => get("/super/stores/all") });
@@ -71,12 +72,13 @@ export function StoreControl() {
   useEffect(() => { if (!sid && first) setSid(first); }, [first, sid]);
   const store = useQuery({ queryKey: ["store", sid], queryFn: () => get(`/stores/${sid}`), enabled: !!sid });
   const s = store.data;
-  const C = { catalogs: Catalogs, ai: AiSettings, feedback: FeedbackInbox, offers: Offers, campaigns: Campaigns, loyalty: Loyalty, bookings: Bookings, qr: DynamicQr, homepage: HomepageBuilder, analytics: AnalyticsPro, team: Team, google: GoogleBusiness, billing: Billing }[tab];
+  const C = { orders: ServiceDesk, "room-bookings": (props) => <ServiceDesk {...props} kind="room" />, catalogs: Catalogs, ai: AiSettings, feedback: FeedbackInbox, offers: Offers, campaigns: Campaigns, loyalty: Loyalty, bookings: Bookings, qr: DynamicQr, homepage: HomepageBuilder, analytics: AnalyticsPro, team: Team, google: GoogleBusiness, billing: Billing }[tab];
   return (
     <div>
       <PageHeader title="Store control" desc="Full control of every store's modules, permissions, subscription and data." actions={
         <select className="inp h-9" value={sid || ""} onChange={(e) => setSid(e.target.value)} data-testid="control-store-select">{list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>} />
       <div className="flex gap-1 overflow-x-auto no-scrollbar mb-4">{TABS.map((x) => <button key={x} onClick={() => setTab(x)} data-testid={`control-tab-${x}`} className={`h-8 px-3 text-xs font-semibold rounded-[4px] whitespace-nowrap ${tab === x ? "bg-[#2563EB] text-white" : "bg-white border border-[#DFE7F2]"}`}>{x}</button>)}</div>
+      {s && <div className="mb-3"><LiveServiceNotifications storeId={s.id} /></div>}
       {!s || !schema.data ? <div className="skel h-40" /> : tab === "permissions" ? <Permissions key={s.id} store={s} schema={schema.data} onSaved={() => store.refetch()} />
         : tab === "subscription" ? <Subscription key={s.id} store={s} plans={plans.data || []} onSaved={() => store.refetch()} /> : <C key={s.id} storeId={s.id} store={s} />}
     </div>
