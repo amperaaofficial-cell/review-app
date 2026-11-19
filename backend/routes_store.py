@@ -8,7 +8,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from core import (db, now, ser, oid, current_user, require_roles, store_access, require_feature, require_perm,
-                  audit, FEATURES, OWNER_PERMS, slugify, aware)
+                  audit, FEATURES, OWNER_PERMS, slugify, aware, authorize)
 
 router = APIRouter(prefix="/api/stores/{store_id}")
 staff = require_roles("super_admin", "store_admin")
@@ -141,6 +141,7 @@ async def get_store(store_id: str, user: dict = Depends(staff)):
 @router.patch("")
 async def update_store(store_id: str, body: StoreIn, request: Request, user: dict = Depends(staff)):
     store = await store_access(store_id, user)
+    await authorize(store_id, user, "profile", "edit")
     data = clean_store_update(body, user, store)
     if not data:
         return ser(store)
@@ -279,6 +280,8 @@ class ItemIn(BaseModel):
     featured: bool = False
     bestseller: bool = False
     duration: Optional[str] = Field(default="", max_length=40)
+    service_kind: str = Field(default="menu", pattern="^(menu|room|display)$")
+    max_guests: int = Field(default=2, ge=1, le=30)
     translations: dict = Field(default_factory=dict)
 
     @field_validator("image_url")
@@ -289,8 +292,8 @@ class ItemIn(BaseModel):
         return v
 
 
-async def menu_store(store_id, user):
-    store = await store_access(store_id, user)
+async def menu_store(store_id, user, action="edit"):
+    store = await authorize(store_id, user, "menu", action)
     require_feature(store, "menu_catalog")
     require_perm(store, user, "manage_menu")
     return store
@@ -307,7 +310,7 @@ async def get_menu(store_id: str, user: dict = Depends(staff)):
 
 @router.post("/menu/categories")
 async def add_category(store_id: str, body: CategoryIn, request: Request, user: dict = Depends(staff)):
-    store = await menu_store(store_id, user)
+    store = await menu_store(store_id, user, "create")
     doc = {**body.model_dump(), "store_id": store["_id"], "created_at": now()}
     doc["catalog_id"] = oid(doc["catalog_id"]) if doc.get("catalog_id") else None
     doc["parent_id"] = oid(doc["parent_id"]) if doc.get("parent_id") else None
@@ -332,7 +335,7 @@ async def edit_category(store_id: str, cid: str, body: CategoryIn, request: Requ
 
 @router.delete("/menu/categories/{cid}")
 async def del_category(store_id: str, cid: str, request: Request, user: dict = Depends(staff)):
-    store = await menu_store(store_id, user)
+    store = await menu_store(store_id, user, "delete")
     r = await db.menu_categories.delete_one({"_id": oid(cid), "store_id": store["_id"]})
     if not r.deleted_count:
         raise HTTPException(404, "Category not found")
@@ -368,7 +371,7 @@ async def _item_doc(store, body: ItemIn, partial=False):
 
 @router.post("/menu/items")
 async def add_item(store_id: str, body: ItemIn, request: Request, user: dict = Depends(staff)):
-    store = await menu_store(store_id, user)
+    store = await menu_store(store_id, user, "create")
     doc = {**await _item_doc(store, body), "store_id": store["_id"], "created_at": now()}
     doc["_id"] = (await db.menu_items.insert_one(doc)).inserted_id
     await audit(user, "menu.item.create", "menu_item", doc["_id"], store["_id"], request=request)
@@ -388,7 +391,7 @@ async def edit_item(store_id: str, iid: str, body: ItemIn, request: Request, use
 
 @router.delete("/menu/items/{iid}")
 async def del_item(store_id: str, iid: str, request: Request, user: dict = Depends(staff)):
-    store = await menu_store(store_id, user)
+    store = await menu_store(store_id, user, "delete")
     r = await db.menu_items.delete_one({"_id": oid(iid), "store_id": store["_id"]})
     if not r.deleted_count:
         raise HTTPException(404, "Item not found")

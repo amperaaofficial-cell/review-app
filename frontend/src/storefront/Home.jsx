@@ -33,8 +33,8 @@ export function ItemCard({ it, store, lang, t, go, wide }) {
   );
 }
 
-function Rail({ items, inset = false, ...p }) {
-  return <div className={`flex gap-3 overflow-x-auto no-scrollbar snap-x pb-1 ${inset ? "mx-4" : "px-4"}`}>{items.map((it) => <ItemCard key={it.id} it={it} wide {...p} />)}</div>;
+function Rail({ items, ...p }) {
+  return <div className="flex gap-3 overflow-x-auto no-scrollbar snap-x px-4 pb-1">{items.map((it) => <ItemCard key={it.id} it={it} wide {...p} />)}</div>;
 }
 
 function Hero({ store, t, go }) {
@@ -84,7 +84,7 @@ export function HomeView(ctx) {
         </div>
       </section>
     ),
-    featured: () => f.menu_catalog && featured.length > 0 && <section key="featured"><SectionTitle action={t("viewAll")} onAction={() => go("explore")} testid="home-featured-all">{t("featured")}</SectionTitle><Rail items={featured} {...ctx} inset /></section>,
+    featured: () => f.menu_catalog && featured.length > 0 && <section key="featured"><SectionTitle action={t("viewAll")} onAction={() => go("explore")} testid="home-featured-all">{t("featured")}</SectionTitle><Rail items={featured} {...ctx} /></section>,
     catalogs: () => f.menu_catalog && store.catalogs?.length > 0 && (
       <section key="catalogs" className="space-y-2.5" data-testid="home-catalogs">
         <SectionTitle>{store.catalog_label || t("explore")}</SectionTitle>

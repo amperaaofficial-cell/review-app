@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
 import { tr } from "@/storefront/i18n";
 import { ItemCard } from "@/storefront/Home";
+import { ItemServiceAction } from "@/storefront/Hospitality";
 import { useMe, shareLink, storeUrl, waLink, pushRecent, money } from "@/storefront/hooks";
 
 export function ExploreView({ store, t, lang, go, catalogId, track, preview }) {
@@ -128,6 +129,7 @@ export function ItemView({ store, t, lang, go, itemId, track, preview }) {
         <List label={t("allergens")} xs={it.allergens} />
         {it.ingredients && <div><p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] mb-1">{t("ingredients")}</p><p className="text-sm text-[#475569]">{it.ingredients}</p></div>}
         {it.duration && <p className="text-sm"><b>{t("duration")}:</b> {it.duration}</p>}
+        <ItemServiceAction item={it} store={store} />
         <div className="grid grid-cols-2 gap-2">
           <button onClick={() => shareLink(url, name, t, track)} className="btn-outline h-11 rounded-full" data-testid="item-share-btn"><Share2 /> {t("share")}</button>
           <a href={waLink(url, name)} target="_blank" rel="noopener noreferrer" className="btn h-11 rounded-full bg-[#16A34A] text-white" data-testid="item-whatsapp-btn"><MessageCircle /> WhatsApp</a>
