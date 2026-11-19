@@ -58,8 +58,10 @@ subject to the application's existing configuration checks.
 
 Python dependencies are installed in `backend/.venv`; frontend dependencies are
 in `frontend/node_modules`. The existing local requirements copy is
-`backend/.cache/requirements-local.txt`. It uses PyPI `litellm==1.80.0` in place
-of the original private wheel URL. The repository requirements file is unchanged.
+`backend/.cache/requirements-local.txt`. The repository requirements file
+includes the documented CloudFront package source for
+`emergentintegrations==0.2.2`, which is not published on PyPI. The local copy
+uses PyPI `litellm==1.80.0` in place of the original direct wheel URL.
 
 To resume the backend installation if necessary:
 
