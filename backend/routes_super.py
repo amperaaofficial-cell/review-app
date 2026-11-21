@@ -288,6 +288,33 @@ async def del_template(tid: str, request: Request, user: dict = Depends(sa)):
     return {"ok": True}
 
 
+class BulkDeleteIn(BaseModel):
+    template_ids: List[str] = Field(default_factory=list)
+    filter: Optional[dict] = None
+
+
+@router.post("/templates/bulk-delete")
+async def bulk_delete_templates(body: BulkDeleteIn, request: Request, user: dict = Depends(sa)):
+    if body.template_ids:
+        oids = [oid(t) for t in body.template_ids]
+        f = {"_id": {"$in": oids}}
+    elif body.filter:
+        fl = body.filter
+        f = tmpl_filter(fl.get("rating"), fl.get("industry"), fl.get("language"), fl.get("tag"), fl.get("store_id"), fl.get("q"), fl.get("active"))
+        if not f:
+            raise HTTPException(422, "Cannot delete with an empty filter; please specify criteria or select templates")
+    else:
+        raise HTTPException(422, "Select templates or provide a filter")
+    r = await db.review_templates.delete_many(f)
+    await audit(user, "template.bulk_delete", "review_template", meta={"deleted": r.deleted_count, "template_ids": body.template_ids}, request=request)
+    return {"ok": True, "deleted": r.deleted_count}
+
+
+@router.delete("/templates")
+async def bulk_delete_templates_delete(body: BulkDeleteIn, request: Request, user: dict = Depends(sa)):
+    return await bulk_delete_templates(body, request, user)
+
+
 def parse_csv(raw: bytes):
     try:
         text = raw.decode("utf-8-sig")

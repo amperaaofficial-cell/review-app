@@ -163,6 +163,83 @@ function Assign({ stores, selected, filter, onDone }) {
   );
 }
 
+function BulkDelete({ selected, filter, onDone, onClose }) {
+  const [scope, setScope] = useState(selected.length ? "selected" : "filter");
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    if (scope === "selected" && !selected.length) return;
+    const count = scope === "selected" ? `${selected.length} selected template(s)` : "all templates matching the current filter";
+    if (!window.confirm(`Are you sure you want to delete ${count}? Usage history is kept.`)) return;
+    setBusy(true);
+    try {
+      try {
+        const { data } = await api.post("/super/templates/bulk-delete", scope === "selected" ? { template_ids: selected } : { filter });
+        toast.success(`Deleted ${data.deleted} template${data.deleted === 1 ? "" : "s"}`);
+      } catch (err) {
+        if (err?.response?.status === 404 && scope === "selected") {
+          await Promise.all(selected.map((id) => api.delete(`/super/templates/${id}`)));
+          toast.success(`Deleted ${selected.length} template${selected.length > 1 ? "s" : ""}`);
+        } else {
+          throw err;
+        }
+      }
+      onDone();
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const hasFilter = Boolean(filter.rating || filter.industry || filter.language || filter.tag || filter.store_id || filter.q || filter.usage);
+
+  return (
+    <div className="space-y-4" data-testid="bulk-delete">
+      <p className="text-sm text-[#475569]">
+        Delete review templates in bulk. Deleted templates cannot be restored, but existing copy usage history is kept.
+      </p>
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          disabled={!selected.length}
+          onClick={() => setScope("selected")}
+          className={`btn-outline ${scope === "selected" ? "border-[#DC2626] text-[#DC2626] font-semibold" : ""}`}
+          data-testid="delete-scope-selected"
+        >
+          {selected.length} selected
+        </button>
+        <button
+          type="button"
+          onClick={() => setScope("filter")}
+          className={`btn-outline ${scope === "filter" ? "border-[#DC2626] text-[#DC2626] font-semibold" : ""}`}
+          data-testid="delete-scope-filter"
+        >
+          All matching filter
+        </button>
+      </div>
+      {scope === "filter" && (
+        <p className="text-xs text-[#64748B]">
+          {hasFilter
+            ? `Filter: rating ${filter.rating || "any"} · industry ${filter.industry || "any"} · language ${filter.language || "any"} · tag ${filter.tag || "any"} · store ${filter.store_id || "any"} · usage ${filter.usage || "any"}`
+            : "No active filters. This will delete all templates in the library."}
+        </p>
+      )}
+      <div className="grid grid-cols-2 gap-2 pt-2">
+        <button type="button" className="btn-outline" onClick={onClose}>Cancel</button>
+        <button
+          type="button"
+          className="btn-danger justify-center"
+          disabled={busy || (scope === "selected" && !selected.length)}
+          onClick={run}
+          data-testid="confirm-bulk-delete-btn"
+        >
+          <Trash2 /> {busy ? "Deleting…" : "Delete templates"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function Templates() {
   const qc = useQueryClient();
   const [flt, setFlt] = useState({ rating: "", industry: "", language: "", tag: "", store_id: "", usage: "", q: "" });
@@ -186,6 +263,29 @@ export default function Templates() {
     if (!window.confirm("Delete this template? Usage history is kept.")) return;
     try { await api.delete(`/super/templates/${t.id}`); toast.success("Deleted"); refresh(); } catch (e) { toast.error(errMsg(e)); }
   };
+  const bulkDel = async () => {
+    if (!sel.length) {
+      setModal({ type: "delete" });
+      return;
+    }
+    if (!window.confirm(`Delete ${sel.length} selected template${sel.length > 1 ? "s" : ""}? Usage history is kept.`)) return;
+    try {
+      try {
+        const { data } = await api.post("/super/templates/bulk-delete", { template_ids: sel });
+        toast.success(`Deleted ${data.deleted} template${data.deleted === 1 ? "" : "s"}`);
+      } catch (err) {
+        if (err?.response?.status === 404) {
+          await Promise.all(sel.map((id) => api.delete(`/super/templates/${id}`)));
+          toast.success(`Deleted ${sel.length} template${sel.length > 1 ? "s" : ""}`);
+        } else {
+          throw err;
+        }
+      }
+      refresh();
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
   const items = q.data?.items || [];
   const storeName = (id) => stores.find((s) => s.id === id)?.name;
   const now = Date.now();
@@ -197,6 +297,7 @@ export default function Templates() {
           <button className="btn-outline" onClick={sample} data-testid="download-sample-csv-btn"><Download /> Sample CSV</button>
           <button className="btn-outline" onClick={() => setModal({ type: "import" })} data-testid="import-csv-btn"><Upload /> Import CSV</button>
           <button className="btn-outline" onClick={() => setModal({ type: "assign" })} data-testid="bulk-assign-btn"><Link2 /> Bulk assign</button>
+          <button className="btn-danger" onClick={bulkDel} data-testid="bulk-delete-btn" aria-label="Bulk delete reviews" title="Bulk delete reviews"><Trash2 /> Bulk delete {sel.length ? `(${sel.length})` : ""}</button>
           <button className="btn-primary" onClick={() => setModal({ type: "form" })} data-testid="add-template-btn"><Plus /> Add template</button>
         </>} />
       <div className="flex flex-wrap gap-2 mb-3" data-testid="language-departments">
@@ -250,6 +351,24 @@ export default function Templates() {
       </Modal>
       <Modal open={modal?.type === "assign"} onClose={() => setModal(null)} title="Bulk assign templates" testid="assign-modal">
         {modal?.type === "assign" && <Assign stores={stores} selected={sel} filter={{ rating: flt.rating ? Number(flt.rating) : undefined, industry: flt.industry || undefined, language: flt.language || undefined, tag: flt.tag || undefined }} onDone={refresh} />}
+      </Modal>
+      <Modal open={modal?.type === "delete"} onClose={() => setModal(null)} title="Bulk delete templates" testid="delete-modal">
+        {modal?.type === "delete" && (
+          <BulkDelete
+            selected={sel}
+            filter={{
+              rating: flt.rating ? Number(flt.rating) : undefined,
+              industry: flt.industry || undefined,
+              language: flt.language || undefined,
+              tag: flt.tag || undefined,
+              store_id: flt.store_id || undefined,
+              q: flt.q || undefined,
+              usage: flt.usage || undefined,
+            }}
+            onDone={refresh}
+            onClose={() => setModal(null)}
+          />
+        )}
       </Modal>
     </div>
   );

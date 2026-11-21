@@ -208,6 +208,19 @@ class TestLibrary:
         assert sa.delete(f"{API}/super/templates/{tid}").status_code == 200
         assert sa.delete(f"{API}/super/templates/{tid}").status_code == 404
 
+    def test_bulk_delete_templates(self, sa):
+        b1 = {"text": f"TEST_{RUN} bulk delete 1 text sample", "rating": 4, "is_global": False}
+        b2 = {"text": f"TEST_{RUN} bulk delete 2 text sample", "rating": 5, "is_global": False}
+        r1 = sa.post(f"{API}/super/templates", json=b1)
+        r2 = sa.post(f"{API}/super/templates", json=b2)
+        assert r1.status_code == 200 and r2.status_code == 200
+        t1, t2 = r1.json()["id"], r2.json()["id"]
+        d = sa.post(f"{API}/super/templates/bulk-delete", json={"template_ids": [t1, t2]})
+        assert d.status_code == 200
+        assert d.json()["deleted"] == 2
+        assert sa.delete(f"{API}/super/templates/{t1}").status_code == 404
+        assert sa.delete(f"{API}/super/templates/{t2}").status_code == 404
+
     def test_filters(self, sa):
         r = sa.get(f"{API}/super/templates", params={"rating": 2}).json()
         assert all(t["rating"] == 2 for t in r["items"])
