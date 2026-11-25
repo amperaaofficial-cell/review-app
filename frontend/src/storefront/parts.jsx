@@ -13,13 +13,13 @@ export function Hero({ store, t, onInfo, onReview, langPill }) {
           <Info size={18} />
         </button>
       </div>
-      <div className="relative w-full overflow-hidden bg-[var(--brand)]">
+      <div className="h-36 sm:h-44 w-full overflow-hidden bg-[var(--brand)]">
         {store.cover_url ? (
-          <img src={store.cover_url} alt="" className="block h-auto max-h-[60vh] w-full object-contain" fetchPriority="high" decoding="async" />
+          <img src={store.cover_url} alt="" className="h-full w-full object-cover" fetchPriority="high" decoding="async" />
         ) : (
-          <div className="h-36 sm:h-44 w-full" style={{ background: "linear-gradient(135deg, var(--brand), var(--brand2))" }} />
+          <div className="h-full w-full" style={{ background: "linear-gradient(135deg, var(--brand), var(--brand2))" }} />
         )}
-        <div className="absolute inset-0 bg-gradient-to-b from-black/0 to-black/35" />
+        <div className="absolute inset-x-0 top-0 h-36 sm:h-44 bg-gradient-to-b from-black/0 to-black/35" />
       </div>
       <div className="px-4 -mt-10 relative flex items-end gap-3">
         <div className="h-20 w-20 rounded-[6px] bg-white p-1 shadow-[0_6px_20px_rgba(15,23,42,.12)] shrink-0">
