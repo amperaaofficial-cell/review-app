@@ -14,6 +14,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from core import db, client
 from seed import ensure_indexes, seed_all
 import routes_auth, routes_public, routes_store, routes_super, routes_media, routes_v3_store, routes_v3_public, routes_v3_super
+import routes_hospitality
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title="Amperaa Review API")
@@ -44,7 +45,7 @@ async def csrf_origin_guard(request: Request, call_next):
 
 
 for r in (routes_auth.router, routes_public.router, routes_store.router, routes_super.router, routes_media.router,
-          routes_v3_store.router, routes_v3_public.router, routes_v3_super.router):
+          routes_v3_store.router, routes_v3_public.router, routes_v3_super.router, routes_hospitality.router):
     app.include_router(r)
 
 

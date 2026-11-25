@@ -365,7 +365,7 @@ async def team(store_id: str, user: dict = Depends(staff)):
     ms = await db.store_memberships.find({"store_id": store["_id"]}).to_list(100)
     us = {u["_id"]: u for u in await db.users.find({"_id": {"$in": [m["user_id"] for m in ms]}}, {"email": 1, "name": 1}).to_list(100)}
     return [{"user_id": str(m["user_id"]), "email": us.get(m["user_id"], {}).get("email"), "name": us.get(m["user_id"], {}).get("name"),
-             "role": m.get("role") or "owner"} for m in ms]
+             "role": m.get("role") or "owner", "service_permissions": m.get("service_permissions", {})} for m in ms]
 
 
 class RoleIn(BaseModel):

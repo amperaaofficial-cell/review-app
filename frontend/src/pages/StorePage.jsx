@@ -72,7 +72,7 @@ export default function StorePage({ byHost }) {
   }
   return (
     <div className="min-h-[100dvh]">
-      <StoreView store={store} track={track} path={sub} onPath={(p) => nav(byHost ? `/${p}` : `/s/${slug}${p ? `/${p}` : ""}`)} />
+      <StoreView store={store} track={track} path={sub} qrCode={sp.get("qr")} onPath={(p) => nav((byHost ? `/${p}` : `/s/${slug}${p ? `/${p}` : ""}`) + (sp.toString() ? `?${sp.toString()}` : ""))} />
     </div>
   );
 }

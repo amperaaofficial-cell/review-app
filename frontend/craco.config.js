@@ -31,6 +31,13 @@ function makeDevServerV5Compatible(devServerConfig) {
     ...compatibleConfig.headers,
     "Cross-Origin-Resource-Policy": "same-origin",
   };
+  // Keep API requests on the frontend origin when testing from a phone on Wi-Fi.
+  compatibleConfig.proxy = [{
+    context: ["/api"],
+    target: process.env.REACT_APP_BACKEND_URL,
+    changeOrigin: true,
+    xfwd: true,
+  }];
 
   if (onBeforeSetupMiddleware || setupMiddlewares) {
     compatibleConfig.setupMiddlewares = (middlewares, devServer) => {

@@ -19,7 +19,7 @@ JWT_ALG = "HS256"
 ACCESS_MIN = 30
 REFRESH_DAYS = 7
 V3_FEATURES = ["ai_assist", "feedback", "offers", "campaigns", "bookings", "google_business", "favorites",
-               "points", "widgets", "page_builder", "notifications"]
+               "points", "widgets", "page_builder", "notifications", "ordering", "room_bookings"]
 FEATURES = ["reviews", "review_voice_input", "qr_codes", "menu_catalog", "social_links", "stamp_cards", "rewards",
             "customer_auth", "analytics", "custom_domain"] + V3_FEATURES
 ACTIONS = ["view", "create", "edit", "delete", "publish", "unpublish", "import", "export", "share", "configure", "manage"]
@@ -28,10 +28,10 @@ MODULES = {"profile": None, "branding": None, "languages": None, "reviews": "rev
            "points": "points", "rewards": "rewards", "feedback": "feedback", "offers": "offers",
            "marketing": "campaigns", "qr": "qr_codes", "analytics": "analytics", "customers": None, "team": None,
            "subscription": None, "domains": "custom_domain", "notifications": "notifications", "sharing": None,
-           "bookings": "bookings", "business_profile": "google_business", "widgets": "widgets"}
+           "bookings": "bookings", "orders": "ordering", "room_bookings": "room_bookings", "business_profile": "google_business", "widgets": "widgets"}
 LEGACY_PERM = {"profile": "edit_profile", "branding": "edit_branding", "menu": "manage_menu", "catalogs": "manage_menu",
                "loyalty": "manage_stamps", "rewards": "manage_stamps"}
-STAFF_MODULES = {"loyalty", "points", "rewards", "feedback", "bookings", "offers", "customers"}
+STAFF_MODULES = {"loyalty", "points", "rewards", "feedback", "bookings", "offers", "customers", "orders", "room_bookings"}
 DEFAULT_FEATURES = {f: f in ("reviews", "qr_codes", "social_links", "analytics") for f in FEATURES}
 OWNER_PERMS = ["edit_profile", "edit_branding", "edit_social", "manage_menu", "manage_stamps"]
 DEFAULT_OWNER_PERMS = {p: True for p in OWNER_PERMS}
@@ -272,16 +272,26 @@ def perm_allowed(store: dict, role: str, module: str, action: str) -> tuple:
 
 async def authorize(store_id: str, user: dict, module: str, action: str = "view") -> dict:
     store = await store_access(store_id, user)
-    ok, why = perm_allowed(store, await member_role(store, user), module, action)
+    role = await member_role(store, user)
+    ok, why = perm_allowed(store, role, module, action)
     if not ok:
         raise HTTPException(403, why)
+    if role == "staff" and module in ("orders", "room_bookings"):
+        membership = await db.store_memberships.find_one({"store_id": store["_id"], "user_id": user["_id"]})
+        if not (membership or {}).get("service_permissions", {}).get(module, False):
+            raise HTTPException(403, "This service permission has not been assigned to you")
     return store
 
 
 async def effective_perms(store: dict, user: dict) -> dict:
     role = await member_role(store, user)
-    return {"role": role, "subscription": sub_state(store),
-            "perms": {m: {a: perm_allowed(store, role, m, a)[0] for a in ACTIONS} for m in MODULES}}
+    perms = {m: {a: perm_allowed(store, role, m, a)[0] for a in ACTIONS} for m in MODULES}
+    if role == "staff":
+        membership = await db.store_memberships.find_one({"store_id": store["_id"], "user_id": user["_id"]})
+        for module in ("orders", "room_bookings"):
+            if not (membership or {}).get("service_permissions", {}).get(module, False):
+                perms[module] = {a: False for a in ACTIONS}
+    return {"role": role, "subscription": sub_state(store), "perms": perms}
 
 
 def rand_code(n=8) -> str:

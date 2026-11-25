@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { ServiceTeamForm } from "@/console/ServiceDesk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { QRCodeCanvas } from "qrcode.react";
 import { ArrowUp, ArrowDown, Copy, Download, RefreshCw, Link2 } from "lucide-react";
@@ -156,10 +157,11 @@ export function Team({ storeId }) {
   const q = useQuery({ queryKey: ["team", storeId], queryFn: () => get(`/stores/${storeId}/team`) });
   return (
     <Guard storeId={storeId} module="team">{(p) => (
-      <TableWrap><table className="tbl" data-testid="team-table"><thead><tr><th>Member</th><th>Role</th></tr></thead>
+      <div>{p.can("team", "manage") && ["owner", "super_admin"].includes(p.data?.role) && <ServiceTeamForm storeId={storeId} onSaved={() => q.refetch()} />}
+      <TableWrap><table className="tbl" data-testid="team-table"><thead><tr><th>Member</th><th>Role</th><th>Service access</th></tr></thead>
         <tbody>{(q.data || []).map((m) => <tr key={m.user_id}><td>{m.name} <span className="text-[#64748B]">{m.email}</span></td><td>
           <select className="inp h-8 w-auto" value={m.role} disabled={!p.can("team", "manage")} onChange={async (e) => { if (await run(() => api.patch(`/stores/${storeId}/team/${m.user_id}`, { role: e.target.value }))) q.refetch(); }} data-testid={`team-role-${m.user_id}`}>
-            {["owner", "manager", "staff"].map((r) => <option key={r}>{r}</option>)}</select></td></tr>)}</tbody></table></TableWrap>
+            {["owner", "manager", "staff"].map((r) => <option key={r}>{r}</option>)}</select></td><td className="text-xs">{m.role !== "staff" ? "By store permissions" : Object.entries(m.service_permissions || {}).filter(([, enabled]) => enabled).map(([k]) => k.replace(/_/g, " ")).join(", ") || "No service access"}</td></tr>)}</tbody></table></TableWrap></div>
     )}</Guard>
   );
 }

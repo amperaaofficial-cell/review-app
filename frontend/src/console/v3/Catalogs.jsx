@@ -61,6 +61,7 @@ function ItemEditor({ storeId, store, item, catalogs, categories, onClose }) {
     const body = { name: f.name, description: f.description || "", short_description: f.short_description || "", price: f.price === "" || f.price == null ? null : Number(f.price),
       discount_price: f.discount_price === "" || f.discount_price == null ? null : Number(f.discount_price), category_id: f.category_id || null, catalog_id: f.catalog_id || null,
       images: f.images, image_url: f.images[0]?.url || null, available: !!f.available, active: f.active !== false, featured: !!f.featured, bestseller: !!f.bestseller,
+      service_kind: f.service_kind || "menu", max_guests: Number(f.max_guests || 2),
       ingredients: f.ingredients || "", duration: f.duration || "", allergens: list(f.allergens), sizes: list(f.sizes), colors: list(f.colors), tags: list(f.tags),
       variants: list(f.variants).map((v) => { const [n, p] = v.split(":"); return { name: n.trim(), price: p ? Number(p) : null }; }), translations: f.tr, sort: f.sort || 0 };
     const r = await run(() => (item.id ? api.patch(`/stores/${storeId}/menu/items/${item.id}`, body) : api.post(`/stores/${storeId}/menu/items`, body)));
@@ -78,6 +79,8 @@ function ItemEditor({ storeId, store, item, catalogs, categories, onClose }) {
         {inp("short_description", "Short description")}
         <label className="block sm:col-span-2"><span className="lbl">Detailed description</span><textarea className="inp min-h-[80px]" value={f.description || ""} onChange={(e) => setF({ ...f, description: e.target.value })} data-testid="item-f-description" /></label>
         {inp("price", "Price", "number")}{inp("discount_price", "Discounted price", "number")}
+        <label className="block"><span className="lbl">Customer action</span><select className="inp" value={f.service_kind || "menu"} onChange={(e) => setF({ ...f, service_kind: e.target.value })}><option value="menu">Menu item · table order</option><option value="room">Hotel room · booking request</option><option value="display">Display only</option></select><p className="hint">Requires the matching module enabled by Super Admin. Room prices are per night.</p></label>
+        {f.service_kind === "room" && inp("max_guests", "Maximum guests", "number")}
         {inp("variants", "Variants (name:price, …)")}{inp("sizes", "Sizes (comma separated)")}
         {inp("colors", "Colours")}{inp("allergens", "Allergens")}
         {inp("ingredients", "Ingredients")}{inp("duration", "Duration (services)")}
