@@ -33,8 +33,8 @@ export function ItemCard({ it, store, lang, t, go, wide }) {
   );
 }
 
-function Rail({ items, inset = false, ...p }) {
-  return <div className={`flex gap-3 overflow-x-auto no-scrollbar snap-x pb-1 ${inset ? "mx-4" : "px-4"}`}>{items.map((it) => <ItemCard key={it.id} it={it} wide {...p} />)}</div>;
+function Rail({ items, ...p }) {
+  return <div className="mx-4 flex gap-3 overflow-x-auto no-scrollbar snap-x pb-1">{items.map((it) => <ItemCard key={it.id} it={it} wide {...p} />)}</div>;
 }
 
 function Hero({ store, t, go }) {
@@ -75,7 +75,7 @@ export function HomeView(ctx) {
     offers: () => f.offers && store.offers?.length > 0 && (
       <section key="offers" data-testid="home-offers">
         <SectionTitle action={t("viewAll")} onAction={() => go("rewards")} testid="home-offers-all">{t("offers")}</SectionTitle>
-        <div className="flex gap-3 overflow-x-auto no-scrollbar snap-x px-4">
+        <div className="mx-4 flex gap-3 overflow-x-auto no-scrollbar snap-x">
           {store.offers.map((o) => (
             <button key={o.id} onClick={() => go("rewards")} className="snap-start shrink-0 w-[240px] text-left p-4 rounded-[18px] text-white" style={{ background: "linear-gradient(135deg, var(--brand), var(--brand2))" }} data-testid={`home-offer-${o.id}`}>
               <Sparkles size={18} /><p className="font-extrabold mt-2">{tr(o, "title", lang)}</p><p className="text-xs text-white/80 line-clamp-2 mt-1">{tr(o, "description", lang)}</p>
@@ -84,7 +84,7 @@ export function HomeView(ctx) {
         </div>
       </section>
     ),
-    featured: () => f.menu_catalog && featured.length > 0 && <section key="featured"><SectionTitle action={t("viewAll")} onAction={() => go("explore")} testid="home-featured-all">{t("featured")}</SectionTitle><Rail items={featured} {...ctx} inset /></section>,
+    featured: () => f.menu_catalog && featured.length > 0 && <section key="featured"><SectionTitle action={t("viewAll")} onAction={() => go("explore")} testid="home-featured-all">{t("featured")}</SectionTitle><Rail items={featured} {...ctx} /></section>,
     catalogs: () => f.menu_catalog && store.catalogs?.length > 0 && (
       <section key="catalogs" className="space-y-2.5" data-testid="home-catalogs">
         <SectionTitle>{store.catalog_label || t("explore")}</SectionTitle>
@@ -104,7 +104,7 @@ export function HomeView(ctx) {
     review_cta: () => f.reviews && <Cta key="review" icon={Star} title={t("writeReview")} desc={t("tapStar")} onClick={() => go("review")} testid="home-review-cta" />,
     loyalty: () => (f.stamp_cards || f.points) && <Cta key="loyalty" icon={Gift} title={t("loyaltyProgram")} desc={store.stamp_program?.reward_description} onClick={() => go("rewards")} testid="home-loyalty-cta" />,
     booking: () => f.bookings && <Cta key="booking" icon={CalendarCheck} title={t("bookTitle")} onClick={() => go("book")} testid="home-booking-cta" />,
-    gallery: () => store.gallery?.length > 0 && <section key="gallery"><div className="flex gap-2 overflow-x-auto no-scrollbar snap-x px-4">{store.gallery.map((g, i) => <img key={i} src={g} alt="" loading="lazy" className="h-36 w-56 rounded-[16px] object-cover snap-start shrink-0" />)}</div></section>,
+    gallery: () => store.gallery?.length > 0 && <section key="gallery"><div className="mx-4 flex gap-2 overflow-x-auto no-scrollbar snap-x">{store.gallery.map((g, i) => <img key={i} src={g} alt="" loading="lazy" className="h-36 w-56 rounded-[16px] object-cover snap-start shrink-0" />)}</div></section>,
     info: () => store.address && <Cta key="info" icon={MapPin} title={t("storeInfo")} desc={store.address} onClick={() => go("info")} testid="home-info-cta" />,
   };
   return (
