@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { Star, ExternalLink, PenLine, Check, AlertCircle, Sparkles, Wand2, RefreshCw, Mic, Square } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg, sessionId, fmtDate } from "@/lib/api";
-import { copyText } from "@/lib/clipboard";
+import { beginGoogleReview } from "@/storefront/reviewHandoff";
 import { useReviewDictation } from "@/storefront/useReviewDictation";
 
 const SAMPLE = [
@@ -101,6 +101,7 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
   const [editor, setEditor] = useState(null);
   const [draft, setDraft] = useState("");
   const [opening, setOpening] = useState(false);
+  const [manualCopy, setManualCopy] = useState(false);
   const claimed = useRef(new Map());
   const voiceEnabled = store.features?.review_voice_input === true;
   const voice = useReviewDictation({ enabled: voiceEnabled, lang, context: `${rating}:${sel}`, t,
@@ -165,6 +166,7 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
   }, [lang, phase, generate]);
 
   const pick = (n) => {
+    setManualCopy(false);
     setRating(n);
     setEditor(null);
     setDraft("");
@@ -178,6 +180,7 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
   };
 
   const select = (item) => {
+    setManualCopy(false);
     if (sel === item.id && editor !== "own") return;
     setSel(item.id);
     setEditor(editor === "edit" ? "edit" : null);
@@ -191,43 +194,39 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
   const selected = phase === "ready" && items.find((item) => item.id === sel);
   const showActions = rating > 0 && (selected || editor === "own");
   const originalCopied = sel != null && copied === sel && editor !== "own";
-  const changeDraft = (text) => { setDraft(text); setCopied(null); };
+  const changeDraft = (text) => { setDraft(text); setCopied(null); setManualCopy(false); };
 
   const openGoogle = async () => {
     if (!draft.trim() || opening) return;
     voice.stop();
     if (preview) return toast.success(t("reviewPreview"));
     setOpening(true);
-    // Reserve the tab during the click so async clipboard work does not trigger popup blocking.
-    const tab = window.open("about:blank", "_blank");
-    if (tab) tab.opener = null;
+    setManualCopy(false);
     try {
-      if (!(await copyText(draft))) {
-        tab?.close();
-        toast.error(t("reviewCopyFailed"));
-        return;
-      }
-      if (selected && editor !== "own") {
-        if (!claimed.current.has(selected.id)) {
-          const { data } = await api.post(`/public/stores/${store.slug}/copy`, { template_id: selected.id, session_id: sessionId(), edited: draft !== selected.text });
-          claimed.current.set(selected.id, data.next_eligible_at);
+      const { copying, opened } = beginGoogleReview(draft, g);
+      const didCopy = await copying;
+      setManualCopy(!didCopy);
+      if (didCopy) {
+        if (selected && editor !== "own") {
+          setCopied(selected.id);
+          if (claimed.current.has(selected.id)) {
+            setNextDate(claimed.current.get(selected.id));
+          } else {
+            // Copy accounting must not hold up the customer's Google page.
+            api.post(`/public/stores/${store.slug}/copy`, { template_id: selected.id, session_id: sessionId(), edited: draft !== selected.text })
+              .then(({ data }) => {
+                claimed.current.set(selected.id, data.next_eligible_at);
+                setNextDate(data.next_eligible_at);
+              }).catch(() => {});
+          }
         }
-        setNextDate(claimed.current.get(selected.id));
-        setCopied(selected.id);
+        toast.success(t("reviewCopiedForGoogle"));
+      } else {
+        setCopied(null);
+        toast(t("reviewManualCopy"));
       }
       track?.(editor === "own" ? "own_review_open" : "google_open", {}, rating);
-      toast.success(t("reviewCopiedForGoogle"));
-      if (tab) tab.location.href = g;
-      else window.location.assign(g);
-    } catch (error) {
-      tab?.close();
-      toast.error(errMsg(error));
-      if (error?.response?.status === 409 || error?.response?.status === 404) {
-        setItems((xs) => xs.filter((item) => item.id !== selected?.id));
-        setSel(null);
-        setEditor(null);
-        setDraft("");
-      }
+      if (!opened) window.location.assign(g);
     } finally {
       setOpening(false);
     }
@@ -293,6 +292,15 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
             <p className="text-xs text-[#64748B]">{t("reviewDraftHint")}</p>
           </div>
         )}
+        {manualCopy && showActions && (
+          <div className="card p-4 space-y-2" data-testid="manual-review-copy">
+            <p role="status" className="text-sm text-[#475569]">{t("reviewManualCopy")}</p>
+            <label htmlFor="manual-review-text" className="block text-xs font-semibold">{t("reviewManualText")}</label>
+            <textarea id="manual-review-text" readOnly rows={5} value={draft}
+              onFocus={(event) => event.currentTarget.select()} onClick={(event) => event.currentTarget.select()}
+              data-testid="manual-review-copy-text" className="block w-full rounded-md border border-[#DFE7F2] p-3 text-base text-[#0F172A]" />
+          </div>
+        )}
         {showActions && (g ? (
           <>
             <button type="button" onClick={openGoogle} disabled={!draft.trim() || opening} data-testid="open-google-review-btn"
@@ -304,7 +312,7 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
           <div className="card p-3 text-xs text-[#64748B]" data-testid="google-link-missing">{t("noGoogle")}</div>
         ))}
         {rating > 0 && editor !== "own" && <div className="relative overflow-hidden rounded-[4px] border border-[#DFE7F2] bg-white hover:border-[#B8C7DC]">
-          <button type="button" onClick={() => { voice.stop(); setEditor("own"); setDraft(""); setSel(null); setCopied(null); setNextDate(null); }} data-testid="write-own-review-btn" className="btn h-11 w-full px-14 text-[#0F172A] hover:bg-[#F8FAFF]"><PenLine /> {t("writeOwn")}</button>
+          <button type="button" onClick={() => { voice.stop(); setManualCopy(false); setEditor("own"); setDraft(""); setSel(null); setCopied(null); setNextDate(null); }} data-testid="write-own-review-btn" className="btn h-11 w-full px-14 text-[#0F172A] hover:bg-[#F8FAFF]"><PenLine /> {t("writeOwn")}</button>
           {editor !== "edit" && <div className="absolute right-1 top-1">{microphone("write-own-review-mic", true)}</div>}
         </div>}
         {voiceEnabled && voice.listening && <p role="status" className="text-xs font-semibold text-[var(--brand)]">{t("voiceListening")}</p>}

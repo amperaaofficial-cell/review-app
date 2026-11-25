@@ -5,14 +5,18 @@ function legacyCopy(text) {
   ta.style.position = "fixed";
   ta.style.opacity = "0";
   document.body.appendChild(ta);
-  ta.select();
+  const previousFocus = document.activeElement;
   let ok = false;
   try {
+    ta.focus({ preventScroll: true });
+    ta.select();
+    ta.setSelectionRange(0, text.length);
     ok = document.execCommand("copy");
   } catch {
     ok = false;
   }
-  document.body.removeChild(ta);
+  ta.remove();
+  previousFocus?.focus?.({ preventScroll: true });
   return ok;
 }
 

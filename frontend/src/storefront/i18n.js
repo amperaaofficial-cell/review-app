@@ -2,6 +2,7 @@ export const LANG_LABELS = { en: "English", hi: "हिंदी", gu: "ગુ�
 
 const D = {
   en: {
+    reviewManualCopy: "Google is opening. Automatic copying was blocked. Return here and long-press the text below to copy your review.", reviewManualText: "Your review — select and copy",
     voiceStart: "Speak your review", voiceStop: "Stop voice typing", voiceListening: "Listening… tap the microphone again to stop.",
     voiceSecure: "Voice typing needs a secure connection. Open this page using HTTPS or localhost.",
     voiceUnsupported: "Voice typing is not supported in this browser. Please type your review.",
@@ -56,6 +57,7 @@ const D = {
     pickOne: "Tap a review to select it", selectedCopied: "Copied! Now tap “Open Google review” and paste it.", generateAgain: "Generate again",
   },
   hi: {
+    reviewManualCopy: "Google खुल रहा है। अपने-आप कॉपी नहीं हो सका। यहाँ वापस आकर नीचे दिए टेक्स्ट को देर तक दबाएँ और अपना रिव्यू कॉपी करें।", reviewManualText: "आपका रिव्यू — चुनें और कॉपी करें",
     voiceStart: "बोलकर रिव्यू लिखें", voiceStop: "बोलकर लिखना बंद करें", voiceListening: "सुन रहे हैं… रोकने के लिए माइक्रोफ़ोन फिर दबाएँ।",
     voiceSecure: "बोलकर लिखने के लिए यह पेज HTTPS या localhost पर खोलें।",
     voiceUnsupported: "इस ब्राउज़र में बोलकर लिखना उपलब्ध नहीं है। कृपया रिव्यू टाइप करें।",
@@ -110,6 +112,7 @@ const D = {
     pickOne: "रिव्यू चुनें — वह अपने-आप कॉपी हो जाएगा", selectedCopied: "कॉपी हो गया! अब “Google रिव्यू खोलें” दबाएँ और पेस्ट करें।", generateAgain: "फिर से बनाएँ",
   },
   gu: {
+    reviewManualCopy: "Google ખૂલી રહ્યું છે. આપમેળે કોપી થઈ શક્યું નથી. અહીં પાછા આવી નીચેના લખાણને લાંબું દબાવી તમારો રિવ્યૂ કોપી કરો.", reviewManualText: "તમારો રિવ્યૂ — પસંદ કરો અને કોપી કરો",
     voiceStart: "બોલીને રિવ્યૂ લખો", voiceStop: "બોલીને લખવાનું બંધ કરો", voiceListening: "સાંભળી રહ્યા છીએ… રોકવા માટે માઇક્રોફોન ફરી દબાવો.",
     voiceSecure: "બોલીને લખવા માટે આ પેજ HTTPS અથવા localhost પર ખોલો.",
     voiceUnsupported: "આ બ્રાઉઝરમાં બોલીને લખવાનું ઉપલબ્ધ નથી. કૃપા કરીને રિવ્યૂ ટાઇપ કરો.",
