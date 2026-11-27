@@ -1,7 +1,8 @@
-import { useState, useEffect, useMemo, lazy, Suspense } from "react";
+import { useState, useEffect, lazy, Suspense } from "react";
 import { Home, Compass, Star, Gift, UserRound, Info, Share2 } from "lucide-react";
 import { InfoSection, Hero, SocialIcons } from "@/storefront/parts";
 import { ReviewFlow } from "@/storefront/ReviewFlow";
+import { useReviewLanguage } from "@/storefront/useReviewLanguage";
 import { LangPill, makeT } from "@/storefront/i18n";
 import { HomeView } from "@/storefront/Home";
 import { ExploreView, ItemView } from "@/storefront/Explore";
@@ -23,20 +24,8 @@ function Attribution({ store }) {
   );
 }
 
-function useLang(store) {
-  const langs = store.enabled_languages?.length ? store.enabled_languages : [store.default_language || "en"];
-  const key = `amp_lang_${store.slug}`;
-  const [lang, setLangState] = useState(() => {
-    const saved = typeof localStorage !== "undefined" ? localStorage.getItem(key) : null;
-    return langs.includes(saved) ? saved : langs.includes(store.default_language) ? store.default_language : langs[0];
-  });
-  const active = langs.includes(lang) ? lang : langs[0];
-  const setLang = (l) => {
-    localStorage.setItem(key, l);
-    setLangState(l);
-  };
-  return { langs, lang: active, setLang };
-}
+// Interface text and all non-review content are permanently English.
+const t = makeT("en");
 
 const ALIAS = { menu: "explore", catalog: "explore", loyalty: "rewards", offers: "rewards", contact: "info", item: "item" };
 
@@ -59,7 +48,7 @@ export function navFor(store, t) {
   ].filter(Boolean);
 }
 
-function Header({ store, t, go, langPill, track }) {
+function Header({ store, t, go, track }) {
   return (
     <header className="sticky top-0 z-30 glass border-b border-white/60" data-testid="store-header">
       <div className="max-w-3xl mx-auto px-4 h-16 flex items-center gap-3">
@@ -75,12 +64,10 @@ function Header({ store, t, go, langPill, track }) {
             </button>
           )}
         </div>
-        <div className="hidden sm:block">{langPill}</div>
         <button onClick={() => shareLink(storeUrl(store.slug), store.name, t, track)} aria-label={t("share")} data-testid="header-share-btn" className="h-9 w-9 grid place-items-center rounded-full hover:bg-white/80 text-[#334155]"><Share2 size={17} /></button>
         <button onClick={() => go("info")} aria-label={t("storeInfo")} data-testid="header-info-btn" className="h-9 w-9 grid place-items-center rounded-full hover:bg-white/80 text-[#334155]"><Info size={18} /></button>
         {store.features?.customer_auth && <button onClick={() => go("account")} aria-label={t("account")} data-testid="header-profile-btn" className="h-9 w-9 grid place-items-center rounded-full bg-[#0F172A] text-white"><UserRound size={16} /></button>}
       </div>
-      <div className="sm:hidden px-4 pb-2 -mt-1">{langPill}</div>
     </header>
   );
 }
@@ -107,8 +94,7 @@ function BottomNav({ items, view, go, preview }) {
 
 // Shared by the live customer page and the admin live preview.
 export function StoreView({ store, preview = false, track, path = "", onPath, qrCode }) {
-  const { langs, lang, setLang } = useLang(store);
-  const t = useMemo(() => makeT(lang), [lang]);
+  const { langs, reviewLang, setReviewLang } = useReviewLanguage(store);
   const [loc, setLoc] = useState(() => parsePath(path));
   useEffect(() => { setLoc(parsePath(path)); }, [path]);
   const go = (view, id = null) => {
@@ -120,26 +106,26 @@ export function StoreView({ store, preview = false, track, path = "", onPath, qr
     }
   };
   const nav = navFor(store, t);
-  const ctx = { store, t, lang, preview, track, go };
+  const ctx = { store, t, lang: "en", preview, track, go };
   const style = { "--brand": store.primary_color || "#2563EB", "--brand2": store.secondary_color || "#0F172A" };
   const v = loc.view;
   const fallback = <div className="mx-4 skel h-40" />;
   return (
     <ServiceProvider key={store.slug} store={store} preview={preview} qrCode={qrCode}>
-    <div style={style} className="min-h-full bg-[#F4F7FB] text-[#0F172A]" lang={lang} data-testid="store-view">
+    <div style={style} className="min-h-full bg-[#F4F7FB] text-[#0F172A]" lang="en" data-testid="store-view">
       {v === "review" ? (
         <div className="max-w-3xl mx-auto">
-          <Hero store={store} t={t} onInfo={() => go("info")} onReview={() => go("review")} langPill={<LangPill langs={langs} lang={lang} setLang={setLang} />} />
+          <Hero store={store} t={t} onInfo={() => go("info")} onReview={() => go("review")} langPill={<LangPill langs={langs} lang={reviewLang} setLang={setReviewLang} />} />
           {store.features?.social_links && store.social_links?.length > 0 && <div className="px-4 mt-3"><SocialIcons links={store.social_links} onOpen={track} /></div>}
         </div>
-      ) : <Header store={store} t={t} go={go} track={track} langPill={<LangPill langs={langs} lang={lang} setLang={setLang} />} />}
+      ) : <Header store={store} t={t} go={go} track={track} />}
       <main key={`${v}-${loc.id}`} className="max-w-3xl mx-auto pt-4 pb-28 sm:pb-6 space-y-5 page-in" data-testid={`store-view-${v}`}>
         <ServiceBar />
         <Suspense fallback={fallback}>
           {v === "home" && <HomeView {...ctx} />}
           {v === "explore" && <ExploreView {...ctx} catalogId={loc.id} />}
           {v === "item" && <ItemView {...ctx} itemId={loc.id} />}
-          {v === "review" && <ReviewFlow {...ctx} />}
+          {v === "review" && <ReviewFlow {...ctx} lang={reviewLang} />}
           {v === "rewards" && <RewardsView {...ctx} />}
           {v === "account" && <AccountView {...ctx} />}
           {v === "feedback" && <FeedbackView {...ctx} />}

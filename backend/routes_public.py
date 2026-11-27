@@ -9,6 +9,7 @@ from core import (db, now, ser, oid, store_is_live, rate_limit, client_ip, get_s
 from review_cooldowns import cooldown_lookup, claim_cooldown
 
 router = APIRouter(prefix="/api/public")
+NO_REVIEWS_MESSAGE = "No reviews available in this language for your selected topics. Try selecting different topics or another language."
 
 PUBLIC_FIELDS = ["name", "slug", "industry", "description", "welcome_message", "email", "phone", "whatsapp",
                  "website", "address", "maps_url", "hours", "google_review_url", "logo_url", "favicon_url",
@@ -155,7 +156,8 @@ async def suggestions(slug: str, body: SuggestIn, request: Request):
         items, remaining = await sample_eligible(store, body.rating, lang, [], topics)
         cycled = True
     await record(store, "regenerate" if body.regenerate else "suggestions_shown", body.session_id, body.rating)
-    return {"items": ser(items), "remaining": remaining, "cycled": cycled, "exhausted": not items}
+    return {"items": ser(items), "remaining": remaining, "cycled": cycled, "exhausted": not items,
+            "message": NO_REVIEWS_MESSAGE if not items else None}
 
 
 class PreviewIn(SuggestIn):
@@ -181,7 +183,8 @@ async def review_preview(body: PreviewIn, user: dict = Depends(require_roles("su
     if not items and exclude:
         items, remaining = await sample_eligible(store, body.rating, body.language or "en", [], topics)
         cycled = True
-    return {"items": ser(items), "remaining": remaining, "cycled": cycled, "exhausted": not items}
+    return {"items": ser(items), "remaining": remaining, "cycled": cycled, "exhausted": not items,
+            "message": NO_REVIEWS_MESSAGE if not items else None}
 
 
 @router.get("/review-preview/topics")

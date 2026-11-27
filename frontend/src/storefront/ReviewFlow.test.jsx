@@ -2,6 +2,7 @@
 import { createRoot } from "react-dom/client";
 import { ReviewFlow } from "./ReviewFlow";
 import { api } from "@/lib/api";
+import { makeT } from "./i18n";
 jest.mock("@/lib/api", () => ({ api: { post: jest.fn() }, errMsg: (e) => e.message, sessionId: () => "test-session", fmtDate: (d) => d }));
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 jest.mock("@/storefront/useReviewDictation", () => {
@@ -21,7 +22,7 @@ beforeEach(() => {
   container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); jest.useRealTimers(); });
-const render = async (preview = false) => { await act(async () => root.render(<ReviewFlow store={store} preview={preview} t={(k) => k} lang="en" />)); };
+const render = async (preview = false) => { await act(async () => root.render(<ReviewFlow store={store} preview={preview} t={makeT("en")} lang="en" />)); };
 test("sends exact topic keys and preserves them when regenerating", async () => {
   api.post.mockResolvedValue({ data: { items: [{ id: "template-1", text: "A great haircut" }], cycled: false } });
   await render(); await click("customer-star-5"); await click("topic-chip-haircut"); await click("topic-chip-staff");
@@ -33,7 +34,7 @@ test("sends exact topic keys and preserves them when regenerating", async () => 
 test("empty results explain the mismatch and keep topics selected", async () => {
   api.post.mockResolvedValue({ data: { items: [], cycled: false } });
   await render(); await click("customer-star-5"); await click("topic-chip-haircut"); await click("generate-review-btn"); await finish();
-  expect(container.querySelector('[data-testid="suggestions-exhausted"]').textContent).toBe("No reviews available for your selected topics. Try selecting different topics.");
+  expect(container.querySelector('[data-testid="suggestions-exhausted"]').textContent).toBe("No reviews available in this language for your selected topics. Try selecting different topics or another language.");
   expect(container.querySelector('[data-testid="topic-chip-haircut"]').getAttribute("aria-pressed")).toBe("true");
   expect(container.querySelector('[data-testid="write-own-review-btn"]')).not.toBeNull();
 });
