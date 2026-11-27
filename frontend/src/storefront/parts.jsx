@@ -6,8 +6,8 @@ export const SOCIAL_PLATFORMS = ["instagram", "facebook", "whatsapp", "youtube",
 export function Hero({ store, t, onInfo, onReview, langPill }) {
   return (
     <header className="relative" data-testid="store-hero">
-      <div className="absolute top-3 inset-x-3 z-10 flex items-center justify-between gap-2">
-        <div className="min-w-0">{langPill}</div>
+      <div className="absolute top-3 inset-x-3 z-30 flex items-center justify-between gap-2">
+        {langPill}
         <button onClick={onInfo} aria-label={t("storeInfo")} data-testid="header-info-btn"
           className="h-10 w-10 shrink-0 grid place-items-center rounded-full glass border border-white/60 text-[#0F172A] shadow-[0_2px_10px_rgba(15,23,42,.12)] hover:scale-105 transition-transform">
           <Info size={18} />

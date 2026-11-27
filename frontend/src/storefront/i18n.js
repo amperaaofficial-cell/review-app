@@ -1,5 +1,4 @@
 export const LANG_LABELS = { en: "English", hi: "Hindi", gu: "Gujarati" };
-const REVIEW_LANG_LABELS = { en: "English", hi: "हिंदी", gu: "ગુજરાતી" };
 
 const D = {
   en: {
@@ -70,20 +69,5 @@ export const makeT = () => (k, vars) => {
 // Application content always uses its English field, regardless of review language.
 export const tr = (obj, field) => obj?.translations?.en?.[field] || obj?.[field] || "";
 
-export function LangPill({ langs, lang, setLang }) {
-  if (!langs || langs.length < 2) return null;
-  const idx = Math.max(0, langs.indexOf(lang));
-  return (
-    <div role="radiogroup" aria-label="Review language" className="relative inline-grid p-1 rounded-full glass border border-white/60 shadow-[0_2px_10px_rgba(15,23,42,.10)]"
-      style={{ gridTemplateColumns: `repeat(${langs.length}, minmax(0, 1fr))` }} data-testid="customer-lang-pill">
-      <span aria-hidden className="absolute top-1 bottom-1 left-1 rounded-full bg-[var(--brand)] transition-transform duration-300 ease-out motion-reduce:transition-none"
-        style={{ width: `calc((100% - 8px) / ${langs.length})`, transform: `translateX(${idx * 100}%)` }} />
-      {langs.map((l) => (
-        <button type="button" key={l} role="radio" aria-checked={lang === l} onClick={() => setLang(l)} data-testid={`customer-lang-${l}`}
-          className={`relative z-10 h-8 px-3 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${lang === l ? "text-white" : "text-[#334155]"}`}>
-          <span lang={l}>{REVIEW_LANG_LABELS[l]}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
+// Keep the existing storefront import while isolating selector presentation.
+export { ReviewLanguageSelector as LangPill } from "./ReviewLanguageSelector";
