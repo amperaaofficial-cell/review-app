@@ -4,6 +4,11 @@ import { StoreView } from "./StoreView";
 import { api } from "@/lib/api";
 import { useReviewDictation } from "./useReviewDictation";
 
+jest.mock("framer-motion", () => {
+  const React = require("react");
+  return { AnimatePresence: ({ children }) => children, useReducedMotion: () => false,
+    motion: { div: React.forwardRef(({ initial, animate, exit, transition, ...props }, ref) => <div ref={ref} {...props} />) } };
+});
 jest.mock("@/lib/api", () => ({ api: { post: jest.fn() }, errMsg: (e) => e.message, sessionId: () => "unchanged-session", fmtDate: (d) => d }));
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 jest.mock("./useReviewDictation", () => {
@@ -24,7 +29,11 @@ const texts = { en: "A great haircut", hi: "बहुत अच्छा हे�
 let container, root, onPath;
 const stopDictation = jest.fn();
 const node = (id) => container.querySelector(`[data-testid="${id}"]`);
-const click = async (id) => { await act(async () => { node(id).click(); }); };
+const openLanguages = async () => { if (node("customer-lang-trigger")?.getAttribute("aria-expanded") !== "true") await act(async () => { node("customer-lang-trigger").click(); }); };
+const click = async (id) => {
+  if (/^customer-lang-(en|hi|gu)$/.test(id)) await openLanguages();
+  await act(async () => { node(id).click(); });
+};
 const finish = async () => { await act(async () => { await Promise.resolve(); jest.advanceTimersByTime(2000); }); };
 const render = async (path = "", nextStore = store) => { await act(async () => root.render(<StoreView store={nextStore} path={path} onPath={onPath} />)); };
 const response = (lang) => ({ data: { items: [{ id: `template-${lang}`, text: texts[lang] }], cycled: false } });
@@ -44,6 +53,7 @@ test("old saved global language and a Gujarati store default cannot translate th
   expect(node("store-tab-home").textContent).toBe("Home");
   expect(node("item-card-service").textContent).toContain("Hair treatment");
   await click("store-tab-review");
+  await openLanguages();
   expect(node("customer-lang-en").getAttribute("aria-checked")).toBe("true");
   expect(container.textContent).toContain("How was your experience?");
   expect(api.post).not.toHaveBeenCalled();
@@ -85,15 +95,17 @@ test("other storefront pages stay English and have no review language selector",
   await click("store-tab-account"); expect(node("account-view").textContent).toBe("Account Notifications"); expect(node("account-view").lang).toBe("en");
   await click("store-tab-rewards"); expect(node("rewards-view").textContent).toBe("Rewards Offers"); expect(node("rewards-view").lang).toBe("en");
   await click("header-info-btn"); expect(node("store-directions-btn").textContent).toContain("Get directions"); expect(node("customer-lang-pill")).toBeNull();
-  await click("store-tab-review"); expect(node("customer-lang-gu").getAttribute("aria-checked")).toBe("true");
+  await click("store-tab-review"); await openLanguages(); expect(node("customer-lang-gu").getAttribute("aria-checked")).toBe("true");
 });
 
 test("review-only language survives refresh while interface remains English and store-specific", async () => {
   await render("review"); await click("customer-lang-hi");
   await act(async () => root.unmount()); root = createRoot(container); await render("review");
+  await openLanguages();
   expect(node("customer-lang-hi").getAttribute("aria-checked")).toBe("true"); expect(container.textContent).toContain("How was your experience?");
   expect(localStorage.getItem("amp_lang_salon")).toBeNull();
   await render("review", { ...store, id: "different-store", slug: "different" });
+  await openLanguages();
   expect(node("customer-lang-en").getAttribute("aria-checked")).toBe("true");
 });
 
