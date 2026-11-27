@@ -219,15 +219,16 @@ async def build_analytics(match: dict, days: int, start: Optional[str] = None, e
 async def store_reviews(store_id: str, rating: Optional[int] = None, page: int = 1, user: dict = Depends(staff)):
     store = await store_access(store_id, user)
     from routes_public import template_scope
+    from review_cooldowns import cooldown_lookup
     match = {**template_scope(store)}
     if rating:
         match["rating"] = rating
     skip, size = (max(page, 1) - 1) * 25, 25
     pipe = [{"$match": match}, {"$sort": {"rating": -1, "created_at": -1}},
             {"$facet": {"total": [{"$count": "n"}], "items": [{"$skip": skip}, {"$limit": size},
-                        {"$lookup": {"from": "review_usage", "localField": "hash", "foreignField": "_id", "as": "u"}},
+                        cooldown_lookup(store["_id"]),
                         {"$project": {"text": 1, "rating": 1, "language": 1, "tags": 1, "active": 1, "is_global": 1,
-                                      "next_eligible_at": {"$arrayElemAt": ["$u.next_eligible_at", 0]}}}]}}]
+                                      "next_eligible_at": {"$arrayElemAt": ["$u.cooldown_expires_at", 0]}}}]}}]
     r = (await db.review_templates.aggregate(pipe).to_list(1))[0]
     events = await db.review_usage_events.find({"store_id": store["_id"]}).sort("copied_at", -1).limit(50).to_list(50)
     tids = list({e["template_id"] for e in events})

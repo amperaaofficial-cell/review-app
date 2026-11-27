@@ -3,10 +3,10 @@ from fastapi import APIRouter, Request, Response, HTTPException, Depends
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from pymongo import ReturnDocument
-from pymongo.errors import DuplicateKeyError
 
 from core import (db, now, ser, oid, store_is_live, rate_limit, client_ip, get_settings, add_months,
-                  current_user, aware)
+                  current_user, aware, store_access, require_roles)
+from review_cooldowns import cooldown_lookup, claim_cooldown
 
 router = APIRouter(prefix="/api/public")
 
@@ -25,7 +25,7 @@ async def live_store(slug: str) -> dict:
 
 
 def template_scope(store: dict) -> dict:
-    return {"$or": [{"store_ids": store["_id"]},
+    return {"$or": [{"store_ids": store["_id"]} if store["_id"] is not None else {"_id": {"$exists": False}},
                     {"is_global": True, "industry": {"$in": [None, "", store.get("industry")]}}]}
 
 
@@ -118,12 +118,16 @@ class SuggestIn(BaseModel):
 async def sample_eligible(store, rating, language, exclude, topics=None):
     match = {"active": True, "rating": rating, "language": language, **template_scope(store)}
     if topics:
-        match["tags"] = {"$in": topics}
+        match["$expr"] = {"$let": {"vars": {"tags": {"$map": {
+            "input": {"$ifNull": ["$tags", []]}, "as": "tag",
+            "in": {"$toLower": {"$trim": {"input": "$$tag"}}}}}}, "in": {"$and": [
+                {"$gt": [{"$size": {"$setIntersection": ["$$tags", topics]}}, 0]},
+                {"$setIsSubset": ["$$tags", topics]}]}}}
     if exclude:
         match["_id"] = {"$nin": exclude}
     pipe = [{"$match": match},
-            {"$lookup": {"from": "review_usage", "localField": "hash", "foreignField": "_id", "as": "u"}},
-            {"$match": {"$or": [{"u": {"$size": 0}}, {"u.0.next_eligible_at": {"$lte": now()}}]}},
+            cooldown_lookup(store["_id"]),
+            {"$match": {"$or": [{"u": {"$size": 0}}, {"u.0.cooldown_expires_at": {"$lte": now()}}]}},
             {"$facet": {"total": [{"$count": "n"}], "items": [{"$sample": {"size": 3}}, {"$project": {"text": 1, "rating": 1, "tags": 1}}]}}]
     r = (await db.review_templates.aggregate(pipe).to_list(1))[0]
     return r["items"], (r["total"][0]["n"] if r["total"] else 0)
@@ -144,16 +148,57 @@ async def suggestions(slug: str, body: SuggestIn, request: Request):
             exclude.append(oid(i))
         except HTTPException:
             pass
-    topics = [t[:40] for t in body.topics]
+    topics = list({t.strip().lower() for t in body.topics if t.strip()})
     items, remaining = await sample_eligible(store, body.rating, lang, exclude, topics)
-    if topics and not items:
-        items, remaining = await sample_eligible(store, body.rating, lang, exclude)
     cycled = False
     if not items and exclude:
-        items, remaining = await sample_eligible(store, body.rating, lang, [])
+        items, remaining = await sample_eligible(store, body.rating, lang, [], topics)
         cycled = True
     await record(store, "regenerate" if body.regenerate else "suggestions_shown", body.session_id, body.rating)
     return {"items": ser(items), "remaining": remaining, "cycled": cycled, "exhausted": not items}
+
+
+class PreviewIn(SuggestIn):
+    store_id: Optional[str] = None
+    industry: str = Field(default="", max_length=60)
+
+
+@router.post("/review-preview")
+async def review_preview(body: PreviewIn, user: dict = Depends(require_roles("super_admin", "store_admin"))):
+    if body.store_id:
+        store = await store_access(body.store_id, user)
+    elif user["role"] == "super_admin":
+        store = {"_id": None}
+    else:
+        raise HTTPException(422, "Select an existing store to preview")
+    if user["role"] != "super_admin" and (body.language or "en") not in (store.get("enabled_languages") or [store.get("default_language") or "en"]):
+        raise HTTPException(422, "This language is not enabled for this store")
+    store = {**store, "industry": body.industry if user["role"] == "super_admin" else store.get("industry")}
+    exclude = [oid(i) for i in body.exclude_ids]
+    topics = list({t.strip().lower() for t in body.topics if t.strip()})
+    items, remaining = await sample_eligible(store, body.rating, body.language or "en", exclude, topics)
+    cycled = False
+    if not items and exclude:
+        items, remaining = await sample_eligible(store, body.rating, body.language or "en", [], topics)
+        cycled = True
+    return {"items": ser(items), "remaining": remaining, "cycled": cycled, "exhausted": not items}
+
+
+@router.get("/review-preview/topics")
+async def preview_topics(industry: str = "", store_id: Optional[str] = None,
+                         user: dict = Depends(require_roles("super_admin", "store_admin"))):
+    if store_id:
+        store = await store_access(store_id, user)
+    elif user["role"] == "super_admin":
+        store = {"_id": None}
+    else:
+        raise HTTPException(422, "Select an existing store to preview")
+    if user["role"] != "super_admin":
+        industry = store.get("industry") or ""
+    scope = [{"store_ids": {"$size": 0}, "industry": {"$in": [None, "", industry]}}]
+    if store["_id"] is not None:
+        scope.append({"store_ids": store["_id"]})
+    return ser(await db.review_topics.find({"active": True, "$or": scope}, {"ai_context": 0, "store_ids": 0}).to_list(100))
 
 
 class CopyIn(BaseModel):
@@ -174,16 +219,7 @@ async def copy(slug: str, body: CopyIn, request: Request):
     settings = await get_settings()
     ts = now()
     nxt = add_months(ts, int(settings.get("cooldown_months", 6)))
-    try:
-        await db.review_usage.find_one_and_update(
-            {"_id": t["hash"], "next_eligible_at": {"$lte": ts}},
-            {"$set": {"next_eligible_at": nxt, "last_used_at": ts, "last_store_id": store["_id"],
-                      "last_template_id": t["_id"]}, "$inc": {"uses": 1}},
-            upsert=True, return_document=ReturnDocument.AFTER)
-    except DuplicateKeyError:
-        u = await db.review_usage.find_one({"_id": t["hash"]})
-        raise HTTPException(409, {"message": "Another customer just used this suggestion. Please pick another one.",
-                                  "next_eligible_at": ser(u["next_eligible_at"]) if u else None})
+    await claim_cooldown(store["_id"], t["_id"], ts, nxt)
     await db.review_usage_events.insert_one({"template_id": t["_id"], "hash": t["hash"], "store_id": store["_id"],
                                              "rating": t["rating"], "session_id": body.session_id,
                                              "edited": body.edited, "copied_at": ts, "next_eligible_at": nxt})

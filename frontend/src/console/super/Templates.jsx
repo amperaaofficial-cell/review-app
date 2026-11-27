@@ -192,7 +192,7 @@ export default function Templates() {
 
   return (
     <div>
-      <PageHeader title="Review template library" desc="Central, admin-curated suggestions. Copies retire a template globally for the configured cooldown."
+      <PageHeader title="Review template library" desc="Central, admin-curated suggestions. Copies place a template in cooldown only for the store where it was used."
         actions={<>
           <button className="btn-outline" onClick={sample} data-testid="download-sample-csv-btn"><Download /> Sample CSV</button>
           <button className="btn-outline" onClick={() => setModal({ type: "import" })} data-testid="import-csv-btn"><Upload /> Import CSV</button>
@@ -245,7 +245,7 @@ export default function Templates() {
       <Modal open={modal?.type === "form"} onClose={() => setModal(null)} title={modal?.t ? "Edit template" : "Add template"} testid="template-modal">
         {modal?.type === "form" && <TemplateForm t={modal.t} stores={stores} cats={cats} onDone={refresh} />}
       </Modal>
-      <Modal open={modal?.type === "import"} onClose={() => setModal(null)} title="Import templates from CSV" desc="Duplicates are detected by normalized text and linked to the same cooldown identity." wide testid="csv-modal">
+      <Modal open={modal?.type === "import"} onClose={() => setModal(null)} title="Import templates from CSV" desc="Duplicates are detected by normalized text and linked to the same template identity." wide testid="csv-modal">
         {modal?.type === "import" && <ImportCsv stores={stores} onDone={() => qc.invalidateQueries({ queryKey: ["templates"] })} />}
       </Modal>
       <Modal open={modal?.type === "assign"} onClose={() => setModal(null)} title="Bulk assign templates" testid="assign-modal">

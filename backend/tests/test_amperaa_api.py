@@ -138,7 +138,7 @@ class TestReviews:
                            json={"rating": 4, "session_id": f"pytest-{RUN}", "exclude_ids": ids, "regenerate": True}).json()
         assert not set(ids) & {i["id"] for i in r2["items"]}
 
-    def test_copy_cooldown_global(self, sa, test_store):
+    def test_copy_cooldown_store_specific(self, sa, test_store):
         r = requests.post(f"{API}/public/stores/{SLUG}/suggestions", json={"rating": 5, "session_id": f"pytest-{RUN}"}).json()
         tid = r["items"][0]["id"]
         c = requests.post(f"{API}/public/stores/{SLUG}/copy", json={"template_id": tid, "session_id": f"pytest-{RUN}"})
@@ -146,11 +146,11 @@ class TestReviews:
         assert c.json()["next_eligible_at"][:4] in ("2026", "2027")
         # second copy same store
         assert requests.post(f"{API}/public/stores/{SLUG}/copy", json={"template_id": tid, "session_id": f"pytest-{RUN}"}).status_code == 409
-        # assign to other store and copy there -> 409
+        # The same template remains independently available to another store.
         a = sa.post(f"{API}/super/templates/assign", json={"template_ids": [tid], "store_ids": [test_store["id"]]})
         assert a.status_code == 200
         c3 = requests.post(f"{API}/public/stores/{test_store['slug']}/copy", json={"template_id": tid, "session_id": f"pytest-{RUN}"})
-        assert c3.status_code == 409, c3.text
+        assert c3.status_code == 200, c3.text
         # shown in library cooldown filter and usage page
         lib = sa.get(f"{API}/super/templates", params={"usage": "cooldown", "size": 100}).json()
         assert tid in [t["id"] for t in lib["items"]]

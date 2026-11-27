@@ -14,6 +14,8 @@ from fastapi.middleware.gzip import GZipMiddleware
 from core import db, client
 from seed import ensure_indexes, seed_all
 import routes_auth, routes_public, routes_store, routes_super, routes_media, routes_v3_store, routes_v3_public, routes_v3_super
+import routes_cooldowns
+from review_cooldowns import migrate_cooldowns
 import routes_hospitality
 
 logging.basicConfig(level=logging.INFO)
@@ -45,7 +47,7 @@ async def csrf_origin_guard(request: Request, call_next):
 
 
 for r in (routes_auth.router, routes_public.router, routes_store.router, routes_super.router, routes_media.router,
-          routes_v3_store.router, routes_v3_public.router, routes_v3_super.router, routes_hospitality.router):
+          routes_v3_store.router, routes_v3_public.router, routes_v3_super.router, routes_hospitality.router, routes_cooldowns.router):
     app.include_router(r)
 
 
@@ -58,6 +60,7 @@ async def health():
 async def startup():
     await ensure_indexes()
     await seed_all()
+    await migrate_cooldowns()
 
 
 @app.on_event("shutdown")
