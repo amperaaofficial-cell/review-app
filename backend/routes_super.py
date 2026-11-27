@@ -16,6 +16,8 @@ from core import (db, now, ser, oid, require_roles, audit, hash_password, text_h
                   get_settings, DEFAULT_FEATURES, DEFAULT_OWNER_PERMS)
 from routes_store import StoreIn, clean_store_update, build_analytics
 
+from review_cooldowns import cooldown_lookup
+
 router = APIRouter(prefix="/api/super")
 sa = require_roles("super_admin")
 
@@ -37,7 +39,7 @@ async def dashboard(days: int = 30, start: Optional[str] = None, end: Optional[s
         "users": await db.users.count_documents({}),
         "customers": await db.users.count_documents({"role": "customer"}),
         "templates": await db.review_templates.count_documents({}),
-        "in_cooldown": await db.review_usage.count_documents({"next_eligible_at": {"$gt": now()}}),
+        "in_cooldown": await db.review_cooldowns.count_documents({"cooldown_status": "active", "cooldown_expires_at": {"$gt": now()}}),
     }, "top_stores": ser(top), "recent": ser(recent)}
 
 
@@ -228,9 +230,10 @@ async def list_templates(rating: Optional[int] = None, industry: Optional[str] =
     f = tmpl_filter(rating, industry, language, tag, store_id, q)
     skip, size = page_args(page, size)
     pipe = [{"$match": f}, {"$sort": {"created_at": -1}},
-            {"$lookup": {"from": "review_usage", "localField": "hash", "foreignField": "_id", "as": "u"}},
-            {"$addFields": {"next_eligible_at": {"$arrayElemAt": ["$u.next_eligible_at", 0]},
-                            "uses": {"$ifNull": [{"$arrayElemAt": ["$u.uses", 0]}, 0]}}}]
+            (cooldown_lookup(oid(store_id), active_only=False) if store_id else cooldown_lookup(active_only=False)),
+            {"$addFields": {"next_eligible_at": {"$max": {"$map": {"input": "$u", "as": "usage", "in": {
+                                "$cond": [{"$eq": ["$$usage.cooldown_status", "active"]}, "$$usage.cooldown_expires_at", None]}}}},
+                            "uses": {"$sum": "$u.uses"}}}]
     t = now()
     if usage == "cooldown":
         pipe.append({"$match": {"next_eligible_at": {"$gt": t}}})
@@ -269,12 +272,6 @@ async def edit_template(tid: str, body: TemplateIn, request: Request, user: dict
         r = await db.review_templates.find_one_and_update({"_id": old["_id"]}, {"$set": upd}, return_document=ReturnDocument.AFTER)
     except DuplicateKeyError:
         raise HTTPException(409, "Another template already has this text")
-    if upd["hash"] != old["hash"]:
-        u = await db.review_usage.find_one({"_id": old["hash"]})
-        if u:
-            u.pop("_id")
-            await db.review_usage.update_one({"_id": upd["hash"]}, {"$max": {"next_eligible_at": u["next_eligible_at"]},
-                                                                   "$inc": {"uses": u.get("uses", 0)}}, upsert=True)
     await audit(user, "template.update", "review_template", tid, request=request)
     return ser(r)
 

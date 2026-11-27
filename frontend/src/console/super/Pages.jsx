@@ -213,7 +213,7 @@ export function Settings() {
     <div className="max-w-2xl space-y-4">
       <PageHeader title="System settings" />
       <form onSubmit={save} className="card p-5 space-y-4" data-testid="settings-form">
-        <Field label="Global review cooldown (calendar months)" hint="A copied template is unavailable for every store until this period passes."><input type="number" min="1" max="36" className="inp w-40" value={f.cooldown_months} onChange={(e) => setF({ ...f, cooldown_months: e.target.value })} data-testid="settings-cooldown-input" /></Field>
+        <Field label="Review cooldown per store (calendar months)" hint="A copied template is unavailable only in the store where it was used until this period passes."><input type="number" min="1" max="36" className="inp w-40" value={f.cooldown_months} onChange={(e) => setF({ ...f, cooldown_months: e.target.value })} data-testid="settings-cooldown-input" /></Field>
         <Field label="Default review language"><input className="inp w-40" value={f.default_language} onChange={(e) => setF({ ...f, default_language: e.target.value })} data-testid="settings-language-input" /></Field>
         <Field label="Platform name"><input className="inp" value={f.platform_name} onChange={(e) => setF({ ...f, platform_name: e.target.value })} data-testid="settings-name-input" /></Field>
         <button className="btn-primary" data-testid="settings-save-btn">Save settings</button>

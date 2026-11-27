@@ -3,6 +3,7 @@ import { LayoutDashboard, Store, Tags, MessageSquareQuote, Timer, Globe, Stamp, 
 import { AuthProvider, RequireRole } from "@/lib/auth";
 import { Shell } from "@/console/Shell";
 import Account from "@/console/Account";
+import Cooldowns from "@/console/super/Cooldowns";
 import Templates from "@/console/super/Templates";
 import { StoresList, StoreDetail, NewStore } from "@/console/super/Stores";
 import { SuperDashboard, Categories, Usage, Domains, StampsGlobal, Audit, Settings } from "@/console/super/Pages";
@@ -17,6 +18,7 @@ const ITEMS = [
   { id: "ai", to: "/super/ai", label: "AI usage", icon: Sparkles },
   { id: "resellers", to: "/super/resellers", label: "Resellers", icon: Handshake },
   { id: "templates", to: "/super/templates", label: "Review library", icon: MessageSquareQuote },
+  { id: "cooldowns", to: "/super/cooldowns", label: "Review Cooldown Management", icon: Timer },
   { id: "usage", to: "/super/usage", label: "Usage & cooldown", icon: Timer },
   { id: "categories", to: "/super/categories", label: "Categories", icon: Tags },
   { id: "domains", to: "/super/domains", label: "Custom domains", icon: Globe },
@@ -42,6 +44,7 @@ export default function SuperApp() {
             <Route path="topics" element={<Topics />} />
             <Route path="ai" element={<AiOverview />} />
             <Route path="resellers" element={<Resellers />} />
+            <Route path="cooldowns" element={<Cooldowns />} />
             <Route path="usage" element={<Usage />} />
             <Route path="categories" element={<Categories />} />
             <Route path="domains" element={<Domains />} />

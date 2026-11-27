@@ -5,11 +5,6 @@ import { api, errMsg, sessionId, fmtDate } from "@/lib/api";
 import { beginGoogleReview } from "@/storefront/reviewHandoff";
 import { useReviewDictation } from "@/storefront/useReviewDictation";
 
-const SAMPLE = [
-  { id: "p1", text: "The team was friendly and helpful, and the experience felt genuinely welcoming." },
-  { id: "p2", text: "Great service and attention to detail. I would happily visit again." },
-  { id: "p3", text: "Clean, comfortable and well organised. A pleasant visit overall." },
-];
 const MIN_ANIM_MS = 1800;
 
 function Stars({ value, onPick }) {
@@ -136,16 +131,10 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
     setPhase("generating");
     const started = Date.now();
     const wait = () => new Promise((r) => setTimeout(r, Math.max(0, MIN_ANIM_MS - (Date.now() - started))));
-    if (preview) {
-      await wait();
-      setItems(SAMPLE);
-      setPhase("ready");
-      return;
-    }
     const seen = JSON.parse(sessionStorage.getItem(seenKey) || "{}");
     try {
       const topicKeys = (store.topics || []).filter((x) => topics.includes(x.id)).map((x) => x.key);
-      const { data } = await api.post(`/public/stores/${store.slug}/suggestions`, { rating, session_id: sessionId(), exclude_ids: seen[rating] || [], regenerate, language: lang, topics: topicKeys });
+      const { data } = await api.post(preview ? "/public/review-preview" : `/public/stores/${store.slug}/suggestions`, { ...(preview ? { store_id: store.id || null, industry: store.industry || "" } : {}), rating, session_id: sessionId(), exclude_ids: seen[rating] || [], regenerate, language: lang, topics: topicKeys });
       const ids = data.items.map((i) => i.id);
       seen[rating] = data.cycled ? ids : [...(seen[rating] || []), ...ids];
       sessionStorage.setItem(seenKey, JSON.stringify(seen));
@@ -156,7 +145,7 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
       toast.error(errMsg(e));
       setPhase("idle");
     }
-  }, [preview, seenKey, store.slug, store.topics, lang, topics, rating, stopDictation]);
+  }, [preview, seenKey, store.slug, store.id, store.industry, store.topics, lang, topics, rating, stopDictation]);
 
   const lastLang = useRef(lang);
   useEffect(() => {
@@ -272,7 +261,7 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
             </div>
           ) : (
             <div className="card p-4 flex gap-3 text-sm text-[#475569]" data-testid="suggestions-exhausted">
-              <AlertCircle size={18} className="text-[#F59E0B] shrink-0" /><span>{t("exhausted")}</span>
+              <AlertCircle size={18} className="text-[#F59E0B] shrink-0" /><span>{topics.length ? "No reviews available for your selected topics. Try selecting different topics." : t("exhausted")}</span>
             </div>
           )}
           {originalCopied && <p className="text-xs font-semibold text-[#15803D]" data-testid="copied-hint">{t("reviewCopiedForGoogle")}</p>}

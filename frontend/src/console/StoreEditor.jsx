@@ -74,7 +74,9 @@ export default function StoreEditor({ storeId, mode = "super" }) {
   const perms = sq.data?.owner_permissions || {};
   const can = (g) => isSuper || !!perms[g];
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
-  const preview = useMemo(() => f && ({ ...f, menu: menuQ.data, stamp_program: { target: 6, reward_description: "Your reward", active: true } }), [f, menuQ.data]);
+  const previewTopics = useQuery({ queryKey: ["review-preview-topics", storeId, f?.industry],
+    queryFn: () => get("/public/review-preview/topics", { store_id: storeId || undefined, industry: f?.industry || "" }), enabled: !!f });
+  const preview = useMemo(() => f && ({ ...f, topics: previewTopics.data || [], menu: menuQ.data, stamp_program: { target: 6, reward_description: "Your reward", active: true } }), [f, menuQ.data, previewTopics.data]);
   if (!f) return <Loading rows={8} />;
 
   const save = async (e) => {
