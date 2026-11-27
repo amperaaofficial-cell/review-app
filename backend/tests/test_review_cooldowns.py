@@ -39,7 +39,7 @@ class ReviewCooldownTests(unittest.IsolatedAsyncioTestCase):
             p.start()
         await cooldowns.migrate_cooldowns()
         self.stores = [{'_id': ObjectId(), 'name': f'Store {n}', 'slug': f'store-{n}', 'status': 'active',
-                        'industry': 'salon', 'features': {'reviews': True}, 'enabled_languages': ['en','hi']} for n in range(3)]
+                        'industry': 'salon', 'features': {'reviews': True}, 'enabled_languages': ['en','hi','gu']} for n in range(3)]
         await self.db.stores.insert_many(self.stores)
         self.sa = {'_id': ObjectId(), 'role': 'super_admin', 'email': 'test-admin@example.test', 'name': 'Test Admin'}
         self.owner = {'_id': ObjectId(), 'role': 'store_admin', 'email': 'test-owner@example.test'}
@@ -319,3 +319,28 @@ class ReviewCooldownTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(r.json()['items'][0].get('next_eligible_at'))
             r=await self.http.get('/api/super/templates',headers=self.auth(),params={'usage':'never'})
             self.assertEqual(r.json()['total'],0)
+
+    async def test_review_language_switch_uses_only_exact_csv_language_and_tag_keys(self):
+        texts={'en': self.t['text'], 'hi': 'बहुत अच्छा हेयरकट और अनुभव।', 'gu': 'ખૂબ સારો હેરકટ અને અનુભવ.'}
+        for lang in ['hi','gu']:
+            await self.template(['haircut'],language=lang,text=texts[lang])
+            await self.template(['haircut','staff'],language=lang)
+            await self.template(['haircut'],language=lang,rating=4)
+        await self.template(['staff'],language='en')
+        for lang in ['gu','hi','en']:
+            result=await self.suggest(language=lang,topics=['haircut'])
+            self.assertEqual([i['text'] for i in result['items']],[texts[lang]])
+            regenerated=await self.suggest(language=lang,topics=['haircut'],regenerate=True,exclude_ids=[result['items'][0]['id']])
+            self.assertTrue(regenerated['cycled'])
+            self.assertEqual([i['text'] for i in regenerated['items']],[texts[lang]])
+        empty=await self.suggest(language='gu',topics=['staff'])
+        self.assertEqual(empty['items'],[])
+        self.assertEqual(empty['message'],'No reviews available in this language for your selected topics. Try selecting different topics or another language.')
+
+    async def test_preview_never_falls_back_to_another_review_language(self):
+        await self.template(['haircut'],language='hi',text='साफ और सुंदर हेयरकट।')
+        body={'rating':5,'language':'gu','topics':['haircut'],'session_id':'review-language-test','industry':'salon','store_id':str(self.stores[0]['_id'])}
+        r=await self.http.post('/api/public/review-preview',headers=self.auth(),json=body)
+        self.assertEqual(r.status_code,200,r.text)
+        self.assertEqual(r.json()['items'],[])
+        self.assertEqual(r.json()['message'],public.NO_REVIEWS_MESSAGE)

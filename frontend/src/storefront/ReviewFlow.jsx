@@ -3,9 +3,12 @@ import { Star, ExternalLink, PenLine, Check, AlertCircle, Sparkles, Wand2, Refre
 import { toast } from "sonner";
 import { api, errMsg, sessionId, fmtDate } from "@/lib/api";
 import { beginGoogleReview } from "@/storefront/reviewHandoff";
+import { reviewTagLabel, reviewTopicKey } from "@/storefront/reviewTagLabels";
+import { makeT } from "@/storefront/i18n";
 import { useReviewDictation } from "@/storefront/useReviewDictation";
 
 const MIN_ANIM_MS = 1800;
+const englishT = makeT("en");
 
 function Stars({ value, onPick }) {
   const [hover, setHover] = useState(0);
@@ -31,11 +34,12 @@ function Keywords({ topics, lang, sel, setSel, t }) {
       <p className="text-sm font-bold text-[#0F172A]">{t("pickKeywords")}</p>
       <div className="flex flex-wrap gap-2 mt-3">
         {topics.map((tp) => {
-          const on = sel.includes(tp.id);
+          const key = reviewTopicKey(tp);
+          const on = sel.includes(key);
           return (
-            <button key={tp.id} onClick={() => setSel(on ? sel.filter((x) => x !== tp.id) : [...sel, tp.id])} aria-pressed={on} data-testid={`topic-chip-${tp.key}`}
+            <button key={tp.id} lang={lang} onClick={() => setSel(on ? sel.filter((x) => x !== key) : [...sel, key])} aria-pressed={on} data-testid={`topic-chip-${tp.key}`}
               className={`h-9 px-3.5 rounded-full text-xs font-semibold border transition-[background-color,color,transform] active:scale-95 ${on ? "bg-[var(--brand)] text-white border-transparent" : "bg-white border-[#DFE7F2] text-[#334155]"}`}>
-              {on && <Check size={12} className="inline -mt-0.5 mr-1" />}{tp.labels?.[lang] || tp.labels?.en}
+              {on && <Check size={12} className="inline -mt-0.5 mr-1" />}{reviewTagLabel(tp, lang)}
             </button>
           );
         })}
@@ -63,7 +67,7 @@ function Generating({ t }) {
   );
 }
 
-function Option({ item, idx, selected, editing, draft, onSelect, onEdit, onChange, microphone, t }) {
+function Option({ item, idx, selected, editing, draft, onSelect, onEdit, onChange, microphone, t, lang }) {
   return (
     <div data-testid={`suggested-review-card-${idx}`}
       className={`card w-full text-left p-4 transition-[border-color,box-shadow] ${selected ? "border-[var(--brand)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand)_15%,transparent)]" : "hover:border-[#B8C7DC]"}`}>
@@ -72,7 +76,7 @@ function Option({ item, idx, selected, editing, draft, onSelect, onEdit, onChang
       <span className={`mt-0.5 h-5 w-5 rounded-full border-2 grid place-items-center shrink-0 transition-colors ${selected ? "bg-[var(--brand)] border-[var(--brand)] text-white" : "border-[#CBD5E1]"}`}>
         {selected && <Check size={12} strokeWidth={3} />}
       </span>
-      <span className="flex-1 text-sm text-[#0F172A] leading-relaxed" data-testid={`suggested-review-text-${idx}`}>{editing ? t("editing") : item.text}</span>
+      <span lang={editing ? "en" : lang} className="flex-1 text-sm text-[#0F172A] leading-relaxed" data-testid={`suggested-review-text-${idx}`}>{editing ? t("editing") : item.text}</span>
       </button>
       {selected && <button type="button" onClick={onEdit} data-testid={`edit-review-${idx}`} aria-label={t("editReview")} className="shrink-0 inline-flex items-center gap-1 rounded bg-[color-mix(in_srgb,var(--brand)_10%,white)] px-2 py-1 text-[11px] font-semibold text-[var(--brand)]"><PenLine size={12} />{t("editReview")}</button>}
       </div>
@@ -85,11 +89,14 @@ function Option({ item, idx, selected, editing, draft, onSelect, onEdit, onChang
   );
 }
 
-export function ReviewFlow({ store, preview, track, t, lang }) {
+export function ReviewFlow({ store, preview, track, t = englishT, lang = "en" }) {
   const [rating, setRating] = useState(0);
   const [topics, setTopics] = useState([]);
   const [phase, setPhase] = useState("idle");
   const [items, setItems] = useState([]);
+  const [resultLanguage, setResultLanguage] = useState(lang);
+  const visibleItems = resultLanguage === lang ? items : [];
+  const generation = useRef(0);
   const [sel, setSel] = useState(null);
   const [copied, setCopied] = useState(null);
   const [nextDate, setNextDate] = useState(null);
@@ -118,43 +125,56 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
       {voice.listening ? <Square size={17} fill="currentColor" /> : <Mic size={20} />}
     </button>
   );
+  const scope = useRef("");
+  scope.current = JSON.stringify([store.id || store.slug, lang, rating, topics]);
+  useEffect(() => () => { generation.current += 1; }, []);
   const seenKey = `amp_seen_${store.slug}_${lang}`;
   const available = (store.topics || []).filter((x) => !x.ratings?.length || x.ratings.includes(rating));
 
-  const generate = useCallback(async (regenerate = false) => {
+  const generate = useCallback(async (regenerate = false, preserveDraft = false) => {
+    const version = ++generation.current;
+    const requestScope = scope.current;
+    const current = () => version === generation.current && requestScope === scope.current;
     stopDictation();
     setSel(null);
     setCopied(null);
-    setEditor(null);
-    setDraft("");
+    if (!preserveDraft) { setEditor(null); setDraft(""); }
+    setItems([]);
     setNextDate(null);
     setPhase("generating");
     const started = Date.now();
     const wait = () => new Promise((r) => setTimeout(r, Math.max(0, MIN_ANIM_MS - (Date.now() - started))));
-    const seen = JSON.parse(sessionStorage.getItem(seenKey) || "{}");
+    let seen = {};
+    try { seen = JSON.parse(sessionStorage.getItem(seenKey) || "{}") || {}; } catch { /* Optional session exclusions. */ }
     try {
-      const topicKeys = (store.topics || []).filter((x) => topics.includes(x.id)).map((x) => x.key);
+      const topicKeys = topics;
       const { data } = await api.post(preview ? "/public/review-preview" : `/public/stores/${store.slug}/suggestions`, { ...(preview ? { store_id: store.id || null, industry: store.industry || "" } : {}), rating, session_id: sessionId(), exclude_ids: seen[rating] || [], regenerate, language: lang, topics: topicKeys });
+      if (!current()) return;
       const ids = data.items.map((i) => i.id);
       seen[rating] = data.cycled ? ids : [...(seen[rating] || []), ...ids];
-      sessionStorage.setItem(seenKey, JSON.stringify(seen));
+      try { sessionStorage.setItem(seenKey, JSON.stringify(seen)); } catch { /* Storage is optional. */ }
       await wait();
+      if (!current()) return;
       setItems(data.items);
+      setResultLanguage(lang);
       setPhase("ready");
     } catch (e) {
+      if (!current()) return;
       toast.error(errMsg(e));
       setPhase("idle");
     }
-  }, [preview, seenKey, store.slug, store.id, store.industry, store.topics, lang, topics, rating, stopDictation]);
+  }, [preview, seenKey, store.slug, store.id, store.industry, lang, topics, rating, stopDictation]);
 
   const lastLang = useRef(lang);
   useEffect(() => {
     if (lastLang.current === lang) return;
     lastLang.current = lang;
-    if (phase === "ready") generate();
-  }, [lang, phase, generate]);
+    generation.current += 1;
+    if (phase === "ready" || phase === "generating") generate(false, editor === "own");
+  }, [lang, phase, generate, editor]);
 
   const pick = (n) => {
+    generation.current += 1;
     setManualCopy(false);
     setRating(n);
     setEditor(null);
@@ -180,7 +200,7 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
 
   const g = store.google_review_url;
   const canGenerate = available.length === 0 || topics.length > 0;
-  const selected = phase === "ready" && items.find((item) => item.id === sel);
+  const selected = phase === "ready" && visibleItems.find((item) => item.id === sel);
   const showActions = rating > 0 && (selected || editor === "own");
   const originalCopied = sel != null && copied === sel && editor !== "own";
   const changeDraft = (text) => { setDraft(text); setCopied(null); setManualCopy(false); };
@@ -238,7 +258,10 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
         )}
       </div>
 
-      {rating > 0 && available.length > 0 && <Keywords topics={available} lang={lang} sel={topics} setSel={setTopics} t={t} />}
+      {rating > 0 && available.length > 0 && <Keywords topics={available} lang={lang} sel={topics} setSel={(next) => {
+        generation.current += 1; setTopics(next); setItems([]); setSel(null); setCopied(null); setNextDate(null); setPhase("idle");
+        if (editor !== "own") { setEditor(null); setDraft(""); }
+      }} t={t} />}
 
       {rating > 0 && phase === "idle" && (
         <button onClick={() => generate()} disabled={!canGenerate} data-testid="generate-review-btn"
@@ -255,13 +278,13 @@ export function ReviewFlow({ store, preview, track, t, lang }) {
             <p className="text-sm font-bold text-[#0F172A] flex items-center gap-1.5"><Sparkles size={15} className="text-[var(--brand)]" /> {t("pickOne")}</p>
             <button className="btn-ghost btn-sm" onClick={() => generate(true)} data-testid="regenerate-review-btn"><RefreshCw /> {t("generateAgain")}</button>
           </div>
-          {items.length ? (
+          {visibleItems.length ? (
             <div className="space-y-3 stagger" role="radiogroup">
-              {items.map((it, i) => <Option key={it.id} item={it} idx={i} selected={sel === it.id && editor !== "own"} editing={sel === it.id && editor === "edit"} draft={draft} onSelect={() => select(it)} onEdit={() => { select(it); setEditor("edit"); }} onChange={changeDraft} microphone={microphone(`review-mic-${i}`)} t={t} />)}
+              {visibleItems.map((it, i) => <Option key={it.id} item={it} idx={i} selected={sel === it.id && editor !== "own"} editing={sel === it.id && editor === "edit"} draft={draft} onSelect={() => select(it)} onEdit={() => { select(it); setEditor("edit"); }} onChange={changeDraft} microphone={microphone(`review-mic-${i}`)} t={t} lang={lang} />)}
             </div>
           ) : (
             <div className="card p-4 flex gap-3 text-sm text-[#475569]" data-testid="suggestions-exhausted">
-              <AlertCircle size={18} className="text-[#F59E0B] shrink-0" /><span>{topics.length ? "No reviews available for your selected topics. Try selecting different topics." : t("exhausted")}</span>
+              <AlertCircle size={18} className="text-[#F59E0B] shrink-0" /><span>{t("noReviewsForLanguage")}</span>
             </div>
           )}
           {originalCopied && <p className="text-xs font-semibold text-[#15803D]" data-testid="copied-hint">{t("reviewCopiedForGoogle")}</p>}

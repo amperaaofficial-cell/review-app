@@ -47,11 +47,10 @@ export function SharedCollection() {
 // Lightweight embeddable widget: /embed/:slug/:module (menu | offers | contact)
 export default function Embed() {
   const { slug, module } = useParams();
-  const [sp] = useSearchParams();
   const q = useQuery({ queryKey: ["public-store", slug], queryFn: () => get(`/public/stores/${slug}`) });
   const s = q.data;
   if (!s) return <div className="p-4 text-sm">{q.isLoading ? "Loading…" : "Unavailable"}</div>;
-  const lang = sp.get("lang") || s.default_language || "en";
+  const lang = "en";
   const t = makeT(lang);
   const style = { "--brand": s.primary_color || "#2563EB" };
   if (!s.features?.widgets) return <div className="p-4 text-sm" data-testid="widget-disabled">Widget not enabled.</div>;
