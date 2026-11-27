@@ -1,7 +1,8 @@
 ﻿"""Store-owned cooldowns. Legacy usage and copy events are retained as history."""
+import asyncio
 from contextlib import asynccontextmanager
 from fastapi import HTTPException
-from pymongo import ReturnDocument
+from pymongo import ReturnDocument, UpdateOne
 from pymongo.errors import DuplicateKeyError
 from core import db, client, now, aware, ser
 
@@ -64,45 +65,74 @@ async def cooldown_transaction():
 
 
 async def migrate_cooldowns():
-    """Idempotent insert-only migration, gated before requests are accepted.
+    """Insert-only ownership migration with batched I/O for serverless startup.
 
-    Copy events establish historical ownership. Legacy aggregate usage is assigned
-    only to its last_store_id/last_template_id. Unknown ownership is reported and
-    retained, never broadcast to all stores. Existing new records always win.
+    New records always win. Historical records with unverifiable ownership are
+    retained as issues, never assigned to every store. Completed runs are a
+    single marker read rather than repeated index/provisioning requests.
     """
-    await db.review_cooldowns.create_index([("store_id", 1), ("review_template_id", 1)], unique=True)
-    await db.review_cooldowns.create_index([("store_id", 1), ("cooldown_status", 1), ("cooldown_expires_at", 1)])
-    await db.review_cooldowns.create_index([("cooldown_status", 1), ("cooldown_expires_at", 1)])
-    await db.cooldown_audit_logs.create_index([("created_at", -1)])
-    await db.cooldown_audit_logs.create_index([("store_id", 1), ("created_at", -1)])
-    await db.cooldown_operation_targets.create_index([("operation_id", 1), ("_id", 1)])
-    await db.cooldown_operations.create_index([("actor_id", 1), ("status", 1), ("expires_at", 1)])
-    if await db.migrations.find_one({"_id": "store_cooldowns_v1", "complete": True}):
+    marker = await db.migrations.find_one({"_id": "store_cooldowns_v1"})
+    if not marker or marker.get("index_version") != 2:
+        await asyncio.gather(
+            db.review_cooldowns.create_index([("store_id", 1), ("review_template_id", 1)], unique=True),
+            db.review_cooldowns.create_index([("store_id", 1), ("cooldown_status", 1), ("cooldown_expires_at", 1)]),
+            db.review_cooldowns.create_index([("cooldown_status", 1), ("cooldown_expires_at", 1)]),
+            db.cooldown_audit_logs.create_index([("created_at", -1)]),
+            db.cooldown_audit_logs.create_index([("store_id", 1), ("created_at", -1)]),
+            db.cooldown_operation_targets.create_index([("operation_id", 1), ("_id", 1)]),
+            db.cooldown_operations.create_index([("actor_id", 1), ("status", 1), ("expires_at", 1)]))
+        await db.migrations.update_one({"_id": "store_cooldowns_v1"}, {"$set": {"index_version": 2}}, upsert=True)
+    if marker and marker.get("complete"):
         return
+    stores, templates, existing = await asyncio.gather(
+        db.stores.find({}, {"_id": 1}).to_list(None),
+        db.review_templates.find({}, {"_id": 1}).to_list(None),
+        db.review_cooldowns.find({}, {"_id": 1}).to_list(None))
+    store_ids, template_ids = {s["_id"] for s in stores}, {t["_id"] for t in templates}
+    seen = {r["_id"] for r in existing}
+    writes, issues = [], []
     migrated, unresolved = 0, 0
 
-    async def preserve(source, sid, tid, started, expiry, identity):
-        nonlocal migrated, unresolved
-        store = await db.stores.find_one({"_id": sid}) if sid else None
-        template = await db.review_templates.find_one({"_id": tid}) if tid else None
-        if not store or not template or not started or not expiry:
-            unresolved += 1
-            await db.cooldown_migration_issues.update_one({"_id": identity}, {"$setOnInsert": {
-                "source": source, "store_id": sid, "review_template_id": tid,
-                "reason": "Missing or unverifiable ownership, template, or timestamps", "created_at": now()}}, upsert=True)
-            return
-        result = await db.review_cooldowns.update_one({"_id": cooldown_key(sid, tid)}, {"$setOnInsert": {
-            "store_id": sid, "review_template_id": tid, "cooldown_started_at": started,
-            "cooldown_expires_at": expiry, "cooldown_status": "active", "created_at": started,
-            "updated_at": started, "uses": await db.review_usage_events.count_documents({"store_id": sid, "template_id": tid}), "migration_source": source}}, upsert=True)
-        migrated += bool(result.upserted_id)
+    async def flush():
+        nonlocal migrated
+        if writes:
+            result = await db.review_cooldowns.bulk_write(writes, ordered=False)
+            migrated += result.upserted_count
+            writes.clear()
+        if issues:
+            await db.cooldown_migration_issues.bulk_write(issues, ordered=False)
+            issues.clear()
 
-    # Newest per-store/template event wins. Streaming keeps memory bounded.
-    async for event in db.review_usage_events.find({}).sort("copied_at", -1):
+    async def preserve(source, sid, tid, started, expiry, identity, uses):
+        nonlocal unresolved
+        if sid not in store_ids or tid not in template_ids or not started or not expiry:
+            unresolved += 1
+            issues.append(UpdateOne({"_id": identity}, {"$setOnInsert": {
+                "source": source, "store_id": sid, "review_template_id": tid,
+                "reason": "Missing or unverifiable ownership, template, or timestamps", "created_at": now()}}, upsert=True))
+        else:
+            key = cooldown_key(sid, tid)
+            if key not in seen:
+                seen.add(key)
+                writes.append(UpdateOne({"_id": key}, {"$setOnInsert": {
+                    "store_id": sid, "review_template_id": tid, "cooldown_started_at": started,
+                    "cooldown_expires_at": expiry, "cooldown_status": "active", "created_at": started,
+                    "updated_at": started, "uses": uses, "migration_source": source}}, upsert=True))
+        if len(writes) + len(issues) >= 500:
+            await flush()
+
+    # Group once instead of querying store/template/count for every historical event.
+    groups = db.review_usage_events.aggregate([
+        {"$sort": {"copied_at": -1}},
+        {"$group": {"_id": {"store_id": "$store_id", "template_id": "$template_id"},
+                     "event": {"$first": "$$ROOT"}, "uses": {"$sum": 1}}}])
+    async for group in groups:
+        event = group["event"]
         await preserve("review_usage_events", event.get("store_id"), event.get("template_id"),
-                       event.get("copied_at"), event.get("next_eligible_at"), f"event:{event['_id']}")
+                       event.get("copied_at"), event.get("next_eligible_at"), f"event:{event['_id']}", group["uses"])
     async for usage in db.review_usage.find({}).sort("next_eligible_at", -1):
         await preserve("review_usage", usage.get("last_store_id"), usage.get("last_template_id"),
-                       usage.get("last_used_at"), usage.get("next_eligible_at"), f"usage:{usage['_id']}")
+                       usage.get("last_used_at"), usage.get("next_eligible_at"), f"usage:{usage['_id']}", 1)
+    await flush()
     await db.migrations.update_one({"_id": "store_cooldowns_v1"}, {"$set": {
         "complete": True, "migrated": migrated, "unresolved": unresolved, "completed_at": now()}}, upsert=True)

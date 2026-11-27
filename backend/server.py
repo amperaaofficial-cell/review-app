@@ -58,9 +58,13 @@ async def health():
 
 @app.on_event("startup")
 async def startup():
+    logging.info("Startup: ensuring existing database indexes")
     await ensure_indexes()
+    logging.info("Startup: existing seed and backfills")
     await seed_all()
+    logging.info("Startup: store cooldown migration")
     await migrate_cooldowns()
+    logging.info("Startup: ready")
 
 
 @app.on_event("shutdown")

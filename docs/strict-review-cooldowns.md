@@ -1,6 +1,6 @@
 ﻿# Strict review matching and store cooldown management
 
-Implemented locally on 27 November 2026. No commit, push, or deployment was performed.
+Initial implementation completed on 27 November 2026. Publication and deployment are tracked separately in Git and Vercel.
 
 ## Behavior
 
@@ -54,7 +54,7 @@ The application database was inspected read-only: 1,086 templates, 45 legacy usa
 
 At startup, after existing initialization, `migrate_cooldowns()` creates indexes and migrates before the server accepts requests. Newest per-store/template copy events establish cooldowns. Legacy aggregate usage is considered only for its recorded last store/template. Records with missing or unverifiable store/template/timestamp information are retained and reported in `cooldown_migration_issues`; ownership is never broadcast to other stores. Existing new-format records always win. Original usage records and events remain unchanged.
 
-The `store_cooldowns_v1` marker makes completed migration a no-op on later starts. Insert-only writes also make retries after interruption safe and preserve admin-cleared records. Existing per-store historical copy counts populate the usage counter.
+The `store_cooldowns_v1` marker makes completed migration a single-read no-op on later starts. Initial migration uses grouped history, concurrent index creation, and batched writes to fit serverless startup limits. Insert-only writes also make retries after interruption safe and preserve admin-cleared records. Existing per-store historical copy counts populate the usage counter.
 
 Rollout: stop old backend writers before starting the updated backend, so old instances cannot create hash-global cooldowns during migration. Inspect the migration marker's `migrated`/`unresolved` counts and any issue records afterward. No migration was run against the application database during this work; it was exercised only in disposable test databases.
 
