@@ -3,13 +3,13 @@ import io
 import re
 import os
 import secrets
-from typing import Optional, List
+from typing import Optional, List, Literal
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import httpx
 from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File, Form
 from pydantic import BaseModel, Field, EmailStr
-from pymongo import ReturnDocument, UpdateOne
+from pymongo import ReturnDocument, UpdateOne, DeleteOne
 from pymongo.errors import DuplicateKeyError, BulkWriteError
 
 from core import (db, now, ser, oid, require_roles, audit, hash_password, text_hash, slugify, page_args,
@@ -17,6 +17,8 @@ from core import (db, now, ser, oid, require_roles, audit, hash_password, text_h
 from routes_store import StoreIn, clean_store_update, build_analytics
 
 from review_cooldowns import cooldown_lookup
+from routes_review_analytics import Filters, inventory_lookup
+from review_template_scope import library_store_scope, recipient_lookup
 
 router = APIRouter(prefix="/api/super")
 sa = require_roles("super_admin")
@@ -55,8 +57,27 @@ class StoreCreate(StoreIn):
     owner: Optional[OwnerIn] = None
 
 
+def store_review_inventory():
+    return [inventory_lookup(Filters(as_of=now())),
+        {"$set": {"review_total": {"$sum": "$inventory.total_templates"}, "review_cooldown": {"$sum": "$inventory.cooldown"}}},
+        {"$set": {"review_available": {"$subtract": ["$review_total", "$review_cooldown"]}}},
+        {"$set": {"review_remaining_percentage": {"$cond": [{"$gt": ["$review_total", 0]},
+            {"$multiply": [{"$divide": ["$review_available", "$review_total"]}, 100]}, 0]}}}]
+
+
+@router.get("/stores/review-alerts")
+async def store_review_alerts(user: dict = Depends(sa)):
+    # Global count, independent of the store table's filters or current page.
+    rows = await db.stores.aggregate([*store_review_inventory(),
+        {"$match": {"$expr": {"$lte": [{"$multiply": ["$review_available", 100]},
+                                       {"$multiply": ["$review_total", 40]}]}}},
+        {"$count": "count"}], allowDiskUse=True).to_list(1)
+    return {"count": rows[0]["count"] if rows else 0, "threshold_percentage": 40}
+
+
 @router.get("/stores")
-async def list_stores(q: str = "", status: str = "", page: int = 1, size: int = 20, user: dict = Depends(sa)):
+async def list_stores(q: str = "", status: str = "", page: int = 1, size: int = 20,
+                      sort: Literal["newest", "reviews_remaining"] = "newest", user: dict = Depends(sa)):
     f = {}
     if q:
         rq = re.escape(q)
@@ -64,9 +85,15 @@ async def list_stores(q: str = "", status: str = "", page: int = 1, size: int = 
     if status:
         f["status"] = status
     skip, size = page_args(page, size)
-    items = await db.stores.find(f, {"name": 1, "slug": 1, "industry": 1, "status": 1, "logo_url": 1, "primary_color": 1,
-                                     "expiry_date": 1, "start_date": 1, "features": 1, "created_at": 1}
-                                 ).sort("created_at", -1).skip(skip).limit(size).to_list(size)
+    inventory = store_review_inventory()
+    pagination = [{"$skip": skip}, {"$limit": size}]
+    # Low-stock ordering must run before pagination across every matching store.
+    ordering = ([*inventory, {"$sort": {"review_remaining_percentage": 1, "review_available": 1, "name": 1, "_id": 1}}, *pagination]
+                if sort == "reviews_remaining" else [{"$sort": {"created_at": -1, "_id": 1}}, *pagination, *inventory])
+    items = await db.stores.aggregate([{"$match": f}, *ordering, {"$project": {
+        "name": 1, "slug": 1, "industry": 1, "status": 1, "logo_url": 1, "primary_color": 1,
+        "expiry_date": 1, "start_date": 1, "features": 1, "created_at": 1,
+        "review_total": 1, "review_available": 1, "review_cooldown": 1, "review_remaining_percentage": 1}}], allowDiskUse=True).to_list(size)
     return {"items": ser(items), "total": await db.stores.count_documents(f)}
 
 
@@ -228,6 +255,12 @@ async def list_templates(rating: Optional[int] = None, industry: Optional[str] =
                          tag: Optional[str] = None, store_id: Optional[str] = None, q: Optional[str] = None,
                          usage: Optional[str] = None, page: int = 1, size: int = 25, user: dict = Depends(sa)):
     f = tmpl_filter(rating, industry, language, tag, store_id, q)
+    if store_id:
+        store = await db.stores.find_one({"_id": oid(store_id)})
+        if not store:
+            raise HTTPException(404, "Store not found")
+        f.pop("store_ids", None)
+        f = {"$and": [f, library_store_scope(store)]}
     skip, size = page_args(page, size)
     pipe = [{"$match": f}, {"$sort": {"created_at": -1}},
             (cooldown_lookup(oid(store_id), active_only=False) if store_id else cooldown_lookup(active_only=False)),
@@ -267,6 +300,7 @@ async def edit_template(tid: str, body: TemplateIn, request: Request, user: dict
                    body.is_global, [oid(s) for s in body.store_ids], body.active)
     for k in ("created_by", "created_at", "source"):
         upd.pop(k)
+    upd["excluded_store_ids"] = [sid for sid in old.get("excluded_store_ids", []) if sid not in upd["store_ids"]]
     upd["updated_at"] = now()
     try:
         r = await db.review_templates.find_one_and_update({"_id": old["_id"]}, {"$set": upd}, return_document=ReturnDocument.AFTER)
@@ -277,12 +311,100 @@ async def edit_template(tid: str, body: TemplateIn, request: Request, user: dict
 
 
 @router.delete("/templates/{tid}")
-async def del_template(tid: str, request: Request, user: dict = Depends(sa)):
-    r = await db.review_templates.delete_one({"_id": oid(tid)})
-    if not r.deleted_count:
+async def del_template(tid: str, request: Request, store_id: Optional[str] = None, user: dict = Depends(sa)):
+    if not await db.review_templates.find_one({"_id": oid(tid)}, {"_id": 1}):
         raise HTTPException(404, "Not found")
-    await audit(user, "template.delete", "review_template", tid, request=request)
-    return {"ok": True}
+    result = await execute_template_removal([oid(tid)], store_id)
+    if result["skipped"]:
+        raise HTTPException(409, "This review is available in other stores. Select a store to remove it only there.")
+    await audit(user, "template.delete", "review_template", tid, meta=result, request=request)
+    return {"ok": True, **result}
+
+
+class BulkDeleteTemplatesIn(BaseModel):
+    template_ids: List[str] = Field(min_length=1, max_length=1000)
+    store_id: Optional[str] = None
+
+
+@router.post("/templates/bulk-delete")
+async def bulk_delete_templates(body: BulkDeleteTemplatesIn, request: Request, user: dict = Depends(sa)):
+    # Validate the entire selection before deleting anything; preserve usage and cooldown history.
+    try:
+        ids = list(dict.fromkeys(oid(tid) for tid in body.template_ids))
+    except HTTPException:
+        raise HTTPException(422, "Invalid review template ID in selection")
+    result = await execute_template_removal(ids, body.store_id)
+    await audit(user, "template.bulk_delete", "review_template", meta={
+        "template_ids": [str(tid) for tid in ids], "requested": len(ids), **result}, request=request)
+    return {**result, "requested": len(ids)}
+
+
+async def store_template_removal_scope(store_id):
+    sid = oid(store_id)
+    store = await db.stores.find_one({"_id": sid})
+    if not store:
+        raise HTTPException(404, "Store not found")
+    return store, library_store_scope(store)
+
+
+def template_removal_plan(match):
+    return [{"$match": match}, {"$sort": {"_id": 1}}, recipient_lookup(now()),
+        {"$set": {"hard_delete": {"$or": [
+            {"$lte": [{"$ifNull": [{"$arrayElemAt": ["$recipients.stores", 0]}, 0]}, 1]},
+            {"$eq": [{"$ifNull": [{"$arrayElemAt": ["$recipients.available_stores", 0]}, 0]}, 0]}]}}}]
+
+
+async def execute_template_removal(ids=None, store_id=None):
+    match = {"_id": {"$in": ids}} if ids is not None else {}
+    store = None
+    if store_id:
+        store, scope = await store_template_removal_scope(store_id)
+        match = {"$and": [match, scope]}
+    result = {"deleted": 0, "unassigned": 0, "removed": 0, "skipped": 0}
+    operations = []
+    async def flush():
+        if operations:
+            written = await db.review_templates.bulk_write(operations, ordered=True)
+            result["deleted"] += written.deleted_count
+            result["unassigned"] += written.modified_count
+            operations.clear()
+    # Stream bounded batches; plan again at execution, never trust the preview.
+    async for template in db.review_templates.aggregate(template_removal_plan(match), allowDiskUse=True).batch_size(100):
+        # Guard against concurrent scope edits between classification and mutation.
+        guard = {"_id": template["_id"], "$expr": {"$and": [
+            {"$eq": [{"$ifNull": ["$store_ids", []]}, template.get("store_ids", [])]},
+            {"$eq": [{"$ifNull": ["$excluded_store_ids", []]}, template.get("excluded_store_ids", [])]},
+            {"$eq": [{"$ifNull": ["$is_global", False]}, template.get("is_global", False)]}]}}
+        if template["hard_delete"]:
+            operations.append(DeleteOne(guard))
+        elif store:
+            operations.append(UpdateOne(guard, {"$pull": {"store_ids": store["_id"]},
+                "$addToSet": {"excluded_store_ids": store["_id"]}}))
+        else:
+            result["skipped"] += 1
+        if len(operations) >= 100:
+            await flush()
+    await flush()
+    result["removed"] = result["deleted"]+result["unassigned"]
+    return result
+
+
+@router.get("/stores/{store_id}/templates/delete-all-preview")
+async def preview_store_template_removal(store_id: str, user: dict = Depends(sa)):
+    store, scope = await store_template_removal_scope(store_id)
+    rows = await db.review_templates.aggregate([*template_removal_plan(scope), {"$group": {"_id": None,
+        "total": {"$sum": 1}, "deletable": {"$sum": {"$cond": ["$hard_delete", 1, 0]}}}}], allowDiskUse=True).to_list(1)
+    total, deletable = (rows[0]["total"], rows[0]["deletable"]) if rows else (0, 0)
+    return {"store_id": str(store["_id"]), "store_name": store["name"], "total": total,
+            "delete_count": deletable, "unassign_count": total-deletable}
+
+
+@router.post("/stores/{store_id}/templates/delete-all")
+async def remove_all_store_templates(store_id: str, request: Request, user: dict = Depends(sa)):
+    store, scope = await store_template_removal_scope(store_id)
+    result = {"store_id": str(store["_id"]), **await execute_template_removal(store_id=store_id)}
+    await audit(user, "template.store_remove_all", "store", store["_id"], store["_id"], result, request)
+    return result
 
 
 def parse_csv(raw: bytes):
@@ -357,7 +479,8 @@ async def import_csv(request: Request, file: UploadFile = File(...), dry_run: bo
             created = e.details.get("nInserted", 0)
     dup_hashes = [r["hash"] for r in rows if r["status"] == "duplicate" and r.get("hash")]
     if sids and dup_hashes:
-        await db.review_templates.update_many({"hash": {"$in": dup_hashes}}, {"$addToSet": {"store_ids": {"$each": sids}}})
+        await db.review_templates.update_many({"hash": {"$in": dup_hashes}}, {
+            "$addToSet": {"store_ids": {"$each": sids}}, "$pull": {"excluded_store_ids": {"$in": sids}}})
     result = {"created": created, "skipped": summary["duplicate"] + (len(docs) - created), "invalid": summary["invalid"]}
     await audit(user, "template.import", "review_template", meta={**result, "file": file.filename}, request=request)
     return result
@@ -380,7 +503,8 @@ async def assign(body: AssignIn, request: Request, user: dict = Depends(sa)):
         f = tmpl_filter(fl.get("rating"), fl.get("industry"), fl.get("language"), fl.get("tag"))
     else:
         raise HTTPException(422, "Select templates or provide a filter")
-    op = {"$addToSet": {"store_ids": {"$each": sids}}} if body.action == "assign" else {"$pull": {"store_ids": {"$in": sids}}}
+    op = ({"$addToSet": {"store_ids": {"$each": sids}}, "$pull": {"excluded_store_ids": {"$in": sids}}}
+          if body.action == "assign" else {"$pull": {"store_ids": {"$in": sids}}, "$addToSet": {"excluded_store_ids": {"$each": sids}}})
     r = await db.review_templates.update_many(f, op)
     await audit(user, f"template.{body.action}", "review_template", meta={"matched": r.matched_count, "stores": body.store_ids}, request=request)
     return {"matched": r.matched_count, "modified": r.modified_count}

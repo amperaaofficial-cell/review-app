@@ -7,6 +7,7 @@ from pymongo import ReturnDocument
 from core import (db, now, ser, oid, store_is_live, rate_limit, client_ip, get_settings, add_months,
                   current_user, aware, store_access, require_roles)
 from review_cooldowns import cooldown_lookup, claim_cooldown
+from review_template_scope import template_scope
 
 router = APIRouter(prefix="/api/public")
 NO_REVIEWS_MESSAGE = "No reviews available in this language for your selected topics. Try selecting different topics or another language."
@@ -23,11 +24,6 @@ async def live_store(slug: str) -> dict:
     if not store or not store_is_live(store):
         raise HTTPException(404, "This business page is not available")
     return store
-
-
-def template_scope(store: dict) -> dict:
-    return {"$or": [{"store_ids": store["_id"]} if store["_id"] is not None else {"_id": {"$exists": False}},
-                    {"is_global": True, "industry": {"$in": [None, "", store.get("industry")]}}]}
 
 
 async def public_payload(store: dict) -> dict:
@@ -224,7 +220,8 @@ async def copy(slug: str, body: CopyIn, request: Request):
     nxt = add_months(ts, int(settings.get("cooldown_months", 6)))
     await claim_cooldown(store["_id"], t["_id"], ts, nxt)
     await db.review_usage_events.insert_one({"template_id": t["_id"], "hash": t["hash"], "store_id": store["_id"],
-                                             "rating": t["rating"], "session_id": body.session_id,
+                                             "rating": t["rating"], "language": t["language"], "text": t["text"],
+                                             "tags": t.get("tags", []), "snapshot_version": 1, "session_id": body.session_id,
                                              "edited": body.edited, "copied_at": ts, "next_eligible_at": nxt})
     await record(store, "suggestion_copy", body.session_id, t["rating"], meta={"template_id": str(t["_id"])})
     return {"ok": True, "text": t["text"], "next_eligible_at": ser(nxt)}

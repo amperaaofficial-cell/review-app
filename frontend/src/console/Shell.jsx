@@ -8,9 +8,10 @@ function Nav({ items, collapsed, onNavigate }) {
     <nav className="flex-1 overflow-y-auto no-scrollbar px-2 py-3 space-y-0.5">
       {items.map((it) => (
         <NavLink key={it.to} to={it.to} end={it.end} onClick={onNavigate} title={collapsed ? it.label : undefined} data-testid={`nav-${it.id}`}
-          className={({ isActive }) => `flex items-center gap-3 h-9 px-3 rounded-[4px] text-sm font-medium transition-colors ${isActive ? "bg-[#EFF6FF] text-[#1D4ED8]" : "text-[#475569] hover:bg-[#F1F5FB] hover:text-[#0F172A]"} ${collapsed ? "justify-center px-0" : ""}`}>
+          className={({ isActive }) => `relative flex items-center gap-3 h-9 px-3 rounded-[4px] text-sm font-medium transition-colors ${isActive ? "bg-[#EFF6FF] text-[#1D4ED8]" : "text-[#475569] hover:bg-[#F1F5FB] hover:text-[#0F172A]"} ${collapsed ? "justify-center px-0" : ""}`}>
           <it.icon size={17} className="shrink-0" />
           {!collapsed && <span className="truncate">{it.label}</span>}
+          {it.badge && <it.badge collapsed={collapsed} />}
         </NavLink>
       ))}
     </nav>
