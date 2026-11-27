@@ -1,3 +1,4 @@
+print("Boot: loading API module", flush=True)
 from dotenv import load_dotenv
 from pathlib import Path
 
@@ -11,13 +12,16 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
+print("Boot: loading database client", flush=True)
 from core import db, client
+print("Boot: database client loaded", flush=True)
 from seed import ensure_indexes, seed_all
 import routes_auth, routes_public, routes_store, routes_super, routes_media, routes_v3_store, routes_v3_public, routes_v3_super
 import routes_cooldowns
 from review_cooldowns import migrate_cooldowns
 import routes_hospitality
 
+print("Boot: route modules loaded", flush=True)
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title="Amperaa Review API")
 
@@ -58,13 +62,13 @@ async def health():
 
 @app.on_event("startup")
 async def startup():
-    logging.info("Startup: ensuring existing database indexes")
+    logging.warning("Startup: ensuring existing database indexes")
     await ensure_indexes()
-    logging.info("Startup: existing seed and backfills")
+    logging.warning("Startup: existing seed and backfills")
     await seed_all()
-    logging.info("Startup: store cooldown migration")
+    logging.warning("Startup: store cooldown migration")
     await migrate_cooldowns()
-    logging.info("Startup: ready")
+    logging.warning("Startup: ready")
 
 
 @app.on_event("shutdown")
