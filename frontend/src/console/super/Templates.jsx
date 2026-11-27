@@ -169,12 +169,17 @@ export default function Templates() {
   const [page, setPage] = useState(1);
   const [sel, setSel] = useState([]);
   const [modal, setModal] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const params = Object.fromEntries(Object.entries({ ...flt, page }).filter(([, v]) => v !== ""));
   const q = useQuery({ queryKey: ["templates", params], queryFn: () => get("/super/templates", params), placeholderData: (p) => p });
   const stores = useQuery({ queryKey: ["stores-all"], queryFn: () => get("/super/stores/all") }).data || [];
   const cats = useQuery({ queryKey: ["categories"], queryFn: () => get("/super/categories") }).data || [];
-  const setF = (k, v) => { setFlt((x) => ({ ...x, [k]: v })); setPage(1); };
-  const refresh = () => { setModal(null); setSel([]); qc.invalidateQueries({ queryKey: ["templates"] }); };
+  const storeRemoval = useQuery({ queryKey: ["store-template-removal-preview", modal?.storeId],
+    queryFn: () => get(`/super/stores/${modal.storeId}/templates/delete-all-preview`),
+    enabled: modal?.type === "store-delete", staleTime: 0 });
+  const setF = (k, v) => { setFlt((x) => ({ ...x, [k]: v })); setPage(1); setSel([]); };
+  const invalidateReviews = () => ["templates", "stores", "review-analytics"].forEach((key) => qc.invalidateQueries({ queryKey: [key] }));
+  const refresh = () => { setModal(null); setSel([]); invalidateReviews(); };
   const sample = () => {
     const url = URL.createObjectURL(new Blob(["\uFEFF" + SAMPLE], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
@@ -183,8 +188,28 @@ export default function Templates() {
     a.click();
   };
   const del = async (t) => {
-    if (!window.confirm("Delete this template? Usage history is kept.")) return;
-    try { await api.delete(`/super/templates/${t.id}`); toast.success("Deleted"); refresh(); } catch (e) { toast.error(errMsg(e)); }
+    if (!window.confirm(flt.store_id ? "Remove this review from the selected store? It will be hard-deleted only if it belongs to one store or all its stores are in active cooldown. Usage history is kept." : "Delete this review if it belongs to one store or all its stores are in active cooldown? Shared reviews available elsewhere are protected. Usage history is kept.")) return;
+    try { await api.delete(`/super/templates/${t.id}`, { params: { store_id: flt.store_id || undefined } }); toast.success("Review removed"); refresh(); } catch (e) { toast.error(errMsg(e)); }
+  };
+  const bulkDelete = async () => {
+    if (deleting || !modal?.ids?.length) return;
+    setDeleting(true);
+    try {
+      const { data } = await api.post("/super/templates/bulk-delete", { template_ids: modal.ids, ...(modal.storeId ? { store_id: modal.storeId } : {}) });
+      toast.success(`Hard-deleted ${data.deleted}; removed from store: ${data.unassigned || 0}${data.skipped ? `; ${data.skipped} shared reviews protected — select a store to remove them there` : ""}`);
+      setPage(1); refresh();
+    } catch (e) { toast.error(errMsg(e)); }
+    finally { setDeleting(false); }
+  };
+  const deleteStoreReviews = async () => {
+    if (deleting || !modal?.storeId || !storeRemoval.data?.total || storeRemoval.isError || storeRemoval.isFetching) return;
+    setDeleting(true);
+    try {
+      const { data } = await api.post(`/super/stores/${modal.storeId}/templates/delete-all`);
+      toast.success(`Removed ${data.removed} reviews from ${modal.storeName}: ${data.deleted} hard-deleted, ${data.unassigned} removed only from this store`);
+      setPage(1); refresh();
+    } catch (e) { toast.error(errMsg(e)); }
+    finally { setDeleting(false); }
   };
   const items = q.data?.items || [];
   const storeName = (id) => stores.find((s) => s.id === id)?.name;
@@ -192,11 +217,12 @@ export default function Templates() {
 
   return (
     <div>
-      <PageHeader title="Review template library" desc="Central, admin-curated suggestions. Copies place a template in cooldown only for the store where it was used."
+      <PageHeader title="Review template library" desc=""
         actions={<>
           <button className="btn-outline" onClick={sample} data-testid="download-sample-csv-btn"><Download /> Sample CSV</button>
           <button className="btn-outline" onClick={() => setModal({ type: "import" })} data-testid="import-csv-btn"><Upload /> Import CSV</button>
           <button className="btn-outline" onClick={() => setModal({ type: "assign" })} data-testid="bulk-assign-btn"><Link2 /> Bulk assign</button>
+          <button className="btn-danger" disabled={!sel.length || deleting} onClick={() => setModal({ type: "delete", ids: [...sel], storeId: flt.store_id })} data-testid="bulk-delete-templates-btn"><Trash2 /> Bulk delete{sel.length ? ` (${sel.length})` : ""}</button>
           <button className="btn-primary" onClick={() => setModal({ type: "form" })} data-testid="add-template-btn"><Plus /> Add template</button>
         </>} />
       <div className="flex flex-wrap gap-2 mb-3" data-testid="language-departments">
@@ -213,11 +239,15 @@ export default function Templates() {
         <select className="inp" value={flt.store_id} onChange={(e) => setF("store_id", e.target.value)} data-testid="filter-store"><option value="">Any store</option>{stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         <select className="inp" value={flt.usage} onChange={(e) => setF("usage", e.target.value)} data-testid="filter-usage"><option value="">Any usage</option><option value="available">Available</option><option value="cooldown">In cooldown</option><option value="never">Never used</option></select>
       </div>
+      {flt.store_id && <div className="card p-3 mb-4 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-[#64748B]">Remove all reviews available to {storeName(flt.store_id) || "the selected store"}, including inherited global reviews, across every page and language.</p>
+        <button className="btn-danger" disabled={deleting} onClick={() => setModal({ type: "store-delete", storeId: flt.store_id, storeName: storeName(flt.store_id) || "the selected store" })} data-testid="delete-all-store-reviews-btn"><Trash2 /> Delete all store reviews</button>
+      </div>}
       <TableWrap>
         {q.isLoading ? <div className="p-4"><Loading /></div> : items.length === 0 ? <Empty title="No templates match" testid="templates-empty" /> : (
           <table className="tbl">
             <thead><tr>
-              <th className="w-8"><input type="checkbox" aria-label="Select all" checked={items.every((t) => sel.includes(t.id))} onChange={(e) => setSel(e.target.checked ? items.map((t) => t.id) : [])} data-testid="select-all-templates" /></th>
+              <th className="w-8"><input type="checkbox" aria-label="Select all templates on this page" checked={items.every((t) => sel.includes(t.id))} onChange={(e) => setSel((selected) => e.target.checked ? [...new Set([...selected, ...items.map((t) => t.id)])] : selected.filter((id) => !items.some((t) => t.id === id)))} data-testid="select-all-templates" /></th>
               <th>★</th><th>Text</th><th>Lang</th><th>Scope</th><th>Uses</th><th>Status</th><th />
             </tr></thead>
             <tbody>{items.map((t) => {
@@ -242,11 +272,24 @@ export default function Templates() {
         )}
         <Pager page={page} total={q.data?.total} size={25} setPage={setPage} />
       </TableWrap>
+      <Modal open={modal?.type === "delete"} onClose={() => { if (!deleting) setModal(null); }} title="Delete selected templates?" desc={`Remove ${modal?.ids?.length || 0} selected templates${modal?.storeId ? " from the selected store" : " where safe"}. Hard deletion applies when a template belongs to one store or all its stores are in active cooldown. Shared reviews available elsewhere ${modal?.storeId ? "are removed only from this store" : "are protected; select a store to remove them there"}. Usage and cooldown history are kept.`} testid="bulk-delete-templates-modal">
+        <div className="flex justify-end gap-2">
+          <button className="btn-outline" disabled={deleting} onClick={() => setModal(null)}>Cancel</button>
+          <button className="btn-danger" disabled={deleting} onClick={bulkDelete} data-testid="confirm-bulk-delete-templates">{deleting ? "Deleting…" : `Delete ${modal?.ids?.length || 0} templates`}</button>
+        </div>
+      </Modal>
+      <Modal open={modal?.type === "store-delete"} onClose={() => { if (!deleting) setModal(null); }} title={`Delete all reviews from ${modal?.storeName || "this store"}?`} desc="This includes inherited global reviews and every page, rating and language, regardless of other filters. Hard-delete reviews belonging to one store or in active cooldown in all their stores. Otherwise remove them only from this store, preserving other stores' access. Usage and cooldown history are kept." testid="delete-all-store-reviews-modal">
+        {storeRemoval.isError ? <p role="alert" className="text-sm text-red-700">{errMsg(storeRemoval.error)} <button className="underline" onClick={() => storeRemoval.refetch()}>Retry</button></p> : storeRemoval.isFetching ? <Loading rows={2} /> : storeRemoval.data && <p className="text-sm">{storeRemoval.data.total} store reviews: {storeRemoval.data.delete_count} will be hard-deleted and {storeRemoval.data.unassign_count} will be removed only from this store. Store percentages, analytics and warning counts refresh after deletion.</p>}
+        <div className="flex justify-end gap-2">
+          <button className="btn-outline" disabled={deleting} onClick={() => setModal(null)}>Cancel</button>
+          <button className="btn-danger" disabled={deleting || storeRemoval.isFetching || storeRemoval.isError || !storeRemoval.data?.total} onClick={deleteStoreReviews} data-testid="confirm-delete-all-store-reviews">{deleting ? "Deleting…" : "Delete all store reviews"}</button>
+        </div>
+      </Modal>
       <Modal open={modal?.type === "form"} onClose={() => setModal(null)} title={modal?.t ? "Edit template" : "Add template"} testid="template-modal">
         {modal?.type === "form" && <TemplateForm t={modal.t} stores={stores} cats={cats} onDone={refresh} />}
       </Modal>
       <Modal open={modal?.type === "import"} onClose={() => setModal(null)} title="Import templates from CSV" desc="Duplicates are detected by normalized text and linked to the same template identity." wide testid="csv-modal">
-        {modal?.type === "import" && <ImportCsv stores={stores} onDone={() => qc.invalidateQueries({ queryKey: ["templates"] })} />}
+        {modal?.type === "import" && <ImportCsv stores={stores} onDone={invalidateReviews} />}
       </Modal>
       <Modal open={modal?.type === "assign"} onClose={() => setModal(null)} title="Bulk assign templates" testid="assign-modal">
         {modal?.type === "assign" && <Assign stores={stores} selected={sel} filter={{ rating: flt.rating ? Number(flt.rating) : undefined, industry: flt.industry || undefined, language: flt.language || undefined, tag: flt.tag || undefined }} onDone={refresh} />}

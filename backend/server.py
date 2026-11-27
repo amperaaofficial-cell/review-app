@@ -17,7 +17,7 @@ from core import db, client
 print("Boot: database client loaded", flush=True)
 from seed import ensure_indexes, seed_all
 import routes_auth, routes_public, routes_store, routes_super, routes_media, routes_v3_store, routes_v3_public, routes_v3_super
-import routes_cooldowns
+import routes_cooldowns, routes_review_analytics
 from review_cooldowns import migrate_cooldowns
 import routes_hospitality
 
@@ -51,7 +51,7 @@ async def csrf_origin_guard(request: Request, call_next):
 
 
 for r in (routes_auth.router, routes_public.router, routes_store.router, routes_super.router, routes_media.router,
-          routes_v3_store.router, routes_v3_public.router, routes_v3_super.router, routes_hospitality.router, routes_cooldowns.router):
+          routes_v3_store.router, routes_v3_public.router, routes_v3_super.router, routes_hospitality.router, routes_cooldowns.router, routes_review_analytics.router):
     app.include_router(r)
 
 

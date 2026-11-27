@@ -42,7 +42,7 @@ export default function Cooldowns() {
     } catch (e) { toast.error(errMsg(e)); setPending(null); }
     finally {
       setBusy(false);
-      ["cooldowns", "cooldown-audit", "cooldown-templates", "templates", "super-dashboard"].forEach((key) => qc.invalidateQueries({ queryKey: [key] }));
+      ["cooldowns", "cooldown-audit", "cooldown-templates", "templates", "super-dashboard", "review-analytics", "stores"].forEach((key) => qc.invalidateQueries({ queryKey: [key] }));
     }
   };
   const remove = (record_ids) => prepare({ action: "remove", scope: record_ids.length === 1 ? "single" : "bulk", record_ids });
