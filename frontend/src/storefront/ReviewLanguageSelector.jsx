@@ -45,10 +45,14 @@ export function ReviewLanguageSelector({ langs, lang, setLang }) {
   if (!langs || langs.length < 2) return null;
 
   const moveFocus = (event) => {
-    const current = langs.findIndex((value) => options.current[value] === document.activeElement);
+    const current = langs.findIndex(
+      (value) => options.current[value] === document.activeElement,
+    );
     let next;
-    if ((event.key === "ArrowDown" || event.key === "ArrowRight")) next = (current + 1) % langs.length;
-    else if ((event.key === "ArrowUp" || event.key === "ArrowLeft")) next = (current - 1 + langs.length) % langs.length;
+    if (event.key === "ArrowDown" || event.key === "ArrowRight")
+      next = (current + 1) % langs.length;
+    else if (event.key === "ArrowUp" || event.key === "ArrowLeft")
+      next = (current - 1 + langs.length) % langs.length;
     else if (event.key === "Home") next = 0;
     else if (event.key === "End") next = langs.length - 1;
     else return;
@@ -57,31 +61,86 @@ export function ReviewLanguageSelector({ langs, lang, setLang }) {
     options.current[langs[next]]?.focus();
   };
 
-  return <div ref={root} className="relative shrink-0" data-testid="customer-lang-pill"
-    onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
-    <button ref={trigger} type="button" aria-label="Review language" title="Review language"
-      aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
-      data-testid="customer-lang-trigger" onClick={() => setOpen((value) => !value)}
-      onKeyDown={(event) => {
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setOpen(true); }
-      }}
-      className="h-10 w-10 shrink-0 grid place-items-center rounded-full bg-white/90 text-[#0F172A] border border-white/70 shadow-[0_2px_10px_rgba(15,23,42,.12)] backdrop-blur-sm hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] focus-visible:ring-offset-2">
-      <img src={languageIcon} width={26} height={26} alt="" aria-hidden="true" className="h-[26px] w-[26px] object-contain" />
-    </button>
-    <AnimatePresence initial={false}>
-      {open && <motion.div key="review-language-menu" id={menuId} role="menu" aria-label="Review language"
-        data-testid="customer-lang-menu" onKeyDown={moveFocus}
-        initial={{ opacity: 0, x: reduceMotion ? 0 : -12 }} animate={{ opacity: 1, x: 0, pointerEvents: "auto" }}
-        exit={{ opacity: 0, x: reduceMotion ? 0 : -12, pointerEvents: "none" }}
-        transition={{ duration: reduceMotion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
-        className="absolute left-[calc(100%+0.5rem)] top-0 z-50 grid w-[12.5rem] max-w-[calc(100vw-7.5rem)] grid-cols-3 gap-1 rounded-xl border border-[#DFE7F2] bg-white p-1 shadow-[0_8px_30px_rgba(15,23,42,.16)]">
-        {langs.map((value) => <button key={value} type="button" role="menuitemradio" aria-checked={lang === value}
-          ref={(element) => { options.current[value] = element; }} tabIndex={-1} data-testid={`customer-lang-${value}`}
-          onClick={() => { setLang(value); close(true); }}
-          className={`flex h-9 min-w-0 items-center justify-center rounded-lg px-1.5 text-center text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--brand)] ${lang === value ? "bg-[color-mix(in_srgb,var(--brand)_10%,white)] text-[var(--brand)]" : "text-[#334155] hover:bg-[#F1F5F9]"}`}>
-          <span lang={value}>{LABELS[value] || value}</span>
-        </button>)}
-      </motion.div>}
-    </AnimatePresence>
-  </div>;
+  return (
+    <div
+      ref={root}
+      className="relative shrink-0"
+      data-testid="customer-lang-pill"
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        aria-label="Review language"
+        title="Review language"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        data-testid="customer-lang-trigger"
+        onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+        className="h-10 w-10 shrink-0 grid place-items-center rounded-full bg-white/90 text-[#0F172A] border border-white/70 shadow-[0_2px_10px_rgba(15,23,42,.12)] backdrop-blur-sm hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] focus-visible:ring-offset-2"
+      >
+        <img
+          src={languageIcon}
+          width={26}
+          height={26}
+          alt=""
+          aria-hidden="true"
+          className="h-[26px] w-[26px] object-contain"
+        />
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            key="review-language-menu"
+            id={menuId}
+            role="menu"
+            aria-label="Review language"
+            data-testid="customer-lang-menu"
+            onKeyDown={moveFocus}
+            initial={{ opacity: 0, x: reduceMotion ? 0 : -12 }}
+            animate={{ opacity: 1, x: 0, pointerEvents: "auto" }}
+            exit={{
+              opacity: 0,
+              x: reduceMotion ? 0 : -12,
+              pointerEvents: "none",
+            }}
+            transition={{
+              duration: reduceMotion ? 0 : 0.2,
+              ease: [0.22, 1, 0.36, 1],
+            }}
+            className="absolute left-[calc(100%+0.5rem)] top-0 z-50 grid w-[12.5rem] max-w-[calc(100vw-7.5rem)] grid-cols-3 gap-1 rounded-xl border border-[#DFE7F2] bg-white p-1 shadow-[0_8px_30px_rgba(15,23,42,.16)]"
+          >
+            {langs.map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="menuitemradio"
+                aria-checked={lang === value}
+                ref={(element) => {
+                  options.current[value] = element;
+                }}
+                tabIndex={-1}
+                data-testid={`customer-lang-${value}`}
+                onClick={() => {
+                  setLang(value);
+                  close(true);
+                }}
+                className={`flex h-9 min-w-0 items-center justify-center rounded-lg px-1.5 text-center text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--brand)] ${lang === value ? "bg-[color-mix(in_srgb,var(--brand)_10%,white)] text-[var(--brand)]" : "text-[#334155] hover:bg-[#F1F5F9]"}`}
+              >
+                <span lang={value}>{LABELS[value] || value}</span>
+              </button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
 }

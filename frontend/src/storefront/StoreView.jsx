@@ -1,5 +1,13 @@
 import { useState, useEffect, lazy, Suspense } from "react";
-import { Home, Compass, Star, Gift, UserRound, Info, Share2 } from "lucide-react";
+import {
+  Home,
+  Compass,
+  Star,
+  Gift,
+  UserRound,
+  Info,
+  Share2,
+} from "lucide-react";
 import { InfoSection, Hero, SocialIcons } from "@/storefront/parts";
 import { ReviewFlow } from "@/storefront/ReviewFlow";
 import { useReviewLanguage } from "@/storefront/useReviewLanguage";
@@ -11,15 +19,25 @@ import { ServiceProvider, ServiceBar } from "@/storefront/Hospitality";
 
 const RewardsView = lazy(() => import("@/storefront/Rewards"));
 const AccountView = lazy(() => import("@/storefront/AccountView"));
-const FeedbackView = lazy(() => import("@/storefront/Feedback").then((m) => ({ default: m.FeedbackView })));
-const BookingView = lazy(() => import("@/storefront/Feedback").then((m) => ({ default: m.BookingView })));
+const FeedbackView = lazy(() =>
+  import("@/storefront/Feedback").then((m) => ({ default: m.FeedbackView })),
+);
+const BookingView = lazy(() =>
+  import("@/storefront/Feedback").then((m) => ({ default: m.BookingView })),
+);
 
 function Attribution({ store }) {
   if (store.show_amperaa_branding === false) return null;
   return (
-    <a href="https://amperaa.com" target="_blank" rel="noopener noreferrer" data-testid="amperaa-attribution"
-      className="block text-center text-[11px] text-[#94A3B8] hover:text-[#64748B] py-5 transition-colors">
-      Powered by <span className="font-semibold">Amperaa</span> — Technology Solutions
+    <a
+      href="https://amperaa.com"
+      target="_blank"
+      rel="noopener noreferrer"
+      data-testid="amperaa-attribution"
+      className="block text-center text-[11px] text-[#94A3B8] hover:text-[#64748B] py-5 transition-colors"
+    >
+      Powered by <span className="font-semibold">Amperaa</span> — Technology
+      Solutions
     </a>
   );
 }
@@ -27,12 +45,34 @@ function Attribution({ store }) {
 // Interface text and all non-review content are permanently English.
 const t = makeT("en");
 
-const ALIAS = { menu: "explore", catalog: "explore", loyalty: "rewards", offers: "rewards", contact: "info", item: "item" };
+const ALIAS = {
+  menu: "explore",
+  catalog: "explore",
+  loyalty: "rewards",
+  offers: "rewards",
+  contact: "info",
+  item: "item",
+};
 
 export function parsePath(path = "") {
   const [a = "", b] = path.split("/").filter(Boolean);
-  const known = ["home", "explore", "item", "review", "rewards", "account", "feedback", "book", "info"];
-  let view = a === "item" ? "item" : a === "catalog" ? "explore" : ALIAS[a] || a || "home";
+  const known = [
+    "home",
+    "explore",
+    "item",
+    "review",
+    "rewards",
+    "account",
+    "feedback",
+    "book",
+    "info",
+  ];
+  let view =
+    a === "item"
+      ? "item"
+      : a === "catalog"
+        ? "explore"
+        : ALIAS[a] || a || "home";
   if (!known.includes(view)) view = "home";
   return { view, id: b || null };
 }
@@ -41,32 +81,90 @@ export function navFor(store, t) {
   const f = store.features || {};
   return [
     { key: "home", label: t("home"), icon: Home },
-    f.menu_catalog && { key: "explore", label: store.catalog_label || t("explore"), icon: Compass },
+    f.menu_catalog && {
+      key: "explore",
+      label: store.catalog_label || t("explore"),
+      icon: Compass,
+    },
     f.reviews && { key: "review", label: t("review"), icon: Star },
-    (f.stamp_cards || f.points || f.offers) && { key: "rewards", label: t("rewards"), icon: Gift },
+    (f.stamp_cards || f.points || f.offers) && {
+      key: "rewards",
+      label: t("rewards"),
+      icon: Gift,
+    },
     f.customer_auth && { key: "account", label: t("account"), icon: UserRound },
   ].filter(Boolean);
 }
 
 function Header({ store, t, go, track }) {
   return (
-    <header className="sticky top-0 z-30 glass border-b border-white/60" data-testid="store-header">
+    <header
+      className="sticky top-0 z-30 glass border-b border-white/60"
+      data-testid="store-header"
+    >
       <div className="max-w-3xl mx-auto px-4 h-16 flex items-center gap-3">
-        <button onClick={() => go("home")} className="h-10 w-10 rounded-[10px] overflow-hidden bg-white shadow-sm shrink-0 grid place-items-center" aria-label="Home" data-testid="header-logo">
-          {store.logo_url ? <img src={store.logo_url} alt="" className="h-full w-full object-cover" /> : <span className="font-extrabold text-[var(--brand)]">{(store.name || "?")[0]}</span>}
+        <button
+          onClick={() => go("home")}
+          className="h-10 w-10 rounded-[10px] overflow-hidden bg-white shadow-sm shrink-0 grid place-items-center"
+          aria-label="Home"
+          data-testid="header-logo"
+        >
+          {store.logo_url ? (
+            <img
+              src={store.logo_url}
+              alt=""
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <span className="font-extrabold text-[var(--brand)]">
+              {(store.name || "?")[0]}
+            </span>
+          )}
         </button>
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          <p className="font-extrabold tracking-tight text-[#0F172A] truncate text-[15px]" data-testid="store-name">{store.name || "Business name"}</p>
+          <p
+            className="font-extrabold tracking-tight text-[#0F172A] truncate text-[15px]"
+            data-testid="store-name"
+          >
+            {store.name || "Business name"}
+          </p>
           {store.features?.reviews && (
-            <button onClick={() => go("review")} aria-label={t("writeReview")} data-testid="header-review-btn"
-              className="h-7 w-7 shrink-0 grid place-items-center rounded-full bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)] hover:scale-110 transition-transform">
+            <button
+              onClick={() => go("review")}
+              aria-label={t("writeReview")}
+              data-testid="header-review-btn"
+              className="h-7 w-7 shrink-0 grid place-items-center rounded-full bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)] hover:scale-110 transition-transform"
+            >
               <Star size={13} className="fill-current" />
             </button>
           )}
         </div>
-        <button onClick={() => shareLink(storeUrl(store.slug), store.name, t, track)} aria-label={t("share")} data-testid="header-share-btn" className="h-9 w-9 grid place-items-center rounded-full hover:bg-white/80 text-[#334155]"><Share2 size={17} /></button>
-        <button onClick={() => go("info")} aria-label={t("storeInfo")} data-testid="header-info-btn" className="h-9 w-9 grid place-items-center rounded-full hover:bg-white/80 text-[#334155]"><Info size={18} /></button>
-        {store.features?.customer_auth && <button onClick={() => go("account")} aria-label={t("account")} data-testid="header-profile-btn" className="h-9 w-9 grid place-items-center rounded-full bg-[#0F172A] text-white"><UserRound size={16} /></button>}
+        <button
+          onClick={() => shareLink(storeUrl(store.slug), store.name, t, track)}
+          aria-label={t("share")}
+          data-testid="header-share-btn"
+          className="h-9 w-9 grid place-items-center rounded-full hover:bg-white/80 text-[#334155]"
+        >
+          <Share2 size={17} />
+        </button>
+        <button
+          onClick={() => go("info")}
+          aria-label={t("storeInfo")}
+          data-testid="header-info-btn"
+          className="h-9 w-9 grid place-items-center rounded-full hover:bg-white/80 text-[#334155]"
+        >
+          <Info size={18} />
+        </button>
+        {store.features?.customer_auth && (
+          <button
+            onClick={() => go("account")}
+            aria-label={t("account")}
+            data-testid="header-profile-btn"
+            className="h-9 w-9 grid place-items-center rounded-full bg-[#0F172A] text-white"
+          >
+            <UserRound size={16} />
+          </button>
+        )}
       </div>
     </header>
   );
@@ -75,13 +173,22 @@ function Header({ store, t, go, track }) {
 function BottomNav({ items, view, go, preview }) {
   if (items.length < 2) return null;
   return (
-    <nav className={`${preview ? "sticky" : "fixed sm:sticky"} bottom-0 inset-x-0 z-30 pb-[env(safe-area-inset-bottom)] px-3 sm:px-0`} data-testid="store-bottom-nav">
+    <nav
+      className={`${preview ? "sticky" : "fixed sm:sticky"} bottom-0 inset-x-0 z-30 pb-[env(safe-area-inset-bottom)] px-3 sm:px-0`}
+      data-testid="store-bottom-nav"
+    >
       <div className="max-w-md mx-auto mb-3 sm:mb-4 glass border border-white/70 rounded-full shadow-[0_10px_30px_rgba(15,23,42,.14)] flex p-1">
         {items.map((it) => {
-          const on = view === it.key || (it.key === "explore" && view === "item");
+          const on =
+            view === it.key || (it.key === "explore" && view === "item");
           return (
-            <button key={it.key} onClick={() => go(it.key)} data-testid={`store-tab-${it.key}`} aria-current={on}
-              className={`flex-1 h-12 rounded-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors duration-200 ${on ? "bg-[var(--brand)] text-white" : "text-[#64748B]"}`}>
+            <button
+              key={it.key}
+              onClick={() => go(it.key)}
+              data-testid={`store-tab-${it.key}`}
+              aria-current={on}
+              className={`flex-1 h-12 rounded-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors duration-200 ${on ? "bg-[var(--brand)] text-white" : "text-[#64748B]"}`}
+            >
               <it.icon size={18} strokeWidth={on ? 2.4 : 1.8} />
               <span className="truncate max-w-[72px]">{it.label}</span>
             </button>
@@ -93,49 +200,101 @@ function BottomNav({ items, view, go, preview }) {
 }
 
 // Shared by the live customer page and the admin live preview.
-export function StoreView({ store, preview = false, track, path = "", onPath, qrCode }) {
+export function StoreView({
+  store,
+  preview = false,
+  track,
+  path = "",
+  onPath,
+  qrCode,
+}) {
   const { langs, reviewLang, setReviewLang } = useReviewLanguage(store);
   const [loc, setLoc] = useState(() => parsePath(path));
-  useEffect(() => { setLoc(parsePath(path)); }, [path]);
+  useEffect(() => {
+    setLoc(parsePath(path));
+  }, [path]);
   const go = (view, id = null) => {
     const next = { view, id };
     setLoc(next);
     if (!preview) {
-      onPath?.(view === "home" ? "" : view === "item" ? `item/${id}` : view === "explore" && id ? `catalog/${id}` : view);
+      onPath?.(
+        view === "home"
+          ? ""
+          : view === "item"
+            ? `item/${id}`
+            : view === "explore" && id
+              ? `catalog/${id}`
+              : view,
+      );
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
   const nav = navFor(store, t);
   const ctx = { store, t, lang: "en", preview, track, go };
-  const style = { "--brand": store.primary_color || "#2563EB", "--brand2": store.secondary_color || "#0F172A" };
+  const style = {
+    "--brand": store.primary_color || "#2563EB",
+    "--brand2": store.secondary_color || "#0F172A",
+  };
   const v = loc.view;
   const fallback = <div className="mx-4 skel h-40" />;
   return (
-    <ServiceProvider key={store.slug} store={store} preview={preview} qrCode={qrCode}>
-    <div style={style} className="min-h-full bg-[#F4F7FB] text-[#0F172A]" lang="en" data-testid="store-view">
-      {v === "review" ? (
-        <div className="max-w-3xl mx-auto">
-          <Hero store={store} t={t} onInfo={() => go("info")} onReview={() => go("review")} langPill={<LangPill langs={langs} lang={reviewLang} setLang={setReviewLang} />} />
-          {store.features?.social_links && store.social_links?.length > 0 && <div className="px-4 mt-3"><SocialIcons links={store.social_links} onOpen={track} /></div>}
-        </div>
-      ) : <Header store={store} t={t} go={go} track={track} />}
-      <main key={`${v}-${loc.id}`} className="max-w-3xl mx-auto pt-4 pb-28 sm:pb-6 space-y-5 page-in" data-testid={`store-view-${v}`}>
-        <ServiceBar />
-        <Suspense fallback={fallback}>
-          {v === "home" && <HomeView {...ctx} />}
-          {v === "explore" && <ExploreView {...ctx} catalogId={loc.id} />}
-          {v === "item" && <ItemView {...ctx} itemId={loc.id} />}
-          {v === "review" && <ReviewFlow {...ctx} lang={reviewLang} />}
-          {v === "rewards" && <RewardsView {...ctx} />}
-          {v === "account" && <AccountView {...ctx} />}
-          {v === "feedback" && <FeedbackView {...ctx} />}
-          {v === "book" && <BookingView {...ctx} />}
-          {v === "info" && <InfoSection store={store} track={track} t={t} />}
-        </Suspense>
-        <Attribution store={store} />
-      </main>
-      <BottomNav items={nav} view={v} go={go} preview={preview} />
-    </div>
+    <ServiceProvider
+      key={store.slug}
+      store={store}
+      preview={preview}
+      qrCode={qrCode}
+    >
+      <div
+        style={style}
+        className="min-h-full bg-[#F4F7FB] text-[#0F172A]"
+        lang="en"
+        data-testid="store-view"
+      >
+        {v === "review" ? (
+          <div className="max-w-3xl mx-auto">
+            <Hero
+              store={store}
+              t={t}
+              onInfo={() => go("info")}
+              onReview={() => go("review")}
+              langPill={
+                <LangPill
+                  langs={langs}
+                  lang={reviewLang}
+                  setLang={setReviewLang}
+                />
+              }
+            />
+            {store.features?.social_links && store.social_links?.length > 0 && (
+              <div className="px-4 mt-3">
+                <SocialIcons links={store.social_links} onOpen={track} />
+              </div>
+            )}
+          </div>
+        ) : (
+          <Header store={store} t={t} go={go} track={track} />
+        )}
+        <main
+          key={`${v}-${loc.id}`}
+          className="max-w-3xl mx-auto pt-4 pb-28 sm:pb-6 space-y-5 page-in"
+          data-testid={`store-view-${v}`}
+        >
+          <ServiceBar />
+          <Suspense fallback={fallback}>
+            {v === "home" && <HomeView {...ctx} />}
+            {v === "explore" && <ExploreView {...ctx} catalogId={loc.id} />}
+            {v === "item" && <ItemView {...ctx} itemId={loc.id} />}
+            {v === "review" && <ReviewFlow {...ctx} lang={reviewLang} />}
+            {v === "rewards" && <RewardsView {...ctx} />}
+            {v === "account" && <AccountView {...ctx} />}
+            {v === "feedback" && <FeedbackView {...ctx} />}
+            {v === "book" && <BookingView {...ctx} />}
+            {v === "info" && <InfoSection store={store} track={track} t={t} />}
+          </Suspense>
+          <Attribution store={store} />
+        </main>
+        <BottomNav items={nav} view={v} go={go} preview={preview} />
+      </div>
     </ServiceProvider>
   );
 }
