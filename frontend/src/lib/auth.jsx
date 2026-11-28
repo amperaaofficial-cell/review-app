@@ -1,4 +1,10 @@
-import { createContext, useContext, useEffect, useState, useCallback } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+} from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { api } from "@/lib/api";
 
@@ -21,7 +27,11 @@ export function AuthProvider({ children }) {
     await api.post("/auth/logout").catch(() => {});
     setUser(false);
   };
-  return <Ctx.Provider value={{ user, setUser, reload, logout }}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={{ user, setUser, reload, logout }}>
+      {children}
+    </Ctx.Provider>
+  );
 }
 
 export const useAuth = () => useContext(Ctx);
@@ -36,7 +46,25 @@ export function RequireRole({ role, children }) {
       </div>
     );
   }
-  if (!user) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname)}`} replace />;
-  if (user.role !== role) return <Navigate to={user.role === "super_admin" ? "/super" : user.role === "store_admin" ? "/admin" : "/login"} replace />;
+  if (!user)
+    return (
+      <Navigate
+        to={`/login?next=${encodeURIComponent(loc.pathname)}`}
+        replace
+      />
+    );
+  if (user.role !== role)
+    return (
+      <Navigate
+        to={
+          user.role === "super_admin"
+            ? "/super"
+            : user.role === "store_admin"
+              ? "/admin"
+              : "/login"
+        }
+        replace
+      />
+    );
   return children;
 }

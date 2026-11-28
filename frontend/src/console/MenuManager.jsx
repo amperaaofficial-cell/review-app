@@ -1,23 +1,71 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Pencil, Trash2, ArrowUp, ArrowDown, Check, X } from "lucide-react";
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  Check,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { api, get, errMsg } from "@/lib/api";
-import { Loading, FeatureOff, Empty, Modal, Field, Toggle, Badge, TableWrap } from "@/console/kit";
+import {
+  Loading,
+  FeatureOff,
+  Empty,
+  Modal,
+  Field,
+  Toggle,
+  Badge,
+  TableWrap,
+} from "@/console/kit";
 import { MediaInput } from "@/console/MediaInput";
 
-const BLANK = { name: "", category_id: "", description: "", price: "", image_url: null, available: true, active: true, sort: 0 };
+const BLANK = {
+  name: "",
+  category_id: "",
+  description: "",
+  price: "",
+  image_url: null,
+  available: true,
+  active: true,
+  sort: 0,
+};
 
 function ItemForm({ storeId, item, cats, onDone }) {
-  const [f, setF] = useState(item ? { ...BLANK, ...item, price: item.price ?? "", category_id: item.category_id || "" } : BLANK);
+  const [f, setF] = useState(
+    item
+      ? {
+          ...BLANK,
+          ...item,
+          price: item.price ?? "",
+          category_id: item.category_id || "",
+        }
+      : BLANK,
+  );
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const save = async (e) => {
     e.preventDefault();
     setBusy(true);
-    const body = { name: f.name, service_kind: f.service_kind || "menu", max_guests: Number(f.max_guests || 2), category_id: f.category_id || null, description: f.description, price: f.price === "" ? null : Number(f.price), image_url: f.image_url || null, available: f.available, active: f.active, sort: Number(f.sort) || 0, tags: f.tags || [] };
+    const body = {
+      name: f.name,
+      service_kind: f.service_kind || "menu",
+      max_guests: Number(f.max_guests || 2),
+      category_id: f.category_id || null,
+      description: f.description,
+      price: f.price === "" ? null : Number(f.price),
+      image_url: f.image_url || null,
+      available: f.available,
+      active: f.active,
+      sort: Number(f.sort) || 0,
+      tags: f.tags || [],
+    };
     try {
-      if (item) await api.patch(`/stores/${storeId}/menu/items/${item.id}`, body);
+      if (item)
+        await api.patch(`/stores/${storeId}/menu/items/${item.id}`, body);
       else await api.post(`/stores/${storeId}/menu/items`, body);
       toast.success("Item saved");
       onDone();
@@ -30,20 +78,116 @@ function ItemForm({ storeId, item, cats, onDone }) {
   return (
     <form onSubmit={save} className="space-y-4" data-testid="menu-item-form">
       <div className="grid sm:grid-cols-2 gap-4">
-        <Field label="Name"><input className="inp" required value={f.name} onChange={(e) => set("name", e.target.value)} data-testid="menu-item-name-input" /></Field>
-        <Field label="Category"><select className="inp" value={f.category_id} onChange={(e) => set("category_id", e.target.value)} data-testid="menu-item-category-select"><option value="">Uncategorised</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
-        <Field label="Price (optional)"><input type="number" min="0" step="0.01" className="inp" value={f.price} onChange={(e) => set("price", e.target.value)} data-testid="menu-item-price-input" /></Field>
-        <Field label="Sort order"><input type="number" className="inp" value={f.sort} onChange={(e) => set("sort", e.target.value)} data-testid="menu-item-sort-input" /></Field>
+        <Field label="Name">
+          <input
+            className="inp"
+            required
+            value={f.name}
+            onChange={(e) => set("name", e.target.value)}
+            data-testid="menu-item-name-input"
+          />
+        </Field>
+        <Field label="Category">
+          <select
+            className="inp"
+            value={f.category_id}
+            onChange={(e) => set("category_id", e.target.value)}
+            data-testid="menu-item-category-select"
+          >
+            <option value="">Uncategorised</option>
+            {cats.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Price (optional)">
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            className="inp"
+            value={f.price}
+            onChange={(e) => set("price", e.target.value)}
+            data-testid="menu-item-price-input"
+          />
+        </Field>
+        <Field label="Sort order">
+          <input
+            type="number"
+            className="inp"
+            value={f.sort}
+            onChange={(e) => set("sort", e.target.value)}
+            data-testid="menu-item-sort-input"
+          />
+        </Field>
       </div>
-      <Field label="Description"><textarea rows={2} className="inp" value={f.description} onChange={(e) => set("description", e.target.value)} data-testid="menu-item-description-input" /></Field>
-      <Field label="Customer action" hint="Super Admin must enable the matching service. Room prices are per night."><select className="inp" value={f.service_kind || "menu"} onChange={(e) => set("service_kind", e.target.value)}><option value="menu">Menu item · table order</option><option value="room">Hotel room · booking request</option><option value="display">Display only</option></select></Field>
-      {f.service_kind === "room" && <Field label="Maximum guests"><input className="inp" type="number" min="1" max="30" value={f.max_guests || 2} onChange={(e) => set("max_guests", e.target.value)} /></Field>}
-      <Field label="Image"><MediaInput storeId={storeId} kind="menu" value={f.image_url} onChange={(v) => set("image_url", v)} testid="menu-item-image-input" /></Field>
+      <Field label="Description">
+        <textarea
+          rows={2}
+          className="inp"
+          value={f.description}
+          onChange={(e) => set("description", e.target.value)}
+          data-testid="menu-item-description-input"
+        />
+      </Field>
+      <Field
+        label="Customer action"
+        hint="Super Admin must enable the matching service. Room prices are per night."
+      >
+        <select
+          className="inp"
+          value={f.service_kind || "menu"}
+          onChange={(e) => set("service_kind", e.target.value)}
+        >
+          <option value="menu">Menu item · table order</option>
+          <option value="room">Hotel room · booking request</option>
+          <option value="display">Display only</option>
+        </select>
+      </Field>
+      {f.service_kind === "room" && (
+        <Field label="Maximum guests">
+          <input
+            className="inp"
+            type="number"
+            min="1"
+            max="30"
+            value={f.max_guests || 2}
+            onChange={(e) => set("max_guests", e.target.value)}
+          />
+        </Field>
+      )}
+      <Field label="Image">
+        <MediaInput
+          storeId={storeId}
+          kind="menu"
+          value={f.image_url}
+          onChange={(v) => set("image_url", v)}
+          testid="menu-item-image-input"
+        />
+      </Field>
       <div className="grid grid-cols-2 gap-4">
-        <Toggle label="Available" checked={f.available} onChange={(v) => set("available", v)} testid="menu-item-available-toggle" />
-        <Toggle label="Active (visible)" checked={f.active} onChange={(v) => set("active", v)} testid="menu-item-active-toggle" />
+        <Toggle
+          label="Available"
+          checked={f.available}
+          onChange={(v) => set("available", v)}
+          testid="menu-item-available-toggle"
+        />
+        <Toggle
+          label="Active (visible)"
+          checked={f.active}
+          onChange={(v) => set("active", v)}
+          testid="menu-item-active-toggle"
+        />
       </div>
-      <button className="btn-primary w-full" disabled={busy} data-testid="menu-item-save-btn">{busy ? "Saving…" : "Save item"}</button>
+      <button
+        className="btn-primary w-full"
+        disabled={busy}
+        data-testid="menu-item-save-btn"
+      >
+        {busy ? "Saving…" : "Save item"}
+      </button>
     </form>
   );
 }
@@ -51,7 +195,11 @@ function ItemForm({ storeId, item, cats, onDone }) {
 export default function MenuManager({ storeId, store }) {
   const qc = useQueryClient();
   const enabled = !!store?.features?.menu_catalog;
-  const q = useQuery({ queryKey: ["menu", storeId], queryFn: () => get(`/stores/${storeId}/menu`), enabled });
+  const q = useQuery({
+    queryKey: ["menu", storeId],
+    queryFn: () => get(`/stores/${storeId}/menu`),
+    enabled,
+  });
   const [modal, setModal] = useState(null);
   const [newCat, setNewCat] = useState("");
   const [editCat, setEditCat] = useState(null);
@@ -71,74 +219,294 @@ export default function MenuManager({ storeId, store }) {
       toast.error(errMsg(e));
     }
   };
-  const itemBody = (it, sort) => ({ name: it.name, category_id: it.category_id || null, description: it.description || "", price: it.price ?? null, image_url: it.image_url || null, available: it.available, active: it.active, sort, tags: it.tags || [] });
+  const itemBody = (it, sort) => ({
+    name: it.name,
+    category_id: it.category_id || null,
+    description: it.description || "",
+    price: it.price ?? null,
+    image_url: it.image_url || null,
+    available: it.available,
+    active: it.active,
+    sort,
+    tags: it.tags || [],
+  });
   const move = (list, i, dir) => {
-    const a = list[i], b = list[i + dir];
+    const a = list[i],
+      b = list[i + dir];
     if (!b) return;
     run(async () => {
-      await api.patch(`/stores/${storeId}/menu/items/${a.id}`, itemBody(a, b.sort === a.sort ? a.sort + dir : b.sort));
-      await api.patch(`/stores/${storeId}/menu/items/${b.id}`, itemBody(b, a.sort));
+      await api.patch(
+        `/stores/${storeId}/menu/items/${a.id}`,
+        itemBody(a, b.sort === a.sort ? a.sort + dir : b.sort),
+      );
+      await api.patch(
+        `/stores/${storeId}/menu/items/${b.id}`,
+        itemBody(b, a.sort),
+      );
     });
   };
-  const groups = [...categories, { id: null, name: "Uncategorised" }].map((c) => ({ ...c, items: items.filter((i) => (i.category_id || null) === c.id) })).filter((g) => g.id || g.items.length);
+  const groups = [...categories, { id: null, name: "Uncategorised" }]
+    .map((c) => ({
+      ...c,
+      items: items.filter((i) => (i.category_id || null) === c.id),
+    }))
+    .filter((g) => g.id || g.items.length);
 
   return (
     <div className="grid lg:grid-cols-[280px_minmax(0,1fr)] gap-4">
-      <div className="card p-4 h-fit space-y-3" data-testid="menu-categories-panel">
+      <div
+        className="card p-4 h-fit space-y-3"
+        data-testid="menu-categories-panel"
+      >
         <p className="text-sm font-bold">Categories</p>
         {categories.map((c) => (
-          <div key={c.id} className="flex items-center gap-1.5" data-testid={`menu-category-row-${c.id}`}>
+          <div
+            key={c.id}
+            className="flex items-center gap-1.5"
+            data-testid={`menu-category-row-${c.id}`}
+          >
             {editCat?.id === c.id ? (
               <>
-                <input className="inp h-8" value={editCat.name} onChange={(e) => setEditCat({ ...editCat, name: e.target.value })} data-testid="menu-category-edit-input" />
-                <button className="btn-icon" onClick={() => run(() => api.patch(`/stores/${storeId}/menu/categories/${c.id}`, { name: editCat.name, sort: c.sort, active: c.active }), "Renamed").then(() => setEditCat(null))} aria-label="Save" data-testid="menu-category-save"><Check /></button>
-                <button className="btn-icon" onClick={() => setEditCat(null)} aria-label="Cancel"><X /></button>
+                <input
+                  className="inp h-8"
+                  value={editCat.name}
+                  onChange={(e) =>
+                    setEditCat({ ...editCat, name: e.target.value })
+                  }
+                  data-testid="menu-category-edit-input"
+                />
+                <button
+                  className="btn-icon"
+                  onClick={() =>
+                    run(
+                      () =>
+                        api.patch(
+                          `/stores/${storeId}/menu/categories/${c.id}`,
+                          {
+                            name: editCat.name,
+                            sort: c.sort,
+                            active: c.active,
+                          },
+                        ),
+                      "Renamed",
+                    ).then(() => setEditCat(null))
+                  }
+                  aria-label="Save"
+                  data-testid="menu-category-save"
+                >
+                  <Check />
+                </button>
+                <button
+                  className="btn-icon"
+                  onClick={() => setEditCat(null)}
+                  aria-label="Cancel"
+                >
+                  <X />
+                </button>
               </>
             ) : (
               <>
                 <span className="flex-1 text-sm truncate">{c.name}</span>
-                <button className="btn-icon" onClick={() => setEditCat(c)} aria-label="Rename" data-testid={`menu-category-edit-${c.id}`}><Pencil /></button>
-                <button className="btn-icon" onClick={() => window.confirm("Delete category? Items stay as uncategorised.") && run(() => api.delete(`/stores/${storeId}/menu/categories/${c.id}`), "Category deleted")} aria-label="Delete" data-testid={`menu-category-delete-${c.id}`}><Trash2 /></button>
+                <button
+                  className="btn-icon"
+                  onClick={() => setEditCat(c)}
+                  aria-label="Rename"
+                  data-testid={`menu-category-edit-${c.id}`}
+                >
+                  <Pencil />
+                </button>
+                <button
+                  className="btn-icon"
+                  onClick={() =>
+                    window.confirm(
+                      "Delete category? Items stay as uncategorised.",
+                    ) &&
+                    run(
+                      () =>
+                        api.delete(
+                          `/stores/${storeId}/menu/categories/${c.id}`,
+                        ),
+                      "Category deleted",
+                    )
+                  }
+                  aria-label="Delete"
+                  data-testid={`menu-category-delete-${c.id}`}
+                >
+                  <Trash2 />
+                </button>
               </>
             )}
           </div>
         ))}
-        <form className="flex gap-2 pt-1" onSubmit={(e) => { e.preventDefault(); if (newCat.trim()) run(() => api.post(`/stores/${storeId}/menu/categories`, { name: newCat.trim(), sort: categories.length, active: true }), "Category added").then(() => setNewCat("")); }}>
-          <input className="inp h-8" placeholder="New category" value={newCat} onChange={(e) => setNewCat(e.target.value)} data-testid="menu-category-new-input" />
-          <button className="btn-primary btn-sm" data-testid="menu-category-add-btn"><Plus /></button>
+        <form
+          className="flex gap-2 pt-1"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (newCat.trim())
+              run(
+                () =>
+                  api.post(`/stores/${storeId}/menu/categories`, {
+                    name: newCat.trim(),
+                    sort: categories.length,
+                    active: true,
+                  }),
+                "Category added",
+              ).then(() => setNewCat(""));
+          }}
+        >
+          <input
+            className="inp h-8"
+            placeholder="New category"
+            value={newCat}
+            onChange={(e) => setNewCat(e.target.value)}
+            data-testid="menu-category-new-input"
+          />
+          <button
+            className="btn-primary btn-sm"
+            data-testid="menu-category-add-btn"
+          >
+            <Plus />
+          </button>
         </form>
       </div>
       <div className="space-y-4 min-w-0">
         <div className="flex justify-between items-center">
           <p className="text-sm text-[#64748B]">{items.length} items</p>
-          <button className="btn-primary" onClick={() => setModal({})} data-testid="menu-item-add-btn"><Plus /> Add item</button>
+          <button
+            className="btn-primary"
+            onClick={() => setModal({})}
+            data-testid="menu-item-add-btn"
+          >
+            <Plus /> Add item
+          </button>
         </div>
-        {groups.length === 0 ? <div className="card"><Empty title="No items yet" desc="Add categories and items to publish your catalog." /></div> : groups.map((g) => (
-          <TableWrap key={g.id || "none"}>
-            <div className="px-4 py-2.5 border-b border-[#DFE7F2] text-xs font-bold uppercase tracking-wider text-[#475569]">{g.name}</div>
-            {g.items.length === 0 ? <p className="px-4 py-4 text-sm text-[#64748B]">No items in this category.</p> : (
-              <table className="tbl"><tbody>
-                {g.items.map((it, i) => (
-                  <tr key={it.id} data-testid={`menu-item-row-${it.id}`}>
-                    <td className="w-16 min-w-[64px]">{it.image_url ? <img src={it.image_url} alt="" loading="lazy" width="40" height="40" className="h-10 w-10 min-w-[40px] rounded-[4px] object-cover" /> : <span className="block h-10 w-10 rounded-[4px] bg-[#EEF2F8]" />}</td>
-                    <td className="min-w-[160px]"><p className="font-semibold">{it.name}</p><p className="text-xs text-[#64748B] line-clamp-1">{it.description}</p></td>
-                    <td className="whitespace-nowrap">{it.price != null ? `${store.currency || ""}${it.price}` : "—"}</td>
-                    <td className="whitespace-nowrap space-x-1">{!it.active ? <Badge s="off">Hidden</Badge> : !it.available ? <Badge s="pending">Unavailable</Badge> : <Badge s="active">Live</Badge>}</td>
-                    <td className="text-right whitespace-nowrap">
-                      <button className="btn-icon" onClick={() => move(g.items, i, -1)} disabled={i === 0} aria-label="Move up" data-testid={`menu-item-up-${it.id}`}><ArrowUp /></button>
-                      <button className="btn-icon" onClick={() => move(g.items, i, 1)} disabled={i === g.items.length - 1} aria-label="Move down" data-testid={`menu-item-down-${it.id}`}><ArrowDown /></button>
-                      <button className="btn-icon" onClick={() => setModal({ item: it })} aria-label="Edit" data-testid={`menu-item-edit-${it.id}`}><Pencil /></button>
-                      <button className="btn-icon" onClick={() => window.confirm(`Delete ${it.name}?`) && run(() => api.delete(`/stores/${storeId}/menu/items/${it.id}`), "Item deleted")} aria-label="Delete" data-testid={`menu-item-delete-${it.id}`}><Trash2 /></button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody></table>
-            )}
-          </TableWrap>
-        ))}
+        {groups.length === 0 ? (
+          <div className="card">
+            <Empty
+              title="No items yet"
+              desc="Add categories and items to publish your catalog."
+            />
+          </div>
+        ) : (
+          groups.map((g) => (
+            <TableWrap key={g.id || "none"}>
+              <div className="px-4 py-2.5 border-b border-[#DFE7F2] text-xs font-bold uppercase tracking-wider text-[#475569]">
+                {g.name}
+              </div>
+              {g.items.length === 0 ? (
+                <p className="px-4 py-4 text-sm text-[#64748B]">
+                  No items in this category.
+                </p>
+              ) : (
+                <table className="tbl">
+                  <tbody>
+                    {g.items.map((it, i) => (
+                      <tr key={it.id} data-testid={`menu-item-row-${it.id}`}>
+                        <td className="w-16 min-w-[64px]">
+                          {it.image_url ? (
+                            <img
+                              src={it.image_url}
+                              alt=""
+                              loading="lazy"
+                              width="40"
+                              height="40"
+                              className="h-10 w-10 min-w-[40px] rounded-[4px] object-cover"
+                            />
+                          ) : (
+                            <span className="block h-10 w-10 rounded-[4px] bg-[#EEF2F8]" />
+                          )}
+                        </td>
+                        <td className="min-w-[160px]">
+                          <p className="font-semibold">{it.name}</p>
+                          <p className="text-xs text-[#64748B] line-clamp-1">
+                            {it.description}
+                          </p>
+                        </td>
+                        <td className="whitespace-nowrap">
+                          {it.price != null
+                            ? `${store.currency || ""}${it.price}`
+                            : "—"}
+                        </td>
+                        <td className="whitespace-nowrap space-x-1">
+                          {!it.active ? (
+                            <Badge s="off">Hidden</Badge>
+                          ) : !it.available ? (
+                            <Badge s="pending">Unavailable</Badge>
+                          ) : (
+                            <Badge s="active">Live</Badge>
+                          )}
+                        </td>
+                        <td className="text-right whitespace-nowrap">
+                          <button
+                            className="btn-icon"
+                            onClick={() => move(g.items, i, -1)}
+                            disabled={i === 0}
+                            aria-label="Move up"
+                            data-testid={`menu-item-up-${it.id}`}
+                          >
+                            <ArrowUp />
+                          </button>
+                          <button
+                            className="btn-icon"
+                            onClick={() => move(g.items, i, 1)}
+                            disabled={i === g.items.length - 1}
+                            aria-label="Move down"
+                            data-testid={`menu-item-down-${it.id}`}
+                          >
+                            <ArrowDown />
+                          </button>
+                          <button
+                            className="btn-icon"
+                            onClick={() => setModal({ item: it })}
+                            aria-label="Edit"
+                            data-testid={`menu-item-edit-${it.id}`}
+                          >
+                            <Pencil />
+                          </button>
+                          <button
+                            className="btn-icon"
+                            onClick={() =>
+                              window.confirm(`Delete ${it.name}?`) &&
+                              run(
+                                () =>
+                                  api.delete(
+                                    `/stores/${storeId}/menu/items/${it.id}`,
+                                  ),
+                                "Item deleted",
+                              )
+                            }
+                            aria-label="Delete"
+                            data-testid={`menu-item-delete-${it.id}`}
+                          >
+                            <Trash2 />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </TableWrap>
+          ))
+        )}
       </div>
-      <Modal open={!!modal} onClose={() => setModal(null)} title={modal?.item ? "Edit item" : "Add item"} testid="menu-item-modal">
-        {modal && <ItemForm storeId={storeId} item={modal.item} cats={categories} onDone={() => { setModal(null); refresh(); }} />}
+      <Modal
+        open={!!modal}
+        onClose={() => setModal(null)}
+        title={modal?.item ? "Edit item" : "Add item"}
+        testid="menu-item-modal"
+      >
+        {modal && (
+          <ItemForm
+            storeId={storeId}
+            item={modal.item}
+            cats={categories}
+            onDone={() => {
+              setModal(null);
+              refresh();
+            }}
+          />
+        )}
       </Modal>
     </div>
   );

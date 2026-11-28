@@ -17,40 +17,110 @@ function QrCard({ title, desc, url, store, kind }) {
   const canvasRef = useRef();
   const svgRef = useRef();
   const [logo, setLogo] = useState(!!store.logo_url);
-  const img = logo && store.logo_url ? { src: store.logo_url, height: 22, width: 22, excavate: true, crossOrigin: "anonymous" } : undefined;
+  const img =
+    logo && store.logo_url
+      ? {
+          src: store.logo_url,
+          height: 22,
+          width: 22,
+          excavate: true,
+          crossOrigin: "anonymous",
+        }
+      : undefined;
   const imgBig = img ? { ...img, height: 200, width: 200 } : undefined;
   const png = () => {
     try {
-      save(canvasRef.current.toDataURL("image/png"), `${store.slug}-${kind}-qr.png`);
+      save(
+        canvasRef.current.toDataURL("image/png"),
+        `${store.slug}-${kind}-qr.png`,
+      );
     } catch {
-      toast.error("The logo host blocks PNG export. Turn off the logo or use SVG.");
+      toast.error(
+        "The logo host blocks PNG export. Turn off the logo or use SVG.",
+      );
     }
   };
   const svg = () => {
     const s = new XMLSerializer().serializeToString(svgRef.current);
-    save(URL.createObjectURL(new Blob([s], { type: "image/svg+xml" })), `${store.slug}-${kind}-qr.svg`);
+    save(
+      URL.createObjectURL(new Blob([s], { type: "image/svg+xml" })),
+      `${store.slug}-${kind}-qr.svg`,
+    );
   };
   const print = () => {
     const w = window.open("", "_blank", "width=600,height=800");
     if (!w) return toast.error("Allow pop-ups to print");
     const s = new XMLSerializer().serializeToString(svgRef.current);
-    w.document.write(`<html><head><title>${store.name} QR</title><style>body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:95vh;margin:0}.c{border:2px solid ${store.primary_color || "#2563EB"};border-radius:6px;padding:40px;text-align:center;width:360px}h1{font-size:24px;margin:0 0 6px}p{color:#475569;margin:0 0 24px}svg{width:280px;height:280px}small{display:block;margin-top:18px;color:#64748B}</style></head><body><div class="c"><h1>${store.name}</h1><p>${kind === "google" ? "Scan to review us on Google" : "Scan to share your experience"}</p>${s}<small>${url.replace(/^https?:\/\//, "")}</small></div><script>setTimeout(()=>{window.print()},300)</script></body></html>`);
+    w.document.write(
+      `<html><head><title>${store.name} QR</title><style>body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:95vh;margin:0}.c{border:2px solid ${store.primary_color || "#2563EB"};border-radius:6px;padding:40px;text-align:center;width:360px}h1{font-size:24px;margin:0 0 6px}p{color:#475569;margin:0 0 24px}svg{width:280px;height:280px}small{display:block;margin-top:18px;color:#64748B}</style></head><body><div class="c"><h1>${store.name}</h1><p>${kind === "google" ? "Scan to review us on Google" : "Scan to share your experience"}</p>${s}<small>${url.replace(/^https?:\/\//, "")}</small></div><script>setTimeout(()=>{window.print()},300)</script></body></html>`,
+    );
     w.document.close();
   };
   return (
     <div className="card p-5 flex flex-col" data-testid={`qr-card-${kind}`}>
-      <div className="flex items-center gap-2"><QrCode size={16} className="text-[#2563EB]" /><p className="text-sm font-bold">{title}</p></div>
+      <div className="flex items-center gap-2">
+        <QrCode size={16} className="text-[#2563EB]" />
+        <p className="text-sm font-bold">{title}</p>
+      </div>
       <p className="text-xs text-[#64748B] mt-1">{desc}</p>
       <div className="my-5 mx-auto p-4 bg-white border border-[#DFE7F2] rounded-[4px]">
-        <QRCodeSVG ref={svgRef} value={url} size={200} level="H" marginSize={2} fgColor="#0F172A" imageSettings={img} data-testid={`qr-svg-${kind}`} />
-        <QRCodeCanvas ref={canvasRef} value={url} size={1024} level="H" marginSize={3} fgColor="#0F172A" imageSettings={imgBig} style={{ display: "none" }} />
+        <QRCodeSVG
+          ref={svgRef}
+          value={url}
+          size={200}
+          level="H"
+          marginSize={2}
+          fgColor="#0F172A"
+          imageSettings={img}
+          data-testid={`qr-svg-${kind}`}
+        />
+        <QRCodeCanvas
+          ref={canvasRef}
+          value={url}
+          size={1024}
+          level="H"
+          marginSize={3}
+          fgColor="#0F172A"
+          imageSettings={imgBig}
+          style={{ display: "none" }}
+        />
       </div>
-      <p className="text-[11px] font-mono text-[#2563EB] bg-[#EFF6FF] px-2 py-1 rounded-[3px] break-all" data-testid={`qr-url-${kind}`}>{url}</p>
-      {store.logo_url && <Toggle label="Include business logo" checked={logo} onChange={setLogo} testid={`qr-logo-toggle-${kind}`} />}
+      <p
+        className="text-[11px] font-mono text-[#2563EB] bg-[#EFF6FF] px-2 py-1 rounded-[3px] break-all"
+        data-testid={`qr-url-${kind}`}
+      >
+        {url}
+      </p>
+      {store.logo_url && (
+        <Toggle
+          label="Include business logo"
+          checked={logo}
+          onChange={setLogo}
+          testid={`qr-logo-toggle-${kind}`}
+        />
+      )}
       <div className="flex flex-wrap gap-2 mt-auto pt-3">
-        <button className="btn-primary btn-sm" onClick={png} data-testid={`admin-qr-download-png-${kind}`}><Download /> PNG</button>
-        <button className="btn-outline btn-sm" onClick={svg} data-testid={`admin-qr-download-svg-${kind}`}><Download /> SVG</button>
-        <button className="btn-outline btn-sm" onClick={print} data-testid={`admin-qr-print-${kind}`}><Printer /> Print layout</button>
+        <button
+          className="btn-primary btn-sm"
+          onClick={png}
+          data-testid={`admin-qr-download-png-${kind}`}
+        >
+          <Download /> PNG
+        </button>
+        <button
+          className="btn-outline btn-sm"
+          onClick={svg}
+          data-testid={`admin-qr-download-svg-${kind}`}
+        >
+          <Download /> SVG
+        </button>
+        <button
+          className="btn-outline btn-sm"
+          onClick={print}
+          data-testid={`admin-qr-print-${kind}`}
+        >
+          <Printer /> Print layout
+        </button>
       </div>
     </div>
   );
@@ -58,20 +128,50 @@ function QrCard({ title, desc, url, store, kind }) {
 
 export default function QrCodes({ store, isSuper }) {
   if (!store) return null;
-  if (!store.features?.qr_codes && !isSuper) return <FeatureOff feature="qr_codes" />;
+  if (!store.features?.qr_codes && !isSuper)
+    return <FeatureOff feature="qr_codes" />;
   const engage = `${PUBLIC_ORIGIN}/s/${store.slug}?src=qr`;
   const google = `${API_BASE}/public/go/${store.slug}`;
   return (
     <div className="space-y-6">
-    <div className="grid md:grid-cols-2 gap-4">
-      <QrCard kind="engage" title="Business engagement QR" desc="Opens your branded page with reviews, menu and stamps. Scans are tracked as QR visits." url={engage} store={store} />
-      {store.features?.reviews && store.google_review_url ? (
-        <QrCard kind="google" title="Direct Google review QR" desc="Opens your official Google review form via a tracked redirect. Opens are not confirmed reviews." url={google} store={store} />
-      ) : (
-        <div className="card p-5 text-sm text-[#64748B]" data-testid="qr-google-missing">Add an official Google review URL and enable Reviews to generate the direct review QR.</div>
+      <div className="grid md:grid-cols-2 gap-4">
+        <QrCard
+          kind="engage"
+          title="Business engagement QR"
+          desc="Opens your branded page with reviews, menu and stamps. Scans are tracked as QR visits."
+          url={engage}
+          store={store}
+        />
+        {store.features?.reviews && store.google_review_url ? (
+          <QrCard
+            kind="google"
+            title="Direct Google review QR"
+            desc="Opens your official Google review form via a tracked redirect. Opens are not confirmed reviews."
+            url={google}
+            store={store}
+          />
+        ) : (
+          <div
+            className="card p-5 text-sm text-[#64748B]"
+            data-testid="qr-google-missing"
+          >
+            Add an official Google review URL and enable Reviews to generate the
+            direct review QR.
+          </div>
+        )}
+      </div>
+      {store.features?.ordering && (
+        <div className="space-y-3">
+          <h2 className="font-bold">Table QR codes</h2>
+          <p className="text-sm text-[#64748B]">
+            Add a code with type “table” for each table. Use its table number as
+            the label (for example, Table 4) and leave the destination empty to
+            open the menu. Download and place each QR at its matching table.
+            Orders use that label automatically.
+          </p>
+          <DynamicQr storeId={store.id} />
+        </div>
       )}
-    </div>
-    {store.features?.ordering && <div className="space-y-3"><h2 className="font-bold">Table QR codes</h2><p className="text-sm text-[#64748B]">Add a code with type “table” for each table. Use its table number as the label (for example, Table 4) and leave the destination empty to open the menu. Download and place each QR at its matching table. Orders use that label automatically.</p><DynamicQr storeId={store.id} /></div>}
     </div>
   );
 }
