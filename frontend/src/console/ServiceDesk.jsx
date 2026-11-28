@@ -23,7 +23,9 @@ export function LiveServiceNotifications({ storeId }) {
       ? "unsupported"
       : Notification.permission,
   );
-  const enabled = p.can("orders") || p.can("room_bookings");
+  const ordersAllowed = p.can("orders");
+  const roomsAllowed = p.can("room_bookings");
+  const enabled = ordersAllowed || roomsAllowed;
   const alarm = useServiceAlarm(storeId, enabled);
   const { enqueue, stop } = alarm;
   const previous = useRef({ storeId, statuses: null });
@@ -35,9 +37,14 @@ export function LiveServiceNotifications({ storeId }) {
       `${API_BASE}/stores/${storeId}/service-stream`,
       { withCredentials: true },
     );
-    source.onopen = () => setState("live");
-    source.onerror = () => setState("reconnecting");
+    let disposed = false;
+    let reconnecting = true;
+    let polling = false;
+    let streamRevision = 0;
+    source.onopen = () => { reconnecting = false; setState("live"); };
+    source.onerror = () => { reconnecting = true; setState("reconnecting"); pollFallback(); };
     source.addEventListener("revoked", () => {
+      disposed = true;
       source.close();
       setState("access changed");
       stop();
@@ -46,6 +53,7 @@ export function LiveServiceNotifications({ storeId }) {
       qc.removeQueries({ queryKey: ["service-report", storeId] });
     });
     source.addEventListener("session_expired", async () => {
+      disposed = true;
       source.close();
       try {
         await api.get("/auth/me");
@@ -55,8 +63,8 @@ export function LiveServiceNotifications({ storeId }) {
         stop();
       }
     });
-    source.onmessage = (event) => {
-      const data = JSON.parse(event.data);
+    const applySnapshot = (data, fromPoll = false) => {
+      if (disposed) return;
       for (const kind of ["order", "room"])
         if (!data[kind]) {
           qc.removeQueries({ queryKey: ["services", storeId, kind] });
@@ -100,10 +108,40 @@ export function LiveServiceNotifications({ storeId }) {
       });
       previous.current.statuses = statuses;
       enqueue(newAlerts);
-      setState("live");
+      setState(fromPoll ? "polling" : "live");
     };
-    return () => source.close();
-  }, [storeId, enabled, qc, session, enqueue, stop]);
+    source.onmessage = (event) => {
+      streamRevision += 1;
+      reconnecting = false;
+      applySnapshot(JSON.parse(event.data));
+    };
+    async function pollFallback() {
+      if (disposed || !reconnecting || polling) return;
+      polling = true;
+      const revision = streamRevision;
+      try {
+        const kinds = [ordersAllowed && "order", roomsAllowed && "room"].filter(Boolean);
+        const snapshots = await Promise.all(kinds.map(async (kind) => {
+          const response = await api.get(`/stores/${storeId}/service-requests`, { params: { kind } });
+          return [kind, response.data];
+        }));
+        // Never let an older fallback response overwrite a newer stream event.
+        if (!disposed && revision === streamRevision) applySnapshot(Object.fromEntries(snapshots), true);
+      } catch {
+        if (!disposed) setState("reconnecting");
+      } finally { polling = false; }
+    }
+    // EventSource runs while hidden. This fallback also runs without a visibility
+    // condition if a serverless stream ends or the network drops.
+    const fallback = setInterval(pollFallback, 15000);
+    window.addEventListener("online", pollFallback);
+    return () => {
+      disposed = true;
+      clearInterval(fallback);
+      window.removeEventListener("online", pollFallback);
+      source.close();
+    };
+  }, [storeId, enabled, ordersAllowed, roomsAllowed, qc, session, enqueue, stop]);
   if (!enabled) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -114,12 +152,18 @@ export function LiveServiceNotifications({ storeId }) {
       {(!alarm.soundEnabled || alarm.blocked) && <button
         type="button"
         className="btn-outline btn-sm"
-        onClick={alarm.enableSound}
+        onClick={() => {
+          alarm.enableSound();
+          if (typeof Notification !== "undefined" && Notification.permission === "default")
+            Notification.requestPermission().then(setPermission).catch(() => {});
+        }}
         disabled={alarm.enabling}
+        title="Enable background sound before switching tabs. Your preference is remembered; the browser may require a fresh click after a reload."
         data-testid="enable-service-sound"
       >
         <Volume2 size={14} /> {alarm.enabling ? "Enabling..." : alarm.blocked ? "Resume sound" : "Enable sound"}
       </button>}
+      {alarm.soundEnabled && !alarm.blocked && <button type="button" className="btn-icon text-green-700" aria-label="Mute alert sound" onClick={alarm.disableSound} data-testid="disable-service-sound" title="Sound is enabled for this console, including while you use another tab. Click to mute."><Volume2 size={14} /></button>}
       {alarm.alerts.length > 0 && createPortal(<div
         className="fixed bottom-4 left-4 right-4 sm:left-auto sm:max-w-md z-[60] flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 shadow-lg"
         data-testid="service-sound-alert"
