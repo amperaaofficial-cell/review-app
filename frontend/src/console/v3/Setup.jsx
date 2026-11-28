@@ -299,13 +299,14 @@ function QrDownload({ code, label, template }) {
     <>
       <QRCodeCanvas
         id={id}
-        value={`${PUBLIC_ORIGIN}/api/public/q/${code}`}
+        value={`${PUBLIC_ORIGIN}/q/${code}`}
         size={720}
         level="H"
-        marginSize={template === "minimal" ? 1 : 3}
+        marginSize={4}
         fgColor={fg}
         style={{ display: "none" }}
       />
+      <a className="btn-icon" href={`${PUBLIC_ORIGIN}/q/${code}`} target="_blank" rel="noreferrer" aria-label="Open QR link" title="Open permanent QR link"><Link2 /></a>
       <button
         className="btn-icon"
         onClick={dl}
@@ -318,7 +319,7 @@ function QrDownload({ code, label, template }) {
   );
 }
 
-export function DynamicQr({ storeId }) {
+export function DynamicQr({ storeId, defaultKind = "store" }) {
   return (
     <Guard storeId={storeId} module="qr">
       {(p) => (
@@ -350,7 +351,7 @@ export function DynamicQr({ storeId }) {
                 "campaign",
                 "booking",
               ],
-              def: "store",
+              def: defaultKind,
             },
             {
               k: "target",
@@ -379,7 +380,7 @@ export function DynamicQr({ storeId }) {
           columns={[
             { k: "label", l: "Label" },
             { k: "kind", l: "Type" },
-            { k: "target", l: "Goes to", r: (r) => `/${r.target || r.kind}` },
+            { k: "target", l: "Goes to", r: (r) => `/${r.target || ({ store: "", table: "explore", menu: "explore", catalog: "explore", product: "explore", booking: "book", offer: "rewards", loyalty: "rewards", counter: "", campaign: "" }[r.kind] ?? r.kind)}` },
             { k: "scans", l: "Scans" },
             { k: "code", l: "Code" },
             {

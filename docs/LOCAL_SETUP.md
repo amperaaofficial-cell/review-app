@@ -72,3 +72,30 @@ To resume the backend installation if necessary:
 Launcher logs and process IDs are written under `backend/.cache/logs` and
 `frontend/.cache/logs`. Check `backend.err.log` and `frontend.err.log` if startup
 fails, and `frontend.out.log` for compilation status.
+
+
+## QR links and printing
+
+Public links use the frontend browser origin (for example, `http://localhost:3000`),
+independently of `REACT_APP_BACKEND_URL`. Dynamic QR images encode `/q/<code>`;
+the frontend resolves the permanent code through the API and opens the current
+store destination. The production SPA rewrite must serve `/q/*` from `index.html`
+(the repository's Vercel configuration already does this).
+
+For backward compatibility with old QR images pointing directly to an API port,
+set backend `FRONTEND_URL` to the public frontend origin. In local development,
+matching hosts in `CORS_ORIGINS` also supply the frontend origin for old redirects.
+New images do not depend on the API port. Re-download and replace printed images
+that contain an incorrect hostname/port; changing code cannot alter an image
+already printed.
+
+Table codes default to type `table`. Old `store` codes with numbered table labels
+(such as `table 9`) and home/menu destinations remain valid table codes without
+changing their code values. Other store/review codes cannot authorize food orders.
+QR codes have no automatic expiry or temporary authentication token. Explicitly
+disabled codes and unavailable businesses remain blocked. Keep the production
+domain and code active for long-lived printed materials.
+
+`localhost` QR images open only on the scanning device's own localhost. For phone
+tests on Wi-Fi, open the console through the server computer's LAN address before
+downloading the QR. Print production QR images from the production domain.

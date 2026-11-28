@@ -279,7 +279,12 @@ export function StoreView({
           className="max-w-3xl mx-auto pt-4 pb-28 sm:pb-6 space-y-5 page-in"
           data-testid={`store-view-${v}`}
         >
-          <ServiceBar />
+          <ServiceBar
+            showOrdering={
+              v !== "book" &&
+              !(v === "item" && store.menu?.items?.find((item) => item.id === loc.id)?.service_kind === "room")
+            }
+          />
           <Suspense fallback={fallback}>
             {v === "home" && <HomeView {...ctx} />}
             {v === "explore" && <ExploreView {...ctx} catalogId={loc.id} />}

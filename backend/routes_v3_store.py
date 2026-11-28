@@ -1,3 +1,4 @@
+from qr_routing import effective_qr_kind
 import csv
 import io
 import os
@@ -421,6 +422,7 @@ async def qr_links(store_id: str, user: dict = Depends(staff)):
     counts = {x["_id"]: x["n"] for x in await db.analytics_events.aggregate([
         {"$match": {"store_id": store["_id"], "type": "qr_scan"}}, {"$group": {"_id": "$meta.code", "n": {"$sum": 1}}}]).to_list(500)}
     for l in links:
+        l["kind"] = effective_qr_kind(l)
         l["scans"] = counts.get(l["code"], 0)
     return ser(links)
 
@@ -429,7 +431,14 @@ async def qr_links(store_id: str, user: dict = Depends(staff)):
 async def add_qr(store_id: str, body: QrIn, request: Request, user: dict = Depends(staff)):
     store = await authorize(store_id, user, "qr", "create")
     doc = {**body.model_dump(), "store_id": store["_id"], "code": rand_code(8), "created_at": now()}
-    doc["_id"] = (await db.qr_links.insert_one(doc)).inserted_id
+    for attempt in range(5):
+        try:
+            doc["_id"] = (await db.qr_links.insert_one(doc)).inserted_id
+            break
+        except DuplicateKeyError:
+            if attempt == 4:
+                raise HTTPException(409, "Could not allocate a unique QR code. Please retry.")
+            doc["code"] = rand_code(8)
     await audit(user, "qr.create", "qr_link", doc["_id"], store["_id"], request=request)
     return ser(doc)
 
@@ -457,6 +466,13 @@ async def del_qr(store_id: str, qid: str, request: Request, user: dict = Depends
 class BookingUpd(BaseModel):
     status: str = Field(pattern="^(requested|confirmed|declined|completed|cancelled)$")
     note: Optional[str] = Field(default="", max_length=500)
+
+
+@router.get("/bookings/count")
+async def booking_request_count(store_id: str, user: dict = Depends(staff)):
+    store = await authorize(store_id, user, "bookings")
+    count = await db.bookings.count_documents({"store_id": store["_id"], "status": "requested"})
+    return {"count": count}
 
 
 @router.get("/bookings")

@@ -1,3 +1,4 @@
+from item_services import item_service_kind
 from typing import Optional, List
 from fastapi import APIRouter, Request, Response, HTTPException, Depends
 from fastapi.responses import RedirectResponse
@@ -42,6 +43,8 @@ async def public_payload(store: dict) -> dict:
     if f.get("menu_catalog"):
         cats = await db.menu_categories.find({"store_id": store["_id"], "active": True}).sort("sort", 1).to_list(100)
         items = await db.menu_items.find({"store_id": store["_id"], "active": True}).sort("sort", 1).to_list(500)
+        for item in items:
+            item["service_kind"] = item_service_kind(item)
         out["menu"] = {"categories": ser(cats), "items": ser(items)}
     if f.get("stamp_cards"):
         p = await db.stamp_programs.find_one({"store_id": store["_id"]})
@@ -100,7 +103,7 @@ async def go_google(slug: str):
     if not (store.get("features") or {}).get("reviews") or not store.get("google_review_url"):
         raise HTTPException(404, "Review link not configured")
     await record(store, "google_qr_scan", "qr-direct", source="qr")
-    return RedirectResponse(store["google_review_url"], status_code=302)
+    return RedirectResponse(store["google_review_url"], status_code=302, headers={"Cache-Control": "no-store"})
 
 
 class SuggestIn(BaseModel):

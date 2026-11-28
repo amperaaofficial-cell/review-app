@@ -3,7 +3,7 @@ import os
 import sys
 import unittest
 from pathlib import Path
-from datetime import timedelta
+from datetime import timedelta, datetime, timezone, date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -15,6 +15,9 @@ from bson import ObjectId
 from fastapi import HTTPException
 import core
 import routes_hospitality as h
+from item_services import item_service_kind
+from service_reporting import report_dates, report_pipeline
+from pydantic import ValidationError
 
 
 class HospitalityTests(unittest.IsolatedAsyncioTestCase):
@@ -75,6 +78,49 @@ class HospitalityTests(unittest.IsolatedAsyncioTestCase):
         lines, total, nights = await h.price_lines(self.store, self.room_body())
         self.assertEqual((total, nights), (22500, 3))
         self.assertEqual(lines[0]["subtotal"], 22500)
+
+    async def test_legacy_room_uses_booking_pricing(self):
+        body = self.room_body()
+        self.item.pop("service_kind")
+        self.item.update(name="Deluxe Room King Bed", duration="1 night")
+        self.assertEqual(item_service_kind(self.item), "room")
+        self.assertEqual((await h.price_lines(self.store, body))[1], 22500)
+        with self.assertRaises(HTTPException):
+            await h.price_lines(self.store, self.body())
+
+    async def test_legacy_detection_preserves_food_and_explicit_choices(self):
+        self.assertEqual(item_service_kind(self.item), "menu")
+        self.assertEqual(item_service_kind({"name": "Room service sandwich", "duration": "15 minutes"}), "menu")
+        for kind in ("menu", "room", "display"):
+            self.assertEqual(item_service_kind({"name": "Deluxe Suite", "duration": "1 night", "service_kind": kind}), kind)
+
+    async def test_room_request_without_qr_creates_receipt(self):
+        body = self.room_body()
+        self.store["features"]["qr_codes"] = False
+        self.db.service_requests = SimpleNamespace(find_one=AsyncMock(return_value=None),
+                                                  insert_one=AsyncMock(return_value=SimpleNamespace(inserted_id=ObjectId())))
+        self.db.service_counters = SimpleNamespace(find_one_and_update=AsyncMock(return_value={"value": 1}))
+        with patch.object(h, "live_store", AsyncMock(return_value=self.store)), \
+             patch.object(h, "rate_limit", AsyncMock()), patch.object(h, "client_ip", return_value="test"), \
+             patch.object(h, "table_context", AsyncMock()) as table:
+            result = await h.create_request("test-store", body, None)
+        table.assert_not_awaited()
+        self.assertEqual(result["kind"], "room")
+        self.assertEqual(result["status"], "requested")
+        self.assertEqual(result["total"], 22500)
+        self.assertEqual(result["qr_code"], "")
+        self.assertIsNone(result["table"])
+        self.assertTrue(result["receipt_token"])
+
+    async def test_food_order_without_valid_qr_is_rejected(self):
+        self.db.service_requests = SimpleNamespace(find_one=AsyncMock(return_value=None), insert_one=AsyncMock())
+        self.db.qr_links = SimpleNamespace(find_one=AsyncMock(return_value=None))
+        with patch.object(h, "live_store", AsyncMock(return_value=self.store)), \
+             patch.object(h, "rate_limit", AsyncMock()), patch.object(h, "client_ip", return_value="test"):
+            with self.assertRaises(HTTPException) as caught:
+                await h.create_request("test-store", self.body(), None)
+        self.assertEqual(caught.exception.status_code, 404)
+        self.db.service_requests.insert_one.assert_not_awaited()
 
     async def test_room_capacity_enforced(self):
         with self.assertRaises(HTTPException):
@@ -139,6 +185,111 @@ class HospitalityTests(unittest.IsolatedAsyncioTestCase):
             result = await h.create_request("test-store", self.body(), None)
         self.assertEqual(result["number"], "ORD-00001")
         self.db.menu_items.find_one.assert_not_awaited()
+
+    def billing_doc(self, **values):
+        return {"kind": "room", "status": "confirmed", "total": 15000, "paid_amount": 2000, "version": 2, **values}
+
+    async def billing_call(self, doc, body, updated=True):
+        self.db.service_requests = SimpleNamespace(find_one=AsyncMock(return_value=doc),
+            find_one_and_update=AsyncMock(return_value=doc if updated else None))
+        with patch.object(h, "authorize", AsyncMock(return_value=self.store)), patch.object(h, "audit", AsyncMock()):
+            await h.update_billing(str(self.store["_id"]), str(ObjectId()), body, None, {"email": "owner@example.com"})
+        return self.db.service_requests.find_one_and_update.call_args
+
+    async def test_room_negotiated_charge_retains_original_and_audits_payment(self):
+        call = await self.billing_call(self.billing_doc(), h.BillingIn(version=2, total="12500.50", paid_amount="10000", note="Agreed discount and cash received"))
+        query, updates = call.args
+        self.assertEqual(query["store_id"], self.store["_id"])
+        self.assertEqual(query["version"], 2)
+        self.assertEqual(updates["$set"]["original_total"], 15000)
+        self.assertEqual(updates["$set"]["total"], 12500.50)
+        self.assertEqual(updates["$set"]["paid_amount"], 10000)
+        self.assertEqual(updates["$inc"]["version"], 1)
+        self.assertEqual(updates["$push"]["history"]["changes"]["total"], {"before": 15000, "after": 12500.50})
+
+    async def test_later_room_edits_keep_first_quote(self):
+        call = await self.billing_call(self.billing_doc(original_total=18000), h.BillingIn(version=2, total=12000, note="Negotiated rate"))
+        self.assertEqual(call.args[1]["$set"]["original_total"], 18000)
+
+    async def test_food_amount_is_fixed_but_payment_can_be_recorded(self):
+        doc = self.billing_doc(kind="order", status="accepted")
+        with self.assertRaises(HTTPException) as caught:
+            await self.billing_call(doc, h.BillingIn(version=2, total=12000, note="Attempted food discount"))
+        self.assertEqual(caught.exception.status_code, 409)
+        call = await self.billing_call(doc, h.BillingIn(version=2, paid_amount=1000, note="Payment received"))
+        self.assertNotIn("total", call.args[1]["$set"])
+
+    async def test_requested_room_cannot_have_charge_or_payment_changed(self):
+        for values in ({"total": 1000}, {"paid_amount": 1000}):
+            with self.assertRaises(HTTPException):
+                await self.billing_call(self.billing_doc(status="requested"), h.BillingIn(version=2, note="Not confirmed", **values))
+
+    async def test_cancelled_room_can_record_refund_without_rewriting_quote(self):
+        call = await self.billing_call(self.billing_doc(status="cancelled"), h.BillingIn(version=2, paid_amount=0, note="Cash refund issued"))
+        self.assertEqual(call.args[1]["$push"]["history"]["changes"]["paid_amount"], {"before": 2000, "after": 0})
+        self.assertNotIn("total", call.args[1]["$set"])
+
+    async def test_stale_billing_edit_fails(self):
+        with self.assertRaises(HTTPException) as caught:
+            await self.billing_call(self.billing_doc(), h.BillingIn(version=1, total=1000, note="Discount agreed"), updated=False)
+        self.assertEqual(caught.exception.status_code, 409)
+
+    async def test_billing_requires_manage_permission(self):
+        self.db.service_requests = SimpleNamespace(find_one=AsyncMock(return_value=self.billing_doc()), find_one_and_update=AsyncMock())
+        with patch.object(h, "authorize", AsyncMock(side_effect=HTTPException(403, "No permission"))):
+            with self.assertRaises(HTTPException) as caught:
+                await h.update_billing(str(self.store["_id"]), str(ObjectId()), h.BillingIn(version=2, total=1000, note="Discount agreed"), None, {})
+        self.assertEqual(caught.exception.status_code, 403)
+        self.db.service_requests.find_one_and_update.assert_not_awaited()
+
+    def test_invalid_money_is_rejected(self):
+        for value in ("NaN", "Infinity", "-1", "1.001", "10000000000"):
+            with self.assertRaises(ValidationError):
+                h.BillingIn(version=1, total=value, note="Invalid amount")
+
+    async def test_both_services_allow_cancellation_after_confirmation(self):
+        for kind, status in (("room", "confirmed"), ("order", "accepted")):
+            self.db.service_requests = SimpleNamespace(find_one=AsyncMock(return_value={"kind": kind, "status": status}), find_one_and_update=AsyncMock(return_value={"status": "cancelled"}))
+            with patch.object(h, "authorize", AsyncMock()), patch.object(h, "audit", AsyncMock()):
+                await h.update_request(str(self.store["_id"]), str(ObjectId()), h.StatusIn(status="cancelled", version=1), None, {"email": "owner@example.com"})
+            self.assertEqual(self.db.service_requests.find_one_and_update.call_args.args[1]["$set"]["status"], "cancelled")
+
+    def test_report_dates_use_store_timezone(self):
+        clock = datetime(2026, 11, 27, 20, 0, tzinfo=timezone.utc)
+        scope, start, end = report_dates(self.store, "today", clock=clock)
+        self.assertEqual((start, end), ("2026-11-28", "2026-11-28"))
+        self.assertEqual(scope["created_at"]["$gte"], datetime(2026, 11, 27, 18, 30, tzinfo=timezone.utc))
+        self.assertEqual(scope["created_at"]["$lt"], datetime(2026, 11, 28, 18, 30, tzinfo=timezone.utc))
+        self.assertEqual(report_dates(self.store, "7d", clock=clock)[1:], ("2026-11-22", "2026-11-28"))
+        self.assertEqual(report_dates(self.store, "month", clock=clock)[1:], ("2026-11-01", "2026-11-28"))
+        self.assertEqual(report_dates(self.store, "all")[0], {})
+
+    def test_custom_report_validation(self):
+        self.assertEqual(report_dates(self.store, "custom", date(2026, 1, 1), date(2026, 1, 31))[1:], ("2026-01-01", "2026-01-31"))
+        for start, end in ((None, None), (date(2026, 2, 1), date(2026, 1, 1)), (date(2025, 1, 1), date(2026, 2, 1))):
+            with self.assertRaises(HTTPException):
+                report_dates(self.store, "custom", start, end)
+
+    def test_report_paginates_rows_after_full_scope_aggregation(self):
+        scope = {"store_id": self.store["_id"], "kind": "room"}
+        pipeline = report_pipeline(scope, "Asia/Kolkata", page=3, search="a.*", status="confirmed")
+        self.assertEqual(pipeline[0]["$match"], scope)
+        facets = pipeline[-1]["$facet"]
+        self.assertNotIn({"$limit": 30}, facets["stats"])
+        self.assertIn({"$skip": 60}, facets["items"])
+        self.assertEqual(facets["items"][0]["$match"]["status"], "confirmed")
+        self.assertEqual(facets["items"][0]["$match"]["$or"][0]["number"]["$regex"], r"a\.\*")
+        self.assertEqual(facets["daily"][0]["$group"]["_id"]["$dateToString"]["timezone"], "Asia/Kolkata")
+
+    async def test_report_scopes_store_kind_dates_and_hides_receipt_credentials(self):
+        raw = {"items": [], "stats": [{"_id": "requested", "count": 401}], "daily": [], "matched": [{"count": 401}]}
+        aggregate = SimpleNamespace(to_list=AsyncMock(return_value=[raw]))
+        self.db.service_requests = SimpleNamespace(aggregate=lambda pipeline: aggregate)
+        with patch.object(h, "authorize", AsyncMock(return_value=self.store)) as auth:
+            result = await h.service_report(str(self.store["_id"]), kind="room", period="7d", page=1, search="", status="all", user={})
+        auth.assert_awaited_once_with(str(self.store["_id"]), {}, "room_bookings")
+        self.assertEqual(result["matched"], 401)
+        self.assertEqual(result["stats"][0]["count"], 401)
 
     async def test_live_stream_bypasses_gzip_buffering(self):
         perms = {"perms": {"orders": {"view": True}, "room_bookings": {"view": False}}}

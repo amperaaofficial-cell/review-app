@@ -1,0 +1,19 @@
+import { useQuery } from "@tanstack/react-query";
+import { get } from "@/lib/api";
+
+export default function ServiceCountBadge({ storeId, kind, collapsed = false }) {
+  const { data, isError } = useQuery({
+    queryKey: ["services", storeId, kind],
+    queryFn: () => get(`/stores/${storeId}/service-requests`, { kind }),
+    enabled: !!storeId,
+    refetchInterval: 15000,
+    staleTime: 10000,
+  });
+  const count = data?.stats?.find((s) => s._id === "requested")?.count || 0;
+  if (isError || count <= 0) return null;
+  const label = `${count} pending ${kind === "room" ? "room bookings" : "table orders"}`;
+  return <span data-testid={`service-count-${kind}`} aria-label={label} title={label}
+    className={`inline-flex shrink-0 items-center justify-center h-5 min-w-5 px-1 rounded-full bg-[#16A34A] text-white text-[11px] font-bold tabular-nums leading-none ${collapsed ? "absolute -top-1 -right-1" : "ml-auto"}`}>
+    {count}
+  </span>;
+}
