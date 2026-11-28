@@ -20,7 +20,7 @@ function Nav({ items, collapsed, onNavigate }) {
         >
           <it.icon size={17} className="shrink-0" />
           {!collapsed && <span className="truncate">{it.label}</span>}
-          {it.badge && <it.badge collapsed={collapsed} />}
+          {it.badge && <it.badge {...it.badgeProps} collapsed={collapsed} />}
         </NavLink>
       ))}
     </nav>

@@ -26,6 +26,8 @@ import {
 } from "lucide-react";
 import { AuthProvider, RequireRole, useAuth } from "@/lib/auth";
 import { Shell } from "@/console/Shell";
+import ServiceCountBadge from "@/console/ServiceCountBadge";
+import BookingCountBadge from "@/console/BookingCountBadge";
 import { PageHeader, Badge, Loading, useStore, Empty } from "@/console/kit";
 import { StoreAnalytics } from "@/console/Analytics";
 import StoreEditor from "@/console/StoreEditor";
@@ -297,7 +299,20 @@ function Inner() {
       icon: MessageSquareQuote,
     },
     ...V3.filter(([, , , feat]) => !feat || f[feat]).map(
-      ([id, label, icon]) => ({ id, to: `/admin/${id}`, label, icon }),
+      ([id, label, icon]) => ({
+        id,
+        to: `/admin/${id}`,
+        label,
+        icon,
+        ...(id === "bookings" && {
+          badge: BookingCountBadge,
+          badgeProps: { storeId },
+        }),
+        ...(["orders", "room-bookings"].includes(id) && {
+          badge: ServiceCountBadge,
+          badgeProps: { storeId, kind: id === "orders" ? "order" : "room" },
+        }),
+      }),
     ),
     { id: "account", to: "/admin/account", label: "Account", icon: UserCog },
   ]

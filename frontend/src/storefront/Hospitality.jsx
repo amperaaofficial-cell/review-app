@@ -141,12 +141,17 @@ export function ServiceProvider({ store, preview, qrCode, children }) {
                 </p>
               ))}
               <p className="font-bold">
-                {receipt.data.kind === "room" ? "Estimated total" : "Total"}:{" "}
-                {money(store, receipt.data.total)}
+                {["cancelled", "declined"].includes(receipt.data.status) ? "Charge after cancellation" : receipt.data.kind === "room" ? (receipt.data.status === "requested" ? "Estimated total" : "Agreed total") : "Total"}:{" "}
+                {money(store, ["cancelled", "declined"].includes(receipt.data.status) ? 0 : receipt.data.total)}
               </p>
+              {receipt.data.paid_amount > 0 && <div className="text-sm space-y-1">
+                <p>Payment recorded: {money(store, receipt.data.paid_amount)}</p>
+                <p>Balance due: {money(store, Math.max(0, (["cancelled", "declined"].includes(receipt.data.status) ? 0 : receipt.data.total) - receipt.data.paid_amount))}</p>
+                {receipt.data.paid_amount > (["cancelled", "declined"].includes(receipt.data.status) ? 0 : receipt.data.total) && <p>Refund due: {money(store, receipt.data.paid_amount - (["cancelled", "declined"].includes(receipt.data.status) ? 0 : receipt.data.total))}</p>}
+              </div>}
               <p className="text-xs text-[#64748B]">
                 {receipt.data.kind === "room"
-                  ? "Your booking is a request until the hotel confirms availability. No payment has been taken."
+                  ? (receipt.data.status === "requested" ? "Your booking is a request until the hotel confirms availability." : "Payments and refunds shown here are recorded by the hotel. Contact the hotel for payment assistance.")
                   : "Pay at the venue. This status updates automatically while open."}
               </p>
               {receipt.data.staff_note && (
@@ -170,13 +175,13 @@ export function ServiceProvider({ store, preview, qrCode, children }) {
   );
 }
 
-export function ServiceBar() {
+export function ServiceBar({ showOrdering = true }) {
   const s = useService();
   if (!s) return null;
   const count = s.cart.reduce((n, x) => n + x.quantity, 0);
   return (
     <div className="px-4 space-y-2">
-      {s.enabled("order") && (
+      {showOrdering && s.enabled("order") && (
         <div className="card rounded-2xl p-3 flex flex-wrap gap-2 items-center text-sm">
           <div className="flex-1">
             <p className="font-bold">
@@ -338,7 +343,7 @@ function Checkout({ store, kind, room, requestKey, onSuccess }) {
           quantity,
           variant,
         })),
-        qr_code: s.table.data?.code || "",
+        qr_code: kind === "order" ? s.table.data?.code || "" : "",
       };
       if (kind === "room")
         Object.assign(payload, {

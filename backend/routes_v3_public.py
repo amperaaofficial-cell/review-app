@@ -1,3 +1,5 @@
+from qr_routing import effective_qr_kind, qr_path, legacy_frontend_origin
+import logging
 import asyncio
 import os
 import secrets
@@ -9,7 +11,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from pymongo import ReturnDocument
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from core import db, now, ser, oid, rate_limit, client_ip, current_user, optional_user, aware, rand_code
 from routes_public import live_store, record
@@ -493,8 +495,7 @@ async def my_bookings(slug: str, user: dict = Depends(current_user)):
 
 # ---------- dynamic QR + PWA ----------
 
-@router.get("/q/{code}")
-async def qr_redirect(code: str, request: Request):
+async def resolve_qr(code: str, request: Request):
     q = await db.qr_links.find_one({"code": code.upper(), "active": True})
     if not q:
         raise HTTPException(404, "QR code is not active")
@@ -502,10 +503,24 @@ async def qr_redirect(code: str, request: Request):
     from core import store_is_live
     if not s or not store_is_live(s):
         raise HTTPException(404, "This business page is not available")
-    await db.analytics_events.insert_one({"store_id": q["store_id"], "type": "qr_scan", "session_id": f"qr-{client_ip(request)}", "source": q.get("source") or "qr",
-                                          "meta": {"code": q["code"], "kind": q["kind"], "campaign": q.get("campaign")}, "created_at": now()})
-    path = q.get("target") or ("menu" if q["kind"] == "table" else "" if q["kind"] in ("store", "counter", "campaign") else q["kind"])
-    return RedirectResponse(f"/s/{s['slug']}/{path}".rstrip("/") + f"?src=qr&qr={q['code']}", status_code=302)
+    try:
+        await db.analytics_events.insert_one({"store_id": q["store_id"], "type": "qr_scan", "session_id": f"qr-{client_ip(request)}", "source": q.get("source") or "qr",
+            "meta": {"code": q["code"], "kind": effective_qr_kind(q), "campaign": q.get("campaign")}, "created_at": now()})
+    except PyMongoError:
+        logging.getLogger(__name__).warning("QR scan analytics unavailable; continuing to destination")
+    return qr_path(q, s["slug"])
+
+
+@router.get("/qr-resolve/{code}")
+async def qr_resolve(code: str, request: Request):
+    from fastapi.responses import JSONResponse
+    return JSONResponse({"path": await resolve_qr(code, request)}, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/q/{code}")
+async def qr_redirect(code: str, request: Request):
+    path = await resolve_qr(code, request)
+    return RedirectResponse(legacy_frontend_origin(request) + path, status_code=302, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/stores/{slug}/manifest.json")

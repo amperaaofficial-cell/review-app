@@ -6,7 +6,8 @@ const platformHost = new URL(PLATFORM).hostname;
 
 export const isPlatformHost = () => ["localhost", "127.0.0.1", platformHost].includes(window.location.hostname);
 export const API_BASE = isPlatformHost() ? `${PLATFORM}/api` : `${window.location.origin}/api`;
-export const PUBLIC_ORIGIN = isPlatformHost() ? PLATFORM : window.location.origin;
+// Customer pages and QR codes belong to the frontend, independent of the API port.
+export const PUBLIC_ORIGIN = window.location.origin;
 
 export const api = axios.create({ baseURL: API_BASE, withCredentials: true });
 

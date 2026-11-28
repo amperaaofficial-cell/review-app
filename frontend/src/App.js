@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "sonner";
 import { isPlatformHost } from "@/lib/api";
 
+const QrLanding = lazy(() => import("@/pages/QrLanding"));
 const StorePage = lazy(() => import("@/pages/StorePage"));
 const Login = lazy(() => import("@/pages/Login"));
 const AdminApp = lazy(() => import("@/console/AdminApp"));
@@ -25,6 +26,7 @@ export default function App() {
       <Suspense fallback={<Fallback />}>
         <Routes>
           <Route path="/" element={isPlatformHost() ? <Navigate to="/login" replace /> : <StorePage byHost />} />
+          <Route path="/q/:code" element={<QrLanding />} />
           <Route path="/s/:slug/*" element={<StorePage />} />
           <Route path="/embed/:slug/:module" element={<Extra />} />
           <Route path="/reset-password" element={<ResetPassword />} />

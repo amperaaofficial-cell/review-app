@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { QRCodeCanvas, QRCodeSVG } from "qrcode.react";
 import { Download, Printer, QrCode } from "lucide-react";
 import { toast } from "sonner";
-import { PUBLIC_ORIGIN, API_BASE } from "@/lib/api";
+import { PUBLIC_ORIGIN } from "@/lib/api";
 import { FeatureOff, Toggle } from "@/console/kit";
 import { DynamicQr } from "@/console/v3/Setup";
 
@@ -69,7 +69,7 @@ function QrCard({ title, desc, url, store, kind }) {
           value={url}
           size={200}
           level="H"
-          marginSize={2}
+          marginSize={4}
           fgColor="#0F172A"
           imageSettings={img}
           data-testid={`qr-svg-${kind}`}
@@ -79,7 +79,7 @@ function QrCard({ title, desc, url, store, kind }) {
           value={url}
           size={1024}
           level="H"
-          marginSize={3}
+          marginSize={4}
           fgColor="#0F172A"
           imageSettings={imgBig}
           style={{ display: "none" }}
@@ -131,9 +131,14 @@ export default function QrCodes({ store, isSuper }) {
   if (!store.features?.qr_codes && !isSuper)
     return <FeatureOff feature="qr_codes" />;
   const engage = `${PUBLIC_ORIGIN}/s/${store.slug}?src=qr`;
-  const google = `${API_BASE}/public/go/${store.slug}`;
+  const google = `${PUBLIC_ORIGIN}/api/public/go/${store.slug}`;
   return (
     <div className="space-y-6">
+      <div className="card p-4 text-sm space-y-1" data-testid="qr-permanence-note">
+        <p className="font-bold">Permanent QR links</p>
+        <p className="text-[#64748B]">QR codes do not expire automatically. Keep the code enabled and the business website available. Dynamic destinations can change without reprinting the code.</p>
+        {["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname) && <p className="text-amber-800">These links use {PUBLIC_ORIGIN} and open only on this computer. For phone testing, open the console using this computer's LAN address. Generate printed customer QR codes from your production domain.</p>}
+      </div>
       <div className="grid md:grid-cols-2 gap-4">
         <QrCard
           kind="engage"
@@ -169,7 +174,7 @@ export default function QrCodes({ store, isSuper }) {
             open the menu. Download and place each QR at its matching table.
             Orders use that label automatically.
           </p>
-          <DynamicQr storeId={store.id} />
+          <DynamicQr storeId={store.id} defaultKind="table" />
         </div>
       )}
     </div>

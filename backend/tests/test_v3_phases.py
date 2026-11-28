@@ -229,7 +229,8 @@ def test_dynamic_qr(owner, sid):
     assert q.status_code == 200, q.text
     code = q.json()["code"]
     r = requests.get(f"{API}/public/q/{code}", allow_redirects=False)
-    assert r.status_code == 302 and r.headers["location"].startswith(f"/s/{SLUG}/review"), r.headers.get("location")
+    from urllib.parse import urlsplit
+    assert r.status_code == 302 and urlsplit(r.headers["location"]).path == f"/s/{SLUG}/review", r.headers.get("location")
     links = owner.get(f"{API}/stores/{sid}/qr-links").json()
     assert next(l for l in links if l["code"] == code)["scans"] == 1
     owner.delete(f"{API}/stores/{sid}/qr-links/{q.json()['id']}")

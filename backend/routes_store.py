@@ -1,3 +1,4 @@
+from item_services import item_service_kind
 import re
 from datetime import timedelta, datetime, date, time as dtime
 from zoneinfo import ZoneInfo
@@ -306,6 +307,8 @@ async def get_menu(store_id: str, user: dict = Depends(staff)):
     require_feature(store, "menu_catalog")
     cats = await db.menu_categories.find({"store_id": store["_id"]}).sort("sort", 1).to_list(200)
     items = await db.menu_items.find({"store_id": store["_id"]}).sort("sort", 1).to_list(1000)
+    for item in items:
+        item["service_kind"] = item_service_kind(item)
     return {"categories": ser(cats), "items": ser(items)}
 
 
