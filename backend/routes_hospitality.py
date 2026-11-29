@@ -190,12 +190,16 @@ async def set_table_ordering(store_id: str, qid: str, body: OrderingSwitchIn, re
 async def create_request(slug: str, body: ServiceIn, request: Request):
     store = await live_store(slug)
     public_enabled(store, body.kind)
-    user = await optional_user(request) if request is not None else None
-    if user and user.get("role") != "customer":
-        user = None
+    user = await optional_user(request)
+    if not user:
+        raise HTTPException(401, "Sign in to place an order or booking request")
+    if user.get("role") != "customer":
+        raise HTTPException(403, "Use a customer account to place an order or booking request")
     visit_hash = hashlib.sha256(body.visit_token.encode()).hexdigest() if len(body.visit_token) >= 32 else None
     existing = await db.service_requests.find_one({"store_id": store["_id"], "request_key": body.request_key})
     if existing:
+        if existing.get("customer_id") and existing["customer_id"] != user["_id"]:
+            raise HTTPException(409, "This request key is already in use")
         # A retry key identifies a submission; it is not an ownership credential.
         if existing.get("visit_hash") and existing["visit_hash"] != visit_hash and (not user or existing.get("customer_id") != user["_id"]):
             raise HTTPException(409, "This request key is already in use")
@@ -235,6 +239,8 @@ async def create_request(slug: str, body: ServiceIn, request: Request):
         doc = await db.service_requests.find_one({"store_id": store["_id"], "request_key": body.request_key})
         if not doc:
             raise HTTPException(409, "Please retry this request")
+        if doc.get("customer_id") and doc["customer_id"] != user["_id"]:
+            raise HTTPException(409, "This request key is already in use")
         if doc.get("visit_hash") and doc["visit_hash"] != visit_hash and (not user or doc.get("customer_id") != user["_id"]):
             raise HTTPException(409, "This request key is already in use")
     return customer_receipt(doc)

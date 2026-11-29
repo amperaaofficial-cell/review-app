@@ -37,6 +37,12 @@ class OrderingTests(unittest.IsolatedAsyncioTestCase):
             service_requests=SimpleNamespace(find_one=AsyncMock(return_value=None), insert_one=AsyncMock()))
         self.patchers = [patch.object(h, "db", self.db), patch.object(h, "live_store", AsyncMock(return_value=self.store))]
         for p in self.patchers: p.start(); self.addCleanup(p.stop)
+        customer = {"_id": ObjectId(), "role": "customer", "email": "guest@example.com"}
+        authpatch = patch.object(h, "optional_user", AsyncMock(return_value=customer))
+        authpatch.start(); self.addCleanup(authpatch.stop)
+        contactpatch = patch("store_customers.service_contact", AsyncMock(return_value={"_id": ObjectId()}))
+        contactpatch.start(); self.addCleanup(contactpatch.stop)
+
 
     def body(self, kind="order", code="TABLE123"):
         return h.ServiceIn(kind=kind, request_key="request-key-123456", name="Guest", phone="1234567890", qr_code=code,

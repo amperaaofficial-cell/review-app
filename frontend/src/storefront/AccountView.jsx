@@ -1,10 +1,10 @@
+import { ServiceHistory } from "@/storefront/Hospitality";
 import { useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   LogOut,
   Bell,
   Heart,
-  Trash2,
   Share2,
   MessageSquareHeart,
   CalendarCheck,
@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import { api, errMsg, fmtDateTime } from "@/lib/api";
 import { Toggle } from "@/console/kit";
 import { AuthForm } from "@/storefront/StampSection";
-import { useMe, GoogleButton, shareLink, storeUrl } from "@/storefront/hooks";
+import { useMe, GoogleButton, shareLink, storeUrl, signOutCustomer } from "@/storefront/hooks";
 import { Ticket } from "@/storefront/Feedback";
 import { Passport } from "@/storefront/Rewards";
 import { LANG_LABELS } from "@/storefront/i18n";
@@ -100,7 +100,6 @@ function Prefs({ store, t }) {
     queryFn: () =>
       api.get(`/public/stores/${store.slug}/prefs`).then((r) => r.data),
   });
-  const qc = useQueryClient();
   const [p, setP] = useState(null);
   useEffect(() => {
     if (q.data !== undefined) setP(q.data || { consent: false, marketing: {} });
@@ -117,17 +116,6 @@ function Prefs({ store, t }) {
         marketing: p.marketing || {},
       });
       toast.success(t("saved"));
-    } catch (e) {
-      toast.error(errMsg(e));
-    }
-  };
-  const wipe = async () => {
-    if (!window.confirm(`${t("deleteMyData")}?`)) return;
-    try {
-      await api.delete(`/public/stores/${store.slug}/prefs`);
-      toast.success(t("saved"));
-      q.refetch();
-      qc.invalidateQueries({ queryKey: ["favs", store.slug] });
     } catch (e) {
       toast.error(errMsg(e));
     }
@@ -207,13 +195,7 @@ function Prefs({ store, t }) {
         >
           {t("save")}
         </button>
-        <button
-          onClick={wipe}
-          className="btn-ghost btn-sm text-[#B91C1C]"
-          data-testid="prefs-delete-btn"
-        >
-          <Trash2 /> {t("deleteMyData")}
-        </button>
+
       </div>
     </Box>
   );
@@ -345,6 +327,7 @@ function MyFeedback({ store, t }) {
 export default function AccountView({ store, t, go, preview }) {
   const me = useMe(!preview);
   const qc = useQueryClient();
+  const [signingOut, setSigningOut] = useState(false);
   const f = store.features || {};
   if (preview)
     return (
@@ -363,9 +346,11 @@ export default function AccountView({ store, t, go, preview }) {
       </section>
     );
   const logout = async () => {
-    await api.post("/auth/logout");
-    qc.clear();
-    qc.setQueryData(["me"], null);
+    if (signingOut) return;
+    setSigningOut(true);
+    try { await signOutCustomer(qc); }
+    catch (error) { toast.error(errMsg(error)); }
+    finally { setSigningOut(false); }
   };
   const assistance = async () => {
     const message = window.prompt("Describe your account assistance, closure or privacy request:");
@@ -376,6 +361,7 @@ export default function AccountView({ store, t, go, preview }) {
   return (
     <section className="px-4 space-y-4" data-testid="account-section">
       <Profile me={me.data} t={t} />
+      {me.data.role === "customer" && <ServiceHistory />}
       {me.data.role === "customer" && <Prefs store={store} t={t} />}
       {f.favorites && <Favorites store={store} t={t} go={go} />}
       {f.notifications !== false && <Notifications t={t} />}
@@ -392,10 +378,12 @@ export default function AccountView({ store, t, go, preview }) {
       {me.data.role === "customer" && <Passport t={t} />}
       <button
         onClick={logout}
+        disabled={signingOut}
+        aria-busy={signingOut}
         className="btn h-11 w-full rounded-full bg-[#0F172A] text-white"
         data-testid="customer-logout-btn"
       >
-        <LogOut /> {t("signOut")}
+        <LogOut /> {t(signingOut ? "pleaseWait" : "signOut")}
       </button>
       {me.data.role === "customer" && (
         <button

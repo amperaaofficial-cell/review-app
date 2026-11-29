@@ -1,12 +1,15 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShoppingBag, CalendarCheck, Minus, Plus, Trash2, ChevronDown, ArrowRight, X } from "lucide-react";
 import { toast } from "sonner";
-import { api, get, errMsg, uid } from "@/lib/api";
+import { api, get, errMsg, uid, fmtDateTime } from "@/lib/api";
 import { Modal } from "@/console/kit";
+import { AuthForm } from "@/storefront/StampSection";
+import { makeT } from "@/storefront/i18n";
 import { money, useMe } from "@/storefront/hooks";
 import { RequestTracker, TrackingPanel, QuantityControl } from "@/storefront/ServiceTracking";
 
+const authT = makeT("en");
 const ServiceContext = createContext(null);
 export const useService = () => useContext(ServiceContext);
 const read = (key, fallback) => {
@@ -20,12 +23,19 @@ const read = (key, fallback) => {
 
 export function ServiceProvider(props) {
   const me = useMe(!props.preview);
-  if (me.isLoading && !props.preview) return <div className="mx-4 skel h-20" />;
   const profile = me.data?.role === "customer" ? me.data : null;
-  return <VisitServiceProvider key={`${props.store.slug}:${profile?.id || "guest"}`} {...props} profile={profile} />;
+  const identity = profile?.id || "guest";
+  const [scope, setScope] = useState({ identity, revision: 0 });
+  // Signing in keeps the guest's in-progress checkout mounted. Signing out or
+  // switching accounts resets it so another customer cannot inherit private data.
+  if (scope.identity !== identity) {
+    setScope({ identity, revision: scope.revision + (scope.identity === "guest" ? 0 : 1) });
+  }
+  if (me.isLoading && !props.preview) return <div className="mx-4 skel h-20" />;
+  return <VisitServiceProvider key={`${props.store.slug}:${scope.revision}`} {...props} profile={profile} refreshProfile={me.refetch} />;
 }
 
-function VisitServiceProvider({ store, preview, qrCode, children, profile }) {
+function VisitServiceProvider({ store, preview, qrCode, children, profile, refreshProfile }) {
   const qc = useQueryClient();
   const identity = profile?.id || "guest";
   const key = `amp_cart_${store.slug}_${identity}`;
@@ -54,6 +64,30 @@ function VisitServiceProvider({ store, preview, qrCode, children, profile }) {
   const [saved, setSaved] = useState(() =>
     read(receiptKey, identity === "guest" ? read(`amp_receipts_${store.slug}`, []) : []),
   );
+  const previousIdentity = useRef(identity);
+  useLayoutEffect(() => {
+    if (previousIdentity.current === identity) return;
+    previousIdentity.current = identity;
+    if (!profile) return;
+    const merged = new Map(read(key, []).map((line) => [line.key, line]));
+    for (const line of cart) {
+      const existing = merged.get(line.key);
+      merged.set(line.key, { ...line, quantity: Math.min(50, line.quantity + (existing?.quantity || 0)) });
+    }
+    const nextCart = [...merged.values()];
+    const nextSaved = [...saved, ...read(receiptKey, [])].filter((row, i, rows) => rows.findIndex((x) => x.token === row.token) === i).slice(0, 100);
+    setCart(nextCart);
+    setSaved(nextSaved);
+    setContact({ name: profile.name || contact.name || "", phone: profile.phone || contact.phone || "", email: profile.email || "" });
+    try {
+      sessionStorage.setItem(key, JSON.stringify(nextCart));
+      sessionStorage.setItem(receiptKey, JSON.stringify(nextSaved));
+      sessionStorage.setItem(`amp_visit_${store.slug}_${identity}`, visitToken);
+      for (const prefix of ["amp_cart_", "amp_receipts_", "amp_visit_"]) sessionStorage.removeItem(`${prefix}${store.slug}_guest`);
+      sessionStorage.removeItem(`amp_receipts_${store.slug}`);
+    } catch { /* The in-memory checkout still survives sign-in. */ }
+    qc.invalidateQueries({ queryKey: ["service-tracking", store.slug] });
+  }, [identity, profile, key, receiptKey, store.slug, visitToken, qc, cart, saved, contact]);
   const [modal, setModal] = useState(null);
   const [cartHint, setCartHint] = useState(false);
   const hinted = useRef(false);
@@ -138,7 +172,7 @@ function VisitServiceProvider({ store, preview, qrCode, children, profile }) {
     setModal("receipt");
   };
   const value = {
-    store, profile, visitToken, contact, remember, saveContact,
+    store, profile, visitToken, contact, remember, saveContact, refreshProfile,
     openTracking: () => setModal("tracking"),
     closeModal: () => setModal(null),
     enabled, trackable,
@@ -184,6 +218,9 @@ function VisitServiceProvider({ store, preview, qrCode, children, profile }) {
           ) : (
             <div className="space-y-3" aria-live="polite">
               <p className="text-xl font-extrabold">{receipt.data.number}</p>
+              {receipt.data.created_at && <p className="hint">Requested on {fmtDateTime(receipt.data.created_at)}</p>}
+              {receipt.data.updated_at && receipt.data.updated_at !== receipt.data.created_at && <p className="hint">Last updated {fmtDateTime(receipt.data.updated_at)}</p>}
+
               <RequestTracker request={receipt.data} store={store} onChanged={() => { receipt.refetch(); qc.invalidateQueries({ queryKey: ["service-tracking", store.slug] }); }} />
               <p className="text-sm">
                 {receipt.data.table || receipt.data.items[0]?.name}
@@ -194,10 +231,17 @@ function VisitServiceProvider({ store, preview, qrCode, children, profile }) {
                   {receipt.data.guests} guests
                 </p>
               )}
+              {(receipt.data.name || receipt.data.phone || receipt.data.email) && <div className="text-sm space-y-1">
+                {receipt.data.name && <p><b>Customer:</b> {receipt.data.name}</p>}
+                {receipt.data.phone && <p><b>Phone:</b> {receipt.data.phone}</p>}
+                {receipt.data.email && <p className="break-words"><b>Email:</b> {receipt.data.email}</p>}
+              </div>}
+              {receipt.data.notes && <div className="text-sm"><p className="font-semibold">{receipt.data.kind === "room" ? "Special requests" : "Order notes"}</p><p className="whitespace-pre-wrap break-words">{receipt.data.notes}</p></div>}
               {receipt.data.items.map((x, i) => (
                 <p key={i} className="text-sm flex justify-between">
                   <span>
                     {x.quantity} × {x.name} {x.variant && `(${x.variant})`}
+                    {x.unit_price != null && <small className="block text-[#64748B]">{money(store, x.unit_price)} each{receipt.data.kind === "room" ? " per night" : ""}</small>}
                   </span>
                   <b>{money(store, x.subtotal)}</b>
                 </p>
@@ -241,12 +285,12 @@ function VisitServiceProvider({ store, preview, qrCode, children, profile }) {
 export function ServiceBar() {
   const s = useService();
   const active = useQuery({
-    queryKey: ["service-tracking", s?.store.slug, s?.visitToken, "summary"],
+    queryKey: ["service-tracking", s?.store.slug, s?.visitToken, s?.profile?.id || "guest", "summary"],
     queryFn: () => api.post(`/public/stores/${s.store.slug}/service-tracking`, { visit_token: s.visitToken, receipt_tokens: s.saved.map((r) => r.token) }).then((r) => r.data),
     enabled: !!s && (s.trackable("order") || s.trackable("room")),
-    staleTime: 15000,
+    refetchInterval: 5000,
   });
-  if (!s || (!s.trackable("order") && !s.trackable("room"))) return null;
+  if (!s || (!s.trackable("order") && !s.trackable("room")) || !active.data?.total) return null;
   return <div className="px-4 space-y-2">
     <button className="card rounded-2xl p-3 flex gap-3 items-center text-sm text-left w-full" onClick={s.openTracking} aria-haspopup="dialog">
       <div className="flex-1"><p className="font-bold flex items-center gap-2">My orders
@@ -256,6 +300,12 @@ export function ServiceBar() {
       </div><ChevronDown size={18} />
     </button>
   </div>;
+}
+
+export function ServiceHistory() {
+  const s = useService();
+  if (!s?.profile || (!s.trackable("order") && !s.trackable("room"))) return null;
+  return <TrackingPanel service={s} history />;
 }
 
 function FloatingCart({ service: s, count, hint, dismissHint, hidden }) {
@@ -397,7 +447,44 @@ function Checkout({ store, kind, room, requestKey, onSuccess }) {
     guests: 1,
   });
   const [remember, setRemember] = useState(s.remember);
-  const hasContact = !!(s.contact.name?.trim() && s.contact.phone?.trim());
+  const formRef = useRef(null);
+  const signInIntent = useRef(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [authenticated, setAuthenticated] = useState(false);
+  const [resume, setResume] = useState(false);
+  const requestSignIn = () => {
+    signInIntent.current = true;
+    setAuthError("");
+    setAuthOpen(true);
+  };
+  const finishSignIn = async () => {
+    try {
+      const fresh = await s.refreshProfile();
+      if (!signInIntent.current) return;
+      if (fresh.isError || fresh.data?.role !== "customer") {
+        setAuthError("Please sign in with a customer account to continue.");
+        return;
+      }
+      setAuthenticated(true);
+    } catch (error) { setAuthError(errMsg(error)); }
+  };
+  useEffect(() => {
+    if (!authenticated || !s.profile || !signInIntent.current) return;
+    signInIntent.current = false;
+    setAuthenticated(false);
+    setAuthOpen(false);
+    setForm((current) => ({ ...current, name: current.name || s.profile.name || "", phone: current.phone || s.profile.phone || "", email: s.profile.email || current.email }));
+    setResume(true);
+  }, [authenticated, s.profile]);
+  useEffect(() => {
+    if (!resume || !s.profile) return;
+    setResume(false);
+    // Native validation keeps incomplete contact/stay details open for completion.
+    formRef.current?.requestSubmit();
+  }, [resume, s.profile]);
+
+  const hasContact = !!(s.contact.name?.trim() && s.contact.phone?.trim() && form.name.trim() && form.phone.trim());
   const field = (k, value) => setForm((f) => ({ ...f, [k]: value }));
   const lines =
     kind === "room"
@@ -429,6 +516,7 @@ function Checkout({ store, kind, room, requestKey, onSuccess }) {
   );
   const submit = async (e) => {
     e.preventDefault();
+    if (!s.profile) { requestSignIn(); return; }
     setBusy(true);
     setError("");
     try {
@@ -466,7 +554,8 @@ function Checkout({ store, kind, room, requestKey, onSuccess }) {
       }
       onSuccess(data);
     } catch (e) {
-      setError(errMsg(e));
+      if (e?.response?.status === 401) requestSignIn();
+      else setError(errMsg(e));
     } finally {
       setBusy(false);
     }
@@ -474,7 +563,10 @@ function Checkout({ store, kind, room, requestKey, onSuccess }) {
   if (!s.enabled(kind)) return <p role="status" className="text-sm text-center py-4">New requests are currently paused. You can continue browsing and view your existing requests.</p>;
   if (kind === "order" && !lines.length) return null;
   return (
+    <>
     <form
+      ref={formRef}
+      data-testid="service-checkout-form"
       onSubmit={submit}
       className="space-y-4"
       style={{ "--brand": store.primary_color || "#2563EB" }}
@@ -632,6 +724,7 @@ function Checkout({ store, kind, room, requestKey, onSuccess }) {
       )}
       <button
         className="btn-primary w-full h-12 rounded-full"
+        onClick={(event) => { if (!s.profile) { event.preventDefault(); requestSignIn(); } }}
         style={{ backgroundColor: store.primary_color || "#2563EB" }}
         disabled={
           busy ||
@@ -649,5 +742,11 @@ function Checkout({ store, kind, room, requestKey, onSuccess }) {
             : "Place order"}
       </button>
     </form>
+    <Modal open={authOpen} onClose={() => { signInIntent.current = false; setAuthenticated(false); setAuthOpen(false); }} title="Sign in to continue"
+      desc="Your cart and booking details are saved while you sign in." testid="checkout-signin-modal" className="hospitality-dialog rounded-[22px] sm:rounded-[22px] bg-white">
+      {authError && <p role="alert" className="text-sm text-red-700">{authError}</p>}
+      <AuthForm t={authT} onDone={finishSignIn} />
+    </Modal>
+    </>
   );
 }

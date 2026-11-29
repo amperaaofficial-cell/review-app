@@ -11,6 +11,17 @@ export function useMe(enabled = true) {
   });
 }
 
+const CUSTOMER_QUERIES = new Set(["prefs", "favs", "notifs", "my-fb", "passport", "loyalty-me", "stamps-me", "my-bookings", "service-tracking", "service-receipt"]);
+
+export async function signOutCustomer(queryClient) {
+  await api.post("/auth/logout");
+  // Keep the mounted me query intact so every observer sees sign-out immediately.
+  // Cancel old requests first so a late response cannot restore the old account.
+  await queryClient.cancelQueries({ predicate: (query) => query.queryKey[0] === "me" || CUSTOMER_QUERIES.has(query.queryKey[0]) });
+  queryClient.setQueryData(["me"], null);
+  queryClient.removeQueries({ predicate: (query) => CUSTOMER_QUERIES.has(query.queryKey[0]) });
+}
+
 export const useAuthConfig = () => useQuery({ queryKey: ["auth-config"], queryFn: () => get("/auth/config"), staleTime: 3600_000 });
 
 // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH

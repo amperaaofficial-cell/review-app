@@ -343,3 +343,37 @@ API routes:
 - `PATCH /api/stores/{id}/ordering-controls` with `{ "enabled": false }`
 - `PATCH /api/stores/{id}/ordering-controls/tables/{qr_id}` with the same body
 - `GET /api/public/stores/{slug}/service-availability?code={optional_qr_code}`
+
+
+### Customer sign-in at final checkout
+
+Guests can browse items and rooms, build carts, and enter booking dates and notes.
+Only final submission requires an authenticated customer account. Checkout offers
+the existing Google and email/password (including registration) sign-in form in a
+modal, without navigating away or clearing drafts. Successful sign-in resumes the
+same request once; incomplete contact/stay details remain open for completion.
+Cancelling or failing sign-in preserves the cart and form. Existing service pauses
+are still checked before submission and by the server.
+
+Guest-to-customer sign-in transfers the in-progress cart into the account cart and
+preserves the mounted booking form. Signing out or switching between customer
+accounts resets the visible private state. Guest receipt/visit storage is cleared
+after transfer so logout cannot retain access to the previous customer's requests.
+Final order/room requests are owned by the signed-in customer; a retry key belonging
+to another account is rejected.
+
+The My orders box is shown only when there are active requests and is never shown
+on Review, Rewards, or Account. Its tracking dialog contains only active requests
+and no table/QR metadata card. Previous orders and bookings are available in the
+signed-in Account tab, including on another device through account ownership.
+
+
+### Customer account controls
+
+Store-data bulk deletion has been removed from Account preferences and from the
+public preferences API. Preference editing and Save remain available. Rewards no
+longer contains a sign-out control; Account retains sign-out. Account logout updates
+the mounted session query directly after server confirmation, cancels in-flight
+private queries, and removes private caches without clearing the connected query
+cache. This updates the page without a refresh and prevents late responses from
+restoring the old customer.

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Gift, LogOut, Clock, XCircle, CheckCircle2 } from "lucide-react";
+import { Gift, Clock, XCircle, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
 import { GoogleButton } from "@/storefront/hooks";
@@ -299,18 +299,7 @@ export function StampSection({ store, preview, t }) {
               </button>
             </div>
           )}
-          <button
-            className="btn-ghost btn-sm"
-            onClick={async () => {
-              await api.post("/auth/logout");
-              qc.removeQueries({ queryKey: key });
-              qc.setQueryData(["me"], null);
-              refresh();
-            }}
-            data-testid="customer-logout-btn"
-          >
-            <LogOut /> {t("signOut")} ({d.user.email})
-          </button>
+
         </>
       )}
     </div>
