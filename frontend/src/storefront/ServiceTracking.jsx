@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { Minus, Plus } from "lucide-react";
+import { ChevronRight, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { api, API_BASE, errMsg, fmtDateTime } from "@/lib/api";
 import { money } from "@/storefront/hooks";
+import { Modal } from "@/console/kit";
 
 const finished = new Set(["delivered", "completed", "cancelled", "declined"]);
 const steps = { order: ["requested", "accepted", "preparing", "ready", "delivered"], room: ["requested", "confirmed", "checked_in", "completed"] };
@@ -44,21 +45,24 @@ export function RequestTracker({ request: r, store, onChanged }) {
   </div>;
 }
 
-export function TrackingPanel({ service: s }) {
+export function TrackingPanel({ service: s, history = false }) {
   const qc = useQueryClient();
-  const [history, setHistory] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const historyId = useId();
   const [live, setLive] = useState("Connecting to live updates…");
   const credentials = { visit_token: s.visitToken, receipt_tokens: s.saved.map((r) => r.token) };
-  const qkey = ["service-tracking", s.store.slug, s.visitToken, "list", history];
+  const qkey = ["service-tracking", s.store.slug, s.visitToken, s.profile?.id || "guest", "list", history];
   const q = useInfiniteQuery({
     queryKey: qkey,
     initialPageParam: 1,
     queryFn: ({ pageParam }) => api.post(`/public/stores/${s.store.slug}/service-tracking`, { ...credentials, history, page: pageParam }).then((r) => r.data),
     getNextPageParam: (last, pages) => pages.reduce((n, p) => n + p.items.length, 0) < last.total ? pages.length + 1 : undefined,
+    refetchInterval: history ? 15000 : 5000,
   });
   // One fetch-based SSE connection keeps credentials out of URLs and access logs.
   const tokens = credentials.receipt_tokens.join(",");
   useEffect(() => {
+    if (history) return;
     const controller = new AbortController();
     let retry;
     let disposed = false;
@@ -95,7 +99,7 @@ export function TrackingPanel({ service: s }) {
     };
     connect();
     return () => { disposed = true; controller.abort(); clearTimeout(retry); };
-  }, [s.store.slug, s.visitToken, tokens, qc]);
+  }, [s.store.slug, s.visitToken, s.profile?.id, tokens, history, qc]);
   const rows = [...new Map((q.data?.pages || []).flatMap((p) => p.items).map((r) => [r.id, r])).values()];
   const refresh = () => qc.invalidateQueries({ queryKey: ["service-tracking", s.store.slug] });
   const renderRequest = (r) => <article key={r.id} className="border rounded-2xl p-3 space-y-3">
@@ -107,13 +111,39 @@ export function TrackingPanel({ service: s }) {
     <RequestTracker request={r} store={s.store} onChanged={refresh} />
     <button className="btn-outline text-xs" onClick={() => s.showReceipt(r.receipt_token)}>View details</button>
   </article>;
+  if (history) {
+    if (q.isError) return <p role="alert" className="text-sm text-red-700">{errMsg(q.error)}</p>;
+    if (!rows.length) return null;
+    return <section className="card rounded-[20px] p-4" data-testid="account-service-history">
+      <button type="button" data-testid="account-history-toggle" aria-haspopup="dialog" aria-controls={historyOpen ? historyId : undefined}
+        onClick={() => setHistoryOpen(true)} className="flex w-full items-center justify-between gap-3 text-left font-extrabold text-sm">
+        Previous orders and bookings <ChevronRight size={18} className="shrink-0" aria-hidden="true" />
+      </button>
+      <Modal open={historyOpen} onClose={() => setHistoryOpen(false)} title="Previous orders and bookings" testid="account-history-dialog" className="hospitality-dialog rounded-[22px] sm:rounded-[22px] bg-white">
+      <div id={historyId} className="space-y-3">
+        {["order", "room"].filter((kind) => rows.some((request) => request.kind === kind)).map((kind) => <section key={kind} className="border border-[#E6ECF5] rounded-2xl p-3" data-testid={`history-group-${kind}`}>
+          <h4 className="font-bold text-sm mb-1">{kind === "order" ? "Orders" : "Bookings"}</h4>
+          <div className="divide-y divide-[#E6ECF5]">
+        {rows.filter((request) => request.kind === kind).map((request) => <button key={request.id} type="button" data-testid={`history-request-${request.id}`}
+          aria-label={`View details for ${request.number}`} aria-haspopup="dialog" onClick={() => { setHistoryOpen(false); s.showReceipt(request.receipt_token); }}
+          className="flex w-full items-center justify-between gap-3 py-3 text-left rounded-lg hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]">
+          <span className="min-w-0 flex-1 text-sm font-semibold truncate">{request.items?.map((item) => item.name).join(", ") || request.number}</span>
+          <span className="shrink-0 text-right space-y-1">
+            <b className="block text-sm whitespace-nowrap">{money(s.store, request.total)}</b>
+            <span className={`block text-[11px] ${["cancelled", "declined"].includes(request.status) ? "text-red-700" : "text-emerald-700"}`}>
+              {({ delivered: "Delivered", completed: "Completed", cancelled: "Cancelled", declined: "Declined" })[request.status] || statusLabel(request.status)}
+            </span>
+          </span>
+        </button>)}
+          </div>
+        </section>)}
+        {q.hasNextPage && <button className="btn-outline w-full" disabled={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>Load more</button>}
+      </div>
+      </Modal>
+    </section>;
+  }
   return <div className="tracking-panel min-w-0 space-y-4" style={{ "--brand": s.store.primary_color || "#2563EB" }}>
-    <div className="rounded-xl bg-slate-50 p-3 text-sm"><p className="font-bold">{s.store.name}</p>
-      <p>{s.table.data?.label || "Customer visit"}</p>
-      {s.table.data && <p className="hint">QR {s.table.data.code} · Current visit</p>}
-      <p className="hint">{live}</p>
-    </div>
-    <div className="tracking-tabs"><button className="btn-outline" aria-pressed={!history} onClick={() => setHistory(false)}>Active requests</button><button className="btn-outline" aria-pressed={history} onClick={() => setHistory((v) => !v)}>Previous orders and bookings</button></div>
+    {!history && <p className="hint" aria-live="polite">{live}</p>}
     {q.isError && <p role="alert">{errMsg(q.error)}</p>}
     {q.isLoading ? <p>Loading requests…</p> : !rows.length ? <p className="hint">{history ? "No previous requests." : "No active requests for this visit."}</p> :
       <>{["order", "room"].map((kind) => <section key={kind} className="space-y-3"><h3 className="font-bold text-sm">{kind === "order" ? "My orders" : "My room bookings"}</h3>{rows.filter((r) => r.kind === kind).map(renderRequest)}</section>)}

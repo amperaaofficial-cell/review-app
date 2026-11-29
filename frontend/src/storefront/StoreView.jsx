@@ -91,7 +91,7 @@ export function navFor(store, t) {
       label: t("rewards"),
       icon: Gift,
     },
-    f.customer_auth && { key: "account", label: t("account"), icon: UserRound },
+    (f.customer_auth || f.ordering || f.room_bookings) && { key: "account", label: t("account"), icon: UserRound },
   ].filter(Boolean);
 }
 
@@ -154,7 +154,7 @@ function Header({ store, t, go, track }) {
         >
           <Info size={18} />
         </button>
-        {store.features?.customer_auth && (
+        {(store.features?.customer_auth || store.features?.ordering || store.features?.room_bookings) && (
           <button
             onClick={() => go("account")}
             aria-label={t("account")}
@@ -280,7 +280,7 @@ export function StoreView({
           className="max-w-3xl mx-auto pt-4 pb-28 sm:pb-6 space-y-5 page-in"
           data-testid={`store-view-${v}`}
         >
-          {v !== "review" && <ServiceBar
+          {!["review", "rewards", "account"].includes(v) && <ServiceBar
             showOrdering={
               v !== "book" &&
               !(v === "item" && store.menu?.items?.find((item) => item.id === loc.id)?.service_kind === "room")

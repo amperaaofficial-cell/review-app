@@ -29,6 +29,12 @@ class HospitalityTests(unittest.IsolatedAsyncioTestCase):
         self.dbpatch = patch.object(h, "db", self.db)
         self.dbpatch.start()
         self.addCleanup(self.dbpatch.stop)
+        self.customer = {"_id": ObjectId(), "role": "customer", "email": "guest@example.com"}
+        authpatch = patch.object(h, "optional_user", AsyncMock(return_value=self.customer))
+        authpatch.start(); self.addCleanup(authpatch.stop)
+        contactpatch = patch("store_customers.service_contact", AsyncMock(return_value={"_id": ObjectId()}))
+        contactpatch.start(); self.addCleanup(contactpatch.stop)
+
 
     def body(self, **kwargs):
         return h.ServiceIn(**{"kind": "order", "request_key": "test-request-key-123", "name": "Guest", "phone": "1234567890", "items": [{"item_id": str(self.item["_id"]), "quantity": 2}], **kwargs})

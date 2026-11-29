@@ -441,16 +441,6 @@ async def put_prefs(slug: str, body: PrefsIn, user: dict = Depends(current_user)
     return {"ok": True}
 
 
-@router.delete("/stores/{slug}/prefs")
-async def del_prefs(slug: str, user: dict = Depends(current_user)):
-    store = await live_store(slug)
-    q = {"store_id": store["_id"], "customer_id": user["_id"]}
-    await db.customer_prefs.delete_one(q)
-    await db.favorites.delete_many(q)
-    await db.customer_collections.delete_many(q)
-    return {"ok": True}
-
-
 @router.get("/notifications")
 async def notifications(user: dict = Depends(current_user)):
     items = await db.notifications.find({"customer_id": user["_id"]}).sort("created_at", -1).limit(50).to_list(50)

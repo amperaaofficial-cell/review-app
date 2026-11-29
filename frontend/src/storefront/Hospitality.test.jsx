@@ -2,13 +2,18 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { api, get } from "@/lib/api";
-import { ServiceProvider, ServiceBar, ItemServiceAction, CatalogServiceAction } from "./Hospitality";
+import { ServiceProvider, ServiceBar, ItemServiceAction, CatalogServiceAction, ServiceHistory } from "./Hospitality";
 import { RequestTracker } from "./ServiceTracking";
 
+let mockRefreshProfile;
 let mockProfile = { id: "customer-a", role: "customer", name: "Guest A", phone: "1234567890", email: "a@example.com" };
-jest.mock("@/storefront/hooks", () => ({ money: (_, v) => `INR ${v}`, useMe: () => ({ data: mockProfile, isLoading: false }) }));
-jest.mock("@/lib/api", () => ({ api: { post: jest.fn(), patch: jest.fn() }, get: jest.fn(), errMsg: (e) => e.message, uid: () => Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2), API_BASE: "/api" }));
-jest.mock("@/console/kit", () => ({ Modal: ({ open, title, children }) => open ? <div role="dialog"><h2>{title}</h2>{children}</div> : null }));
+jest.mock("@/storefront/hooks", () => ({
+  money: (_, v) => `INR ${v}`,
+  useMe: () => { const [, refresh] = require("react").useReducer((v) => v + 1, 0); return { data: mockProfile, isLoading: false, refetch: async (...args) => { const result = await mockRefreshProfile(...args); refresh(); return result; } }; },
+  GoogleButton: ({ onDone }) => <button type="button" data-testid="google-login-btn" onClick={async () => { await require("@/lib/api").api.post("/auth/google", { credential: "verified-test-credential" }); await onDone?.(); }}>Sign in with Google</button>,
+}));
+jest.mock("@/lib/api", () => ({ api: { post: jest.fn(), patch: jest.fn() }, get: jest.fn(), errMsg: (e) => e.message, uid: () => Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2), API_BASE: "/api", fmtDateTime: (value) => value || "" }));
+jest.mock("@/console/kit", () => ({ Modal: ({ open, title, children, onClose, testid }) => open ? <div role="dialog" data-testid={testid}><h2>{title}</h2>{testid === "checkout-signin-modal" && <button type="button" onClick={onClose}>Cancel sign-in</button>}{children}</div> : null }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 const item = { id: "tea", name: "Tea", available: true, price: 10, variants: [{ name: "Regular", price: 10 }, { name: "Large", price: 20 }] };
 const store = { slug: "store-a", name: "Cafe A", menu: { items: [item] }, service_availability: { order: true, room: true } };
@@ -17,11 +22,18 @@ beforeEach(() => {
   Object.defineProperty(global, "crypto", { configurable: true, value: require("crypto").webcrypto });
   global.IS_REACT_ACT_ENVIRONMENT = true;
   sessionStorage.clear(); localStorage.clear(); requests = [];
+  jest.spyOn(HTMLFormElement.prototype, "requestSubmit").mockImplementation(function () { if (this.checkValidity()) this.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
   mockProfile = { id: "customer-a", role: "customer", name: "Guest A", phone: "1234567890", email: "a@example.com" };
+  mockRefreshProfile = jest.fn(async () => ({ data: mockProfile }));
   get.mockImplementation((url) => Promise.resolve(url.includes("service-availability") ? { order: true, room: true } : url.includes("table-context") ? { code: "TABLE1", label: "Table 1" } : requests.find((r) => url.endsWith(r.receipt_token))));
   api.post.mockReset(); api.patch.mockReset();
   api.post.mockImplementation((url, body) => {
-    if (url.includes("service-tracking")) return Promise.resolve({ data: { items: requests, total: requests.length } });
+    if (url.startsWith("/auth/")) return Promise.resolve({ data: mockProfile });
+    if (url.includes("service-tracking")) {
+      const terminal = new Set(["delivered", "completed", "cancelled", "declined"]);
+      const rows = requests.filter((r) => body.history ? terminal.has(r.status) : !terminal.has(r.status));
+      return Promise.resolve({ data: { items: rows, total: rows.length } });
+    }
     const record = { ...body, id: `id-${requests.length}`, number: `ORD-${requests.length + 1}`, receipt_token: `receipt-${requests.length}`, total: 10, status: "requested", version: 1, items: [{ name: "Tea", quantity: 1, subtotal: 10 }] };
     requests.push(record); return Promise.resolve({ data: record });
   });
@@ -146,14 +158,15 @@ test("outer card controls add, increase, and remove an item", async () => {
   expect(JSON.parse(sessionStorage.getItem("amp_cart_store-a_customer-a"))).toEqual([]);
 });
 
-test("saved guest contacts are hidden but still sent with the request", async () => {
+test("saved guest contacts stay available while final submission requires sign-in", async () => {
   mockProfile = null;
   localStorage.setItem("amp_contact_store-a_guest", JSON.stringify({ name: "Saved guest", phone: "1234567890", email: "guest@example.com" }));
   await render(); await click(button("Add")); await click(button("View cart"));
   expect(container.querySelector('input[type="tel"]')).toBeNull();
   expect(container.querySelector('input[type="checkbox"]')).toBeNull();
   await act(async () => container.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-  expect(api.post.mock.calls.find(([url]) => url.endsWith("service-requests"))[1]).toMatchObject({ name: "Saved guest", phone: "1234567890", email: "guest@example.com" });
+  expect(api.post.mock.calls.filter(([url]) => url.endsWith("service-requests"))).toHaveLength(0);
+  expect(container.querySelector('[data-testid="customer-auth-form"]')).not.toBeNull();
 });
 
 test("an incomplete customer profile keeps contact fields visible", async () => {
@@ -222,8 +235,7 @@ test("pausing hides order and booking actions while keeping tracking available",
   expect(container.querySelector('[aria-label="Request booking for Room"]')).toBeNull();
   expect(container.querySelector('[data-testid="item-service-action"]')).toBeNull();
   expect(container.textContent).not.toContain("Scan your table");
-  expect(button("My orders")).toBeTruthy();
-  expect(container.textContent).toContain("View your existing requests");
+  expect(button("My orders")).toBeUndefined();
 });
 
 test("pausing an open checkout removes submission controls and preserves its cart for reopening", async () => {
@@ -263,4 +275,166 @@ test("an availability fetch failure hides request actions instead of falling bac
   await render();
   expect(button("Add")).toBeUndefined();
   expect(container.querySelector('[data-testid="item-service-action"]')).toBeNull();
+});
+
+
+const setField = async (element, value) => {
+  const proto = element.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  await act(async () => { Object.getOwnPropertyDescriptor(proto, "value").set.call(element, value); element.dispatchEvent(new Event("input", { bubbles: true })); });
+};
+const settle = async () => act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+const customer = { id: "customer-a", role: "customer", name: "Customer A", phone: "1234567890", email: "a@example.com" };
+
+test.each(["email", "google"])("guest cart and notes survive %s sign-in and the order is sent once", async (method) => {
+  mockProfile = null; await render(); await click(button("Add"));
+  await click(container.querySelector('[aria-label="Increase Tea"]'));
+  await click(button("View cart"));
+  await setField(container.querySelector("textarea"), "No onions, please");
+  await click(button("Place order"));
+  expect(container.querySelector('[data-testid="checkout-signin-modal"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="google-login-btn"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="customer-email-input"]')).not.toBeNull();
+  expect(api.post.mock.calls.filter(([url]) => url.endsWith("service-requests"))).toHaveLength(0);
+  mockRefreshProfile.mockImplementation(async () => { mockProfile = customer; return { data: customer }; });
+  if (method === "google") await click(container.querySelector('[data-testid="google-login-btn"]'));
+  else {
+    await setField(container.querySelector('[data-testid="customer-email-input"]'), "a@example.com");
+    await setField(container.querySelector('[data-testid="customer-password-input"]'), "password123");
+    await click(container.querySelector('[data-testid="customer-auth-submit"]'));
+  }
+  await settle();
+  const sent = api.post.mock.calls.filter(([url]) => url.endsWith("service-requests"));
+  expect(sent).toHaveLength(1);
+  expect(sent[0][1]).toMatchObject({ name: "Customer A", phone: "1234567890", notes: "No onions, please", items: [{ item_id: "tea", variant: "Regular", quantity: 2 }] });
+  expect(container.querySelector('[data-testid="checkout-signin-modal"]')).toBeNull();
+  expect(container.textContent).toContain("ORD-1");
+  expect(sessionStorage.getItem("amp_cart_store-a_guest")).toBeNull();
+});
+
+test("guest room dates, guests and notes survive sign-in and submit the same booking", async () => {
+  mockProfile = null;
+  const room = { ...item, id: "room", name: "Deluxe Room", service_kind: "room", variants: [], max_guests: 4 };
+  const value = { ...store, menu: { items: [room] } };
+  await act(async () => root.render(<QueryClientProvider client={client}><ServiceProvider store={value} qrCode="TABLE1"><ItemServiceAction item={room} store={value} /></ServiceProvider></QueryClientProvider>));
+  await settle(); await click(button("Request booking"));
+  const dates = container.querySelectorAll('input[type="date"]');
+  await setField(dates[0], "2030-04-10"); await setField(dates[1], "2030-04-12");
+  await setField(container.querySelector('input[type="number"]'), "3");
+  await setField(container.querySelector("textarea"), "Late check-in");
+  await click(button("Send booking request"));
+  mockRefreshProfile.mockImplementation(async () => { mockProfile = customer; return { data: customer }; });
+  await click(container.querySelector('[data-testid="google-login-btn"]')); await settle();
+  const sent = api.post.mock.calls.filter(([url]) => url.endsWith("service-requests"));
+  expect(sent).toHaveLength(1);
+  expect(sent[0][1]).toMatchObject({ kind: "room", check_in: "2030-04-10", check_out: "2030-04-12", guests: 3, notes: "Late check-in", items: [{ item_id: "room", variant: "", quantity: 1 }] });
+});
+
+test("cancelling sign-in leaves the exact cart and notes open without submitting", async () => {
+  mockProfile = null; await render(); await click(button("Add")); await click(button("View cart"));
+  await setField(container.querySelector("textarea"), "Keep this draft");
+  await click(button("Place order")); await click(button("Cancel sign-in"));
+  expect(container.querySelector('[data-testid="checkout-signin-modal"]')).toBeNull();
+  expect(container.querySelector("textarea").value).toBe("Keep this draft");
+  expect(container.querySelector('[role="dialog"] [aria-label="Tea quantity"] span').textContent).toBe("1");
+  expect(api.post.mock.calls.filter(([url]) => url.endsWith("service-requests"))).toHaveLength(0);
+});
+
+test("an incomplete signed-in profile keeps checkout open to collect the missing phone", async () => {
+  mockProfile = null; await render(); await click(button("Add")); await click(button("View cart"));
+  await click(button("Place order"));
+  mockRefreshProfile.mockImplementation(async () => { mockProfile = { ...customer, phone: "" }; return { data: mockProfile }; });
+  await click(container.querySelector('[data-testid="google-login-btn"]')); await settle();
+  expect(container.querySelector('[data-testid="checkout-signin-modal"]')).toBeNull();
+  expect(container.querySelector('input[type="tel"]').value).toBe("");
+  expect(api.post.mock.calls.filter(([url]) => url.endsWith("service-requests"))).toHaveLength(0);
+  await setField(container.querySelector('input[type="tel"]'), "9876543210");
+  await click(button("Place order")); await settle();
+  expect(api.post.mock.calls.filter(([url]) => url.endsWith("service-requests"))).toHaveLength(1);
+});
+
+test("guest cart transfers into the account cart and logout rotates private visit ownership", async () => {
+  mockProfile = null; await render(); await click(button("Add"));
+  const guestVisit = sessionStorage.getItem("amp_visit_store-a_guest");
+  sessionStorage.setItem("amp_cart_store-a_customer-a", JSON.stringify([{ key: "tea:Large", item_id: "tea", variant: "Large", quantity: 2 }]));
+  mockProfile = customer; await render();
+  expect(JSON.parse(sessionStorage.getItem("amp_cart_store-a_customer-a"))).toEqual(expect.arrayContaining([expect.objectContaining({ variant: "Regular", quantity: 1 }), expect.objectContaining({ variant: "Large", quantity: 2 })]));
+  expect(sessionStorage.getItem("amp_visit_store-a_customer-a")).toBe(guestVisit);
+  expect(sessionStorage.getItem("amp_visit_store-a_guest")).toBeNull();
+  mockProfile = null; await render();
+  expect(button("View cart")).toBeUndefined();
+  expect(sessionStorage.getItem("amp_visit_store-a_guest")).not.toBe(guestVisit);
+});
+
+test("My orders appears only for active requests and disappears once they finish", async () => {
+  await render(); expect(button("My orders")).toBeUndefined();
+  requests.push({ id: "active-order", kind: "order", status: "requested", items: [] });
+  await act(async () => client.invalidateQueries({ queryKey: ["service-tracking", store.slug] })); await settle();
+  expect(button("My orders")).toBeTruthy();
+  requests[0].status = "delivered";
+  await act(async () => client.invalidateQueries({ queryKey: ["service-tracking", store.slug] })); await settle();
+  expect(button("My orders")).toBeUndefined();
+});
+
+test("Account history lists completed requests without opening a history tab in active tracking", async () => {
+  requests.push({ id: "past-order", number: "ORD-PAST", receipt_token: "past", kind: "order", status: "delivered", items: [{ name: "Tea", quantity: 1 }], total: 10 });
+  await act(async () => root.render(<QueryClientProvider client={client}><ServiceProvider store={store}><ServiceHistory /></ServiceProvider></QueryClientProvider>));
+  await settle();
+  expect(container.querySelector('[data-testid="account-service-history"]')).not.toBeNull();
+  expect(container.textContent).toContain("Previous orders and bookings");
+  expect(container.textContent).not.toContain("Tea");
+  expect(container.querySelector('[data-testid="account-history-toggle"]').getAttribute("aria-haspopup")).toBe("dialog");
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+  await click(container.querySelector('[data-testid="account-history-toggle"]'));
+  expect(container.querySelector('[data-testid="history-group-order"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="history-group-room"]')).toBeNull();
+  expect(container.textContent).toContain("Tea");
+  expect(container.textContent).toContain("Delivered");
+  expect(container.textContent).toContain("INR 10");
+  expect(container.querySelector('[aria-label="Order progress"]')).toBeNull();
+  expect(api.post.mock.calls.some(([url, body]) => url.endsWith("service-tracking") && body.history === true)).toBe(true);
+  expect(container.textContent).not.toContain("Current visit");
+});
+
+
+test("Account hides the entire history box when no past requests exist", async () => {
+  await act(async () => root.render(<QueryClientProvider client={client}><ServiceProvider store={store}><ServiceHistory /></ServiceProvider></QueryClientProvider>));
+  await settle();
+  expect(container.querySelector('[data-testid="account-service-history"]')).toBeNull();
+  expect(container.textContent).not.toContain("Previous orders and bookings");
+});
+
+test("history rows show only name, price and status and open the selected request details", async () => {
+  requests.push(
+    { id: "past-order", number: "ORD-PAST", receipt_token: "food-receipt-a", kind: "order", status: "delivered", created_at: "2030-04-10T12:00:00Z", updated_at: "2030-04-10T13:00:00Z", name: "Customer A", phone: "1234567890", email: "a@example.com", notes: "No onions", table: "Table 1", items: [{ name: "Tea", variant: "Large", quantity: 2, unit_price: 10, subtotal: 20 }], total: 20 },
+    { id: "past-room", number: "ROOM-PAST", receipt_token: "room-receipt-b", kind: "room", status: "cancelled", created_at: "2030-04-11T12:00:00Z", check_in: "2030-04-15", check_out: "2030-04-17", guests: 2, nights: 2, items: [{ name: "Deluxe Room", quantity: 1, subtotal: 7500 }], total: 7500 }
+  );
+  await act(async () => root.render(<QueryClientProvider client={client}><ServiceProvider store={store}><ServiceHistory /></ServiceProvider></QueryClientProvider>));
+  await settle();
+  expect(container.querySelector('[data-testid="history-request-past-order"]')).toBeNull();
+  await click(container.querySelector('[data-testid="account-history-toggle"]'));
+  expect(container.querySelector('[data-testid="history-group-order"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="history-group-room"]')).not.toBeNull();
+  const order = container.querySelector('[data-testid="history-request-past-order"]');
+  expect(order.textContent).toBe("TeaINR 20Delivered");
+  expect(container.querySelector('[data-testid="history-request-past-room"]').textContent).toBe("Deluxe RoomINR 7500Cancelled");
+  expect(container.querySelector('[data-testid="account-history-dialog"]')).not.toBeNull();
+  expect(container.textContent).not.toContain("No onions");
+  await click(order); await settle();
+  expect(container.querySelector('[data-testid="account-history-dialog"]')).toBeNull();
+  let dialog = container.querySelector('[role="dialog"]');
+  expect(dialog.textContent).toContain("ORD-PAST");
+  expect(dialog.textContent).toContain("2030-04-10T12:00:00Z");
+  expect(dialog.textContent).toContain("Customer A");
+  expect(dialog.textContent).toContain("No onions");
+  expect(dialog.textContent).toContain("Large");
+  expect(dialog.textContent).not.toContain("ROOM-PAST");
+  await click(button("Continue ordering"));
+  await click(container.querySelector('[data-testid="account-history-toggle"]'));
+  await click(container.querySelector('[data-testid="history-request-past-room"]')); await settle();
+  dialog = container.querySelector('[role="dialog"]');
+  expect(dialog.textContent).toContain("ROOM-PAST");
+  expect(dialog.textContent).toContain("2030-04-15");
+  expect(dialog.textContent).toContain("2030-04-17");
+  expect(dialog.textContent).toContain("2 guests");
+  expect(dialog.textContent).not.toContain("ORD-PAST");
 });

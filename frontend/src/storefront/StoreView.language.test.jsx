@@ -96,8 +96,8 @@ test("other storefront pages stay English and have no review language selector",
   expect(node("customer-lang-pill")).toBeNull(); expect(node("item-card-service").textContent).toContain("Hair treatment");
   await click("store-tab-explore");
   expect(node("explore-search").placeholder).toBe("Search"); expect(node("item-card-service").textContent).toContain("Hair treatment"); expect(node("customer-lang-pill")).toBeNull();
-  await click("store-tab-account"); expect(node("account-view").textContent).toBe("Account Notifications"); expect(node("account-view").lang).toBe("en");
-  await click("store-tab-rewards"); expect(node("rewards-view").textContent).toBe("Rewards Offers"); expect(node("rewards-view").lang).toBe("en");
+  await click("store-tab-account"); expect(node("service-bar")).toBeNull(); expect(node("account-view").textContent).toBe("Account Notifications"); expect(node("account-view").lang).toBe("en");
+  await click("store-tab-rewards"); expect(node("service-bar")).toBeNull(); expect(node("rewards-view").textContent).toBe("Rewards Offers"); expect(node("rewards-view").lang).toBe("en");
   await click("header-info-btn"); expect(node("store-directions-btn").textContent).toContain("Get directions"); expect(node("customer-lang-pill")).toBeNull();
   await click("store-tab-review"); await openLanguages(); expect(node("customer-lang-gu").getAttribute("aria-checked")).toBe("true");
 });
