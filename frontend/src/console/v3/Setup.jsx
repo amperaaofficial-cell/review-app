@@ -757,6 +757,7 @@ export function GoogleBusiness({ storeId }) {
 }
 
 export function Team({ storeId }) {
+  const [editingStaff, setEditingStaff] = useState(null);
   const q = useQuery({
     queryKey: ["team", storeId],
     queryFn: () => get(`/stores/${storeId}/team`),
@@ -767,7 +768,7 @@ export function Team({ storeId }) {
         <div>
           {p.can("team", "manage") &&
             ["owner", "super_admin"].includes(p.data?.role) && (
-              <ServiceTeamForm storeId={storeId} onSaved={() => q.refetch()} />
+              <ServiceTeamForm key={editingStaff?.user_id || "new"} storeId={storeId} member={editingStaff} onSaved={() => { setEditingStaff(null); q.refetch(); }} />
             )}
           <TableWrap>
             <table className="tbl" data-testid="team-table">
@@ -814,6 +815,7 @@ export function Team({ storeId }) {
                             .filter(([, enabled]) => enabled)
                             .map(([k]) => k.replace(/_/g, " "))
                             .join(", ") || "No service access"}
+                      {m.role === "staff" && p.can("team", "manage") && ["owner", "super_admin"].includes(p.data?.role) && <button className="btn-outline btn-sm ml-2" onClick={() => setEditingStaff(m)}>Edit access</button>}
                     </td>
                   </tr>
                 ))}

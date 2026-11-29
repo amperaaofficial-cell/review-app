@@ -1,3 +1,4 @@
+import OrderingControls from "@/console/OrderingControls";
 import { useRef, useState } from "react";
 import { QRCodeCanvas, QRCodeSVG } from "qrcode.react";
 import { Download, Printer, QrCode } from "lucide-react";
@@ -165,6 +166,7 @@ export default function QrCodes({ store, isSuper }) {
           </div>
         )}
       </div>
+      {store.features?.menu_catalog && <OrderingControls storeId={store.id} />}
       {store.features?.ordering && (
         <div className="space-y-3">
           <h2 className="font-bold">Table QR codes</h2>

@@ -367,15 +367,11 @@ export default function AccountView({ store, t, go, preview }) {
     qc.clear();
     qc.setQueryData(["me"], null);
   };
-  const del = async () => {
-    if (!window.confirm(t("deleteAccount") + "?")) return;
-    try {
-      await api.delete("/auth/account");
-      qc.clear();
-      qc.setQueryData(["me"], null);
-    } catch (e) {
-      toast.error(errMsg(e));
-    }
+  const assistance = async () => {
+    const message = window.prompt("Describe your account assistance, closure or privacy request:");
+    if (!message || message.trim().length < 3) return;
+    try { await api.post("/auth/account-assistance", { message, kind: "assistance" }); toast.success("Your request has been sent to support."); }
+    catch (e) { toast.error(errMsg(e)); }
   };
   return (
     <section className="px-4 space-y-4" data-testid="account-section">
@@ -403,11 +399,11 @@ export default function AccountView({ store, t, go, preview }) {
       </button>
       {me.data.role === "customer" && (
         <button
-          onClick={del}
+          onClick={assistance}
           className="block mx-auto text-xs text-[#B91C1C] underline"
-          data-testid="account-delete-btn"
+          data-testid="account-assistance-btn"
         >
-          {t("deleteAccount")}
+          Contact Support for Account Assistance
         </button>
       )}
       <p className="sr-only">{storeUrl(store.slug)}</p>

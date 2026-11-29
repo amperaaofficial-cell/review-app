@@ -27,13 +27,18 @@ def report_dates(store, period, start=None, end=None, clock=None):
     }}, start.isoformat(), end.isoformat()
 
 
-def report_pipeline(scope, tz, page=1, search="", status="all"):
+def report_pipeline(scope, tz, page=1, search="", status="all", size=20, sort="newest", table="", customer=""):
+    size = min(max(size, 1), 100)
     # Aggregate the entire date scope before paginating rows. Payments are the
     # current net receipts against requests created in the selected period.
     fields = {"count": {"$sum": 1}, "value": {"$sum": "$charge"},
               "original": {"$sum": "$quote"}, "paid": {"$sum": "$paid"},
               "due": {"$sum": "$due"}, "refund": {"$sum": "$refund"}}
     row_scope = {}
+    if table.strip():
+        row_scope["table"] = {"$regex": re.escape(table.strip()), "$options": "i"}
+    if customer.strip():
+        row_scope["name"] = {"$regex": re.escape(customer.strip()), "$options": "i"}
     if status != "all":
         row_scope["status"] = status
     if search.strip():
@@ -49,8 +54,8 @@ def report_pipeline(scope, tz, page=1, search="", status="all"):
         {"$facet": {
             "stats": [{"$group": {"_id": "$status", **fields}}],
             "daily": [{"$group": {"_id": {"$dateToString": {"format": "%Y-%m-%d", "date": "$created_at", "timezone": tz}}, **fields}}, {"$sort": {"_id": -1}}],
-            "items": [{"$match": row_scope}, {"$sort": {"created_at": -1, "_id": -1}}, {"$skip": (page - 1) * 30}, {"$limit": 30},
-                      {"$project": {"receipt_token": 0, "request_key": 0, "charge": 0, "quote": 0, "paid": 0, "due": 0, "refund": 0}}],
+            "items": [{"$match": row_scope}, {"$sort": {"created_at": 1 if sort == "oldest" else -1, "_id": 1 if sort == "oldest" else -1}}, {"$skip": (page - 1) * size}, {"$limit": size},
+                      {"$project": {"receipt_token": 0, "request_key": 0, "visit_hash": 0, "charge": 0, "quote": 0, "paid": 0, "due": 0, "refund": 0}}],
             "matched": [{"$match": row_scope}, {"$count": "count"}],
         }},
     ]

@@ -21,6 +21,7 @@ import {
   Badge,
   TableWrap,
 } from "@/console/kit";
+import { money } from "@/storefront/hooks";
 import { MediaInput } from "@/console/MediaInput";
 
 const BLANK = {
@@ -424,7 +425,7 @@ export default function MenuManager({ storeId, store }) {
                         </td>
                         <td className="whitespace-nowrap">
                           {it.price != null
-                            ? `${store.currency || ""}${it.price}`
+                            ? money(store, it.price)
                             : "—"}
                         </td>
                         <td className="whitespace-nowrap space-x-1">

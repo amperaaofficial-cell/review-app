@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, BellOff, Volume2, ShoppingBag, CalendarCheck } from "lucide-react";
 import { toast } from "sonner";
 import { api, get, API_BASE, errMsg, fmtDateTime } from "@/lib/api";
 import { Guard, usePerms, run } from "@/console/v3/kitv3";
 import { useServiceAlarm } from "@/console/useServiceAlarm";
 import ServiceBilling, { billingAmounts } from "@/console/ServiceBilling";
-import { Empty, Stat, Modal, Pager } from "@/console/kit";
-import { money } from "@/storefront/hooks";
+import { Empty, Stat, Modal } from "@/console/kit";
+import { money, currencySymbol, useMe } from "@/storefront/hooks";
 
 const title = (s) => s.replace(/_/g, " ");
 
@@ -25,8 +25,9 @@ export function LiveServiceNotifications({ storeId }) {
   );
   const ordersAllowed = p.can("orders");
   const roomsAllowed = p.can("room_bookings");
-  const enabled = ordersAllowed || roomsAllowed;
-  const alarm = useServiceAlarm(storeId, enabled);
+  const { data: user } = useMe();
+  const enabled = (ordersAllowed || roomsAllowed) && !!user?.id;
+  const alarm = useServiceAlarm(storeId, enabled, user?.id);
   const { enqueue, stop } = alarm;
   const previous = useRef({ storeId, statuses: null });
   useEffect(() => {
@@ -70,6 +71,8 @@ export function LiveServiceNotifications({ storeId }) {
           qc.removeQueries({ queryKey: ["services", storeId, kind] });
           qc.removeQueries({ queryKey: ["service-report", storeId, kind] });
         }
+      qc.invalidateQueries({ queryKey: ["customer-contacts", storeId] });
+      qc.invalidateQueries({ queryKey: ["contact-detail", storeId] });
       const seen = previous.current.statuses;
       const statuses = new Map();
       const newAlerts = [];
@@ -86,7 +89,7 @@ export function LiveServiceNotifications({ storeId }) {
             const heading = cancelled
               ? (kind === "order" ? "Table order cancelled" : "Room booking cancelled")
               : (kind === "order" ? "New table order" : "New room booking");
-            const text = `${r.number} · ${r.table || r.items[0]?.name} · ${r.currency} ${r.total}`;
+            const text = `${r.number} · ${r.table || r.items[0]?.name} · ${money(r, r.total)}`;
             toast.success(
               heading,
               { description: text, duration: 10000 },
@@ -122,7 +125,7 @@ export function LiveServiceNotifications({ storeId }) {
       try {
         const kinds = [ordersAllowed && "order", roomsAllowed && "room"].filter(Boolean);
         const snapshots = await Promise.all(kinds.map(async (kind) => {
-          const response = await api.get(`/stores/${storeId}/service-requests`, { params: { kind } });
+          const response = await api.get(`/stores/${storeId}/service-requests`, { params: { kind, live: true } });
           return [kind, response.data];
         }));
         // Never let an older fallback response overwrite a newer stream event.
@@ -228,7 +231,9 @@ function Desk({ storeId, store, kind, canManage }) {
   const qc = useQueryClient();
   const [period, setPeriod] = useState("all");
   const [dates, setDates] = useState({ start: "", end: "" });
-  const [page, setPage] = useState(1);
+  const [sort, setSort] = useState("newest");
+  const [tableFilter, setTableFilter] = useState("");
+  const [customerFilter, setCustomerFilter] = useState("");
   const [status, setStatus] = useState("all");
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
@@ -236,20 +241,22 @@ function Desk({ storeId, store, kind, canManage }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const isRoom = kind === "room";
-  useEffect(() => { const timer = setTimeout(() => { setTerm(search); setPage(1); }, 300); return () => clearTimeout(timer); }, [search]);
+  useEffect(() => { const timer = setTimeout(() => { setTerm(search); setSelected(null); }, 300); return () => clearTimeout(timer); }, [search]);
   const validDates = period !== "custom" || (dates.start && dates.end && dates.start <= dates.end);
-  const q = useQuery({
-    queryKey: ["service-report", storeId, kind, period, dates.start, dates.end, page, status, term],
-    queryFn: () => get(`/stores/${storeId}/service-report`, { kind, period, page, status, search: term, ...(period === "custom" ? dates : {}) }),
+  const q = useInfiniteQuery({
+    queryKey: ["service-report", storeId, kind, period, dates.start, dates.end, status, term, sort, tableFilter, customerFilter],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => get(`/stores/${storeId}/service-report`, { kind, period, page: pageParam, status, sort, table: tableFilter, customer: customerFilter, search: term, ...(period === "custom" ? dates : {}) }),
+    getNextPageParam: (last, pages) => pages.reduce((n, page) => n + page.items.length, 0) < last.matched ? pages.length + 1 : undefined,
     enabled: !!validDates,
     refetchInterval: 15000,
   });
-  const d = q.data;
+  const d = q.data?.pages[0];
   const stats = d?.stats || [];
   const sum = (key, predicate = () => true) => stats.filter(predicate).reduce((n, x) => n + (x[key] || 0), 0);
   const completed = isRoom ? "completed" : "delivered";
   const active = sum("count", (x) => ![completed, "cancelled", "declined"].includes(x._id));
-  const rows = d?.items || [];
+  const rows = [...new Map((q.data?.pages || []).flatMap((page) => page.items).map((r) => [r.id, r])).values()];
   const current = rows.find((r) => r.id === selected);
   const refresh = async (notify = true) => {
     await Promise.all([
@@ -266,7 +273,7 @@ function Desk({ storeId, store, kind, canManage }) {
     } catch (e) { toast.error(errMsg(e)); await refresh(false); }
     finally { setBusy(false); }
   };
-  const changePeriod = (value) => { setPeriod(value); setPage(1); setSelected(null); };
+  const changePeriod = (value) => { setPeriod(value); setSelected(null); };
   const exportReport = () => {
     const data = [["Date", "Requests", "Original quote", "Charge", "Net paid", "Balance due", "Refund due"],
       ...(d?.daily || []).map((r) => [r._id, r.count, r.original, r.value, r.paid, r.due, r.refund])];
@@ -284,7 +291,7 @@ function Desk({ storeId, store, kind, canManage }) {
           <button key={value} aria-pressed={period === value} className={`px-3 py-2 rounded-md text-xs font-semibold ${period === value ? "bg-white text-blue-700 shadow-sm" : "text-slate-600"}`} onClick={() => changePeriod(value)}>{label}</button>)}
       </div>
       {period === "custom" && <div className="flex flex-wrap gap-3 w-full">
-        {[["start", "From"], ["end", "Through"]].map(([key, label]) => <label key={key} className="text-xs font-semibold">{label}<input className="inp" type="date" value={dates[key]} onChange={(e) => { setDates({ ...dates, [key]: e.target.value }); setPage(1); setSelected(null); }} /></label>)}
+        {[["start", "From"], ["end", "Through"]].map(([key, label]) => <label key={key} className="text-xs font-semibold">{label}<input className="inp" type="date" value={dates[key]} onChange={(e) => { setDates({ ...dates, [key]: e.target.value }); setSelected(null); }} /></label>)}
         {!validDates && <p className="hint self-end">Choose a valid start and end date.</p>}
       </div>}
     </div>
@@ -303,7 +310,7 @@ function Desk({ storeId, store, kind, canManage }) {
       <details className="card overflow-hidden" data-testid="service-daily-report">
         <summary className="p-4 font-bold text-sm cursor-pointer">Daily report <span className="font-normal text-slate-500">| {d?.daily?.length || 0} {d?.daily?.length === 1 ? "day" : "days"} with requests</span></summary>
         <div className="px-4 pb-4"><div className="flex flex-wrap gap-3 justify-between items-center mb-3">
-          <p className="hint max-w-2xl">All requests created in this period, including their current charges and net payments. These are booking-date totals, not payment-date cash flow. All amounts in {store.currency || "INR"}.</p>
+          <p className="hint max-w-2xl">All requests created in this period, including their current charges and net payments. These are booking-date totals, not payment-date cash flow. All amounts in {currencySymbol(store)}.</p>
           <button className="btn-outline btn-sm" disabled={!d?.daily?.length} onClick={exportReport}>Export CSV</button></div>
           <div className="overflow-x-auto"><table className="tbl"><thead><tr>{["Date", "Requests", "Original quote", "Charges", "Net paid", "Due", "Refund due"].map((s) => <th key={s}>{s}</th>)}</tr></thead>
             <tbody>{(d?.daily || []).map((r) => <tr key={r._id}><td className="whitespace-nowrap">{r._id}</td><td>{r.count}</td>{[r.original, r.value, r.paid, r.due, r.refund].map((n, i) => <td key={i} className="whitespace-nowrap">{money(store, n)}</td>)}</tr>)}</tbody></table></div>
@@ -311,25 +318,34 @@ function Desk({ storeId, store, kind, canManage }) {
         </div>
       </details>
       <div className="card p-4 flex flex-wrap gap-3 items-end">
+        <label><span className="lbl">Sort</span><select className="inp" value={sort} onChange={(e) => setSort(e.target.value)}><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
+        {!isRoom && <label><span className="lbl">Table</span><input className="inp" maxLength={80} value={tableFilter} onChange={(e) => setTableFilter(e.target.value)} /></label>}
+        <label><span className="lbl">Customer</span><input className="inp" maxLength={80} value={customerFilter} onChange={(e) => setCustomerFilter(e.target.value)} /></label>
         <label className="flex-1 min-w-[180px]"><span className="lbl">Search {isRoom ? "booking, room or guest" : "order, table or customer"}</span><input className="inp" value={search} maxLength={120} onChange={(e) => setSearch(e.target.value)} placeholder="Number, name or phone" /></label>
-        <label><span className="lbl">Status</span><select className="inp capitalize" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); setSelected(null); }}><option value="all">All statuses</option>{Object.keys(d?.transitions || {}).map((x) => <option key={x} value={x}>{title(x)}</option>)}</select></label>
+        <label><span className="lbl">Status</span><select className="inp capitalize" value={status} onChange={(e) => { setStatus(e.target.value); setSelected(null); }}><option value="all">All statuses</option>{Object.keys(d?.transitions || {}).map((x) => <option key={x} value={x}>{title(x)}</option>)}</select></label>
       </div>
       {q.isLoading ? <div className="skel h-40" /> : !rows.length ? <div className="card"><Empty title="No matching requests" desc={isRoom ? "Room booking requests appear here automatically." : "Table QR orders appear here automatically."} /></div> :
-        <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">{rows.map((r) => { const b = billingAmounts(r); return <button key={r.id} className="card p-0 overflow-hidden text-left hover:shadow-md hover:border-blue-300 transition-all" onClick={() => { setSelected(r.id); setNote(""); }}>
-          <div className="p-4 border-b border-slate-100 flex justify-between items-center gap-2"><b className="text-sm">{r.number}</b><StatusPill status={r.status} /></div>
-          <div className="p-4 space-y-3"><p className="font-bold flex gap-2 items-center">{isRoom ? <CalendarCheck size={18} className="text-blue-600 shrink-0" /> : <ShoppingBag size={18} className="text-blue-600 shrink-0" />}{r.table || r.items[0]?.name}</p>
-            <p className="text-sm text-slate-600">{r.name} · {r.phone}</p>
-            {isRoom ? <div className="rounded-lg bg-slate-50 p-3 text-xs"><p className="font-semibold">{r.check_in} → {r.check_out}</p><p className="mt-1 text-slate-500">{r.nights} nights · {r.guests} guests</p></div> : <p className="text-xs text-slate-500 line-clamp-2">{r.items.map((i) => `${i.quantity} × ${i.name}`).join(" · ")}</p>}
-            <div className="flex justify-between text-sm"><span className="text-slate-500">Charge</span><b>{money(store, b.charge)}</b></div>
-            <div className="flex justify-between text-xs"><span className="text-emerald-700">Paid {money(store, b.paid)}</span><span className={b.refund ? "text-red-700" : "text-amber-700"}>{b.refund ? `Refund ${money(store, b.refund)}` : `Due ${money(store, b.due)}`}</span></div>
-          </div><div className="border-t border-slate-100 px-4 py-3 flex justify-between text-[11px] text-slate-500"><span>{fmtDateTime(r.created_at)}</span><span className="text-blue-700 font-semibold">View details &rarr;</span></div>
-        </button>; })}</div>}
-      <Pager page={page} total={d?.matched || 0} size={30} setPage={(value) => { setPage(value); setSelected(null); }} />
+        <div className="card overflow-hidden"><table className="service-table w-full text-sm"><thead className="bg-slate-50 text-xs text-left"><tr>
+          {(isRoom ? ["Booking", "Room / stay", "Customer", "Amount", "Status", "Actions"] : ["Order / date", "Table", "Customer", "Items", "Amount", "Payment", "Status", "Actions"]).map((x) => <th key={x} className="p-3">{x}</th>)}
+        </tr></thead><tbody>{rows.map((r) => { const b = billingAmounts(r); return <tr key={r.id} className="border-t border-slate-100">
+          <td data-label={isRoom ? "Booking" : "Order"} className="p-3"><b>{r.number}</b><small className="block text-slate-500">{fmtDateTime(r.created_at)}</small></td>
+          <td data-label={isRoom ? "Room / stay" : "Table"} className="p-3">{r.table || r.items[0]?.name}{isRoom && <small className="block">{r.check_in} to {r.check_out}<br />{r.nights} nights | {r.guests} guests</small>}</td>
+          <td data-label="Customer" className="p-3">{r.name}<a className="block text-xs text-blue-700" href={`tel:${r.phone}`}>{r.phone}</a></td>
+          {!isRoom && <td data-label="Items" className="p-3 text-xs">{r.items.map((x) => `${x.quantity} x ${x.name}${x.variant ? ` (${x.variant})` : ""}`).join(" | ")}</td>}
+          <td data-label="Amount" className="p-3 font-semibold">{money(store, b.charge)}{isRoom && <small className="block font-normal">Paid {money(store, b.paid)}</small>}</td>
+          {!isRoom && <td data-label="Payment" className="p-3 text-xs">{b.refund ? `Refund due ${money(store, b.refund)}` : b.due ? `Due ${money(store, b.due)}` : b.paid ? "Paid" : "No charge"}</td>}
+          <td data-label="Status" className="p-3"><StatusPill status={r.status} /></td>
+          <td data-label="Actions" className="p-3"><button className="btn-outline btn-sm" onClick={() => { setSelected(r.id); setNote(""); }}>View</button></td>
+        </tr>; })}</tbody></table></div>}
+      <div className="flex flex-wrap items-center gap-3 justify-between"><p className="hint">Loaded {rows.length} of {d?.matched || 0} matching requests</p>
+        {q.hasNextPage && <button className="btn-outline" disabled={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>{q.isFetchingNextPage ? "Loading..." : "Load 20 More"}</button>}
+      </div>
       <p className="hint">Reports cover every request in the date range. Search and status filter the list only. New requests update automatically.</p>
     </>}
     <Modal open={!!current} onClose={() => { if (!busy) setSelected(null); }} title={current?.number || "Request"} className="sm:max-w-2xl">
       {current && <div className="space-y-5">
         <div className="rounded-xl bg-slate-50 p-4 space-y-3"><div className="flex justify-between gap-3 items-start"><h3 className="font-bold">{current.table || current.items[0]?.name}</h3><StatusPill status={current.status} /></div>
+          <p className="hint">{fmtDateTime(current.created_at)}</p>
           <p className="text-sm">{current.name} · <a className="text-blue-700 underline" href={`tel:${current.phone}`}>{current.phone}</a></p>
           {current.check_in && <div className="grid grid-cols-3 gap-2 text-xs"><div><p className="text-slate-500">Arrival</p><b>{current.check_in}</b></div><div><p className="text-slate-500">Departure</p><b>{current.check_out}</b></div><div><p className="text-slate-500">Stay</p><b>{current.nights} nights · {current.guests} guests</b></div></div>}
         </div>
@@ -348,13 +364,16 @@ function Desk({ storeId, store, kind, canManage }) {
   </div>;
 }
 
-export function ServiceTeamForm({ storeId, onSaved }) {
+export function ServiceTeamForm({ storeId, onSaved, member }) {
+  const perms = usePerms(storeId);
   const [form, setForm] = useState({
     name: "",
     email: "",
     password: "",
     orders: false,
     room_bookings: false,
+    ordering_controls: false,
+    ...(member ? { name: member.name || "", email: member.email, ...member.service_permissions } : {}),
   });
   const [busy, setBusy] = useState(false);
   return (
@@ -364,7 +383,7 @@ export function ServiceTeamForm({ storeId, onSaved }) {
         e.preventDefault();
         setBusy(true);
         const r = await run(
-          () => api.post(`/stores/${storeId}/service-team`, form),
+          () => api.post(`/stores/${storeId}/service-team`, Object.fromEntries(Object.entries(form).filter(([k]) => k === "ordering_controls" ? perms.can("ordering_controls", "manage") : !k.startsWith("customers_") || perms.can("customers", k.slice(10))))),
           "Staff access saved",
         );
         setBusy(false);
@@ -375,6 +394,7 @@ export function ServiceTeamForm({ storeId, onSaved }) {
             password: "",
             orders: false,
             room_bookings: false,
+            ordering_controls: false,
           });
           onSaved();
         }
@@ -398,6 +418,7 @@ export function ServiceTeamForm({ storeId, onSaved }) {
               className="inp"
               type={type}
               required={k !== "password"}
+              disabled={!!member && k === "email"}
               autoComplete={k === "password" ? "new-password" : "off"}
               value={form[k]}
               onChange={(e) => setForm({ ...form, [k]: e.target.value })}
@@ -409,11 +430,13 @@ export function ServiceTeamForm({ storeId, onSaved }) {
         {[
           ["orders", "Handle table orders"],
           ["room_bookings", "Handle room bookings"],
+          ...(perms.can("ordering_controls", "manage") ? [["ordering_controls", "Manage ordering availability"]] : []),
+          ...["view", "create", "edit"].filter((a) => perms.can("customers", a)).map((a) => [`customers_${a}`, `${a === "create" ? "Add" : a === "edit" ? "Edit" : "View"} customer details`]),
         ].map(([k, l]) => (
           <label key={k} className="flex items-center gap-2">
             <input
               type="checkbox"
-              checked={form[k]}
+              checked={!!form[k]}
               onChange={(e) => setForm({ ...form, [k]: e.target.checked })}
             />
             {l}

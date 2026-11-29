@@ -19,6 +19,7 @@ from seed import ensure_indexes, seed_all
 import routes_auth, routes_public, routes_store, routes_super, routes_media, routes_v3_store, routes_v3_public, routes_v3_super
 import routes_cooldowns, routes_review_analytics
 from review_cooldowns import migrate_cooldowns
+import store_customers
 import routes_hospitality
 
 print("Boot: route modules loaded", flush=True)
@@ -51,7 +52,7 @@ async def csrf_origin_guard(request: Request, call_next):
 
 
 for r in (routes_auth.router, routes_public.router, routes_store.router, routes_super.router, routes_media.router,
-          routes_v3_store.router, routes_v3_public.router, routes_v3_super.router, routes_hospitality.router, routes_cooldowns.router, routes_review_analytics.router):
+          routes_v3_store.router, routes_v3_public.router, routes_v3_super.router, routes_hospitality.router, store_customers.router, routes_cooldowns.router, routes_review_analytics.router):
     app.include_router(r)
 
 

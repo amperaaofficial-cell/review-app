@@ -4,11 +4,11 @@ import secrets
 from datetime import timedelta
 from typing import Optional
 from fastapi import APIRouter, Request, Response, Depends, HTTPException
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
 from core import (db, now, ser, hash_password, verify_password, set_auth_cookies, clear_auth_cookies,
-                  current_user, decode, oid, rate_limit, client_ip, audit)
+                  current_user, decode, oid, rate_limit, client_ip, audit, normalize_phone)
 
 router = APIRouter(prefix="/api/auth")
 
@@ -221,25 +221,39 @@ class ProfileIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     phone: Optional[str] = Field(default="", max_length=30)
 
+    @field_validator("phone")
+    @classmethod
+    def valid_phone(cls, value):
+        normalize_phone(value, allow_empty=True)
+        return (value or "").strip()
+
 
 @router.patch("/profile")
 async def profile(body: ProfileIn, user: dict = Depends(current_user)):
-    await db.users.update_one({"_id": user["_id"]}, {"$set": {"name": body.name.strip(), "phone": body.phone}})
+    await db.users.update_one({"_id": user["_id"]}, {"$set": {"name": body.name.strip(), "phone": body.phone, "normalized_phone": normalize_phone(body.phone, allow_empty=True)}})
     return {"ok": True}
+
+
+class AssistanceIn(BaseModel):
+    message: str = Field(min_length=3, max_length=1000)
+    kind: str = Field(default="assistance", pattern="^(assistance|closure|privacy)$")
+
+
+@router.post("/account-assistance")
+async def account_assistance(body: AssistanceIn, request: Request, user: dict = Depends(current_user)):
+    if user["role"] != "customer":
+        raise HTTPException(403, "Please use a customer account")
+    await rate_limit(f"account-assistance:{user['_id']}", 5, 3600)
+    result = await db.notifications.insert_one({"customer_id": user["_id"], "type": "account_assistance", "kind": body.kind,
+        "status": "pending", "title": "Account assistance requested", "body": body.message.strip(),
+        "read": False, "created_at": now(), "updated_at": now()})
+    await audit(user, "account.assistance_request", "notification", result.inserted_id, request=request)
+    return {"ok": True, "id": str(result.inserted_id)}
 
 
 @router.delete("/account")
-async def delete_account(request: Request, response: Response, user: dict = Depends(current_user)):
-    if user["role"] != "customer":
-        raise HTTPException(403, "Only customer accounts can be deleted here")
-    q = {"customer_id": user["_id"]}
-    for coll in ("customer_prefs", "favorites", "customer_collections", "notifications"):
-        await db[coll].delete_many(q)
-    await db.users.update_one({"_id": user["_id"]}, {"$set": {"active": False, "email": f"deleted-{user['_id']}@deleted.local", "name": "Deleted user",
-                                                            "password_hash": "", "deleted_at": now()}, "$unset": {"google_sub": ""}, "$inc": {"token_version": 1}})
-    clear_auth_cookies(response)
-    await audit(user, "account.delete", "user", user["_id"], request=request)
-    return {"ok": True}
+async def delete_account(user: dict = Depends(current_user)):
+    raise HTTPException(409, "Please submit an account assistance, closure or privacy request from Account.")
 
 
 @router.post("/change-password")

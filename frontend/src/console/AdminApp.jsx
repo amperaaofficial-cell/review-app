@@ -1,3 +1,4 @@
+import OrderingControls from "@/console/OrderingControls";
 import { useState } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import {
@@ -37,6 +38,7 @@ import StampsManager from "@/console/StampsManager";
 import StoreReviews from "@/console/StoreReviews";
 import Account from "@/console/Account";
 import { fmtDate } from "@/lib/api";
+import Customers from "@/console/Customers";
 import ServiceDesk, { LiveServiceNotifications } from "@/console/ServiceDesk";
 import { usePerms } from "@/console/v3/kitv3";
 import Catalogs from "@/console/v3/Catalogs";
@@ -58,6 +60,8 @@ import {
 } from "@/console/v3/Setup";
 
 const V3 = [
+  ["ordering-controls", "Ordering availability", BookOpen, "menu_catalog", OrderingControls, "Control new requests for the store and each table QR."],
+  ["customers", "Customers", Users, null, Customers, "Store customer contacts, orders and room booking history."],
   [
     "orders",
     "Table orders",
@@ -321,8 +325,10 @@ function Inner() {
       if (isStaff) {
         if (["dashboard", "account"].includes(item.id)) return true;
         const module = {
+          "ordering-controls": "ordering_controls",
           orders: "orders",
           "room-bookings": "room_bookings",
+          customers: "customers",
           stamps: "loyalty",
           loyalty: "points",
           feedback: "feedback",
@@ -331,6 +337,8 @@ function Inner() {
         }[item.id];
         return !!module && perms.can(module);
       }
+      if (item.id === "ordering-controls") return perms.can("ordering_controls");
+      if (item.id === "customers") return perms.can("customers");
       return item.id === "orders"
         ? perms.can("orders")
         : item.id === "room-bookings"
@@ -395,6 +403,8 @@ function Inner() {
                     <ServiceDesk storeId={storeId} store={s} />
                   ) : perms.can("room_bookings") ? (
                     <ServiceDesk storeId={storeId} store={s} kind="room" />
+                  ) : perms.can("ordering_controls") ? (
+                    <OrderingControls storeId={storeId} />
                   ) : (
                     <Empty
                       title="No service access assigned"

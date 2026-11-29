@@ -19,6 +19,7 @@ import {
 import { AuthProvider, RequireRole } from "@/lib/auth";
 import { Shell } from "@/console/Shell";
 import StoreReviewAlertBadge from "@/console/super/StoreReviewAlertBadge";
+import Customers from "@/console/Customers";
 import Account from "@/console/Account";
 import ReviewAnalytics from "@/console/super/ReviewAnalytics";
 import Cooldowns from "@/console/super/Cooldowns";
@@ -42,6 +43,7 @@ import {
 } from "@/console/super/V3";
 
 const ITEMS = [
+  { id: "customers", to: "/super/customers", label: "Customers", icon: UserCog },
   {
     id: "dashboard",
     to: "/super",
@@ -120,6 +122,7 @@ export default function SuperApp() {
             <Route path="stores/new" element={<NewStore />} />
             <Route path="stores/:id/*" element={<StoreDetail />} />
             <Route path="templates" element={<Templates />} />
+            <Route path="customers" element={<Customers global />} />
             <Route path="control" element={<StoreControl />} />
             <Route path="plans" element={<Plans />} />
             <Route path="topics" element={<Topics />} />
