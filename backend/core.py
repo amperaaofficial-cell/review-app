@@ -28,14 +28,24 @@ MODULES = {"profile": None, "branding": None, "languages": None, "reviews": "rev
            "points": "points", "rewards": "rewards", "feedback": "feedback", "offers": "offers",
            "marketing": "campaigns", "qr": "qr_codes", "analytics": "analytics", "customers": None, "team": None,
            "subscription": None, "domains": "custom_domain", "notifications": "notifications", "sharing": None,
-           "bookings": "bookings", "orders": "ordering", "room_bookings": "room_bookings", "business_profile": "google_business", "widgets": "widgets"}
+           "ordering_controls": "menu_catalog", "bookings": "bookings", "orders": "ordering", "room_bookings": "room_bookings", "business_profile": "google_business", "widgets": "widgets"}
 LEGACY_PERM = {"profile": "edit_profile", "branding": "edit_branding", "menu": "manage_menu", "catalogs": "manage_menu",
                "loyalty": "manage_stamps", "rewards": "manage_stamps"}
-STAFF_MODULES = {"loyalty", "points", "rewards", "feedback", "bookings", "offers", "customers", "orders", "room_bookings"}
+STAFF_MODULES = {"loyalty", "points", "rewards", "feedback", "bookings", "offers", "customers", "orders", "room_bookings", "ordering_controls"}
 DEFAULT_FEATURES = {f: f in ("reviews", "qr_codes", "social_links", "analytics") for f in FEATURES}
 OWNER_PERMS = ["edit_profile", "edit_branding", "edit_social", "manage_menu", "manage_stamps"]
 DEFAULT_OWNER_PERMS = {p: True for p in OWNER_PERMS}
 _ph = PasswordHasher()
+
+
+def normalize_phone(value: str, allow_empty=False) -> str:
+    value = (value or "").strip()
+    if not value and allow_empty:
+        return ""
+    digits = re.sub(r"\D", "", value)
+    if not re.fullmatch(r"\+?[0-9() .-]+", value) or not 6 <= len(digits) <= 20:
+        raise ValueError("Enter a valid phone number with 6 to 20 digits")
+    return digits
 
 
 def now():
@@ -276,9 +286,9 @@ async def authorize(store_id: str, user: dict, module: str, action: str = "view"
     ok, why = perm_allowed(store, role, module, action)
     if not ok:
         raise HTTPException(403, why)
-    if role == "staff" and module in ("orders", "room_bookings"):
+    if role == "staff" and module in ("orders", "room_bookings", "customers", "ordering_controls"):
         membership = await db.store_memberships.find_one({"store_id": store["_id"], "user_id": user["_id"]})
-        if not (membership or {}).get("service_permissions", {}).get(module, False):
+        if not (membership or {}).get("service_permissions", {}).get(f"customers_{action}" if module == "customers" else module, False):
             raise HTTPException(403, "This service permission has not been assigned to you")
     return store
 
@@ -288,7 +298,10 @@ async def effective_perms(store: dict, user: dict) -> dict:
     perms = {m: {a: perm_allowed(store, role, m, a)[0] for a in ACTIONS} for m in MODULES}
     if role == "staff":
         membership = await db.store_memberships.find_one({"store_id": store["_id"], "user_id": user["_id"]})
-        for module in ("orders", "room_bookings"):
+        for action in ACTIONS:
+            if not (membership or {}).get("service_permissions", {}).get(f"customers_{action}", False):
+                perms["customers"][action] = False
+        for module in ("orders", "room_bookings", "ordering_controls"):
             if not (membership or {}).get("service_permissions", {}).get(module, False):
                 perms[module] = {a: False for a in ACTIONS}
     return {"role": role, "subscription": sub_state(store), "perms": perms}

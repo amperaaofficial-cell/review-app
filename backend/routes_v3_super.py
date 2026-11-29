@@ -146,10 +146,10 @@ async def invoice_html(store_id: str, iid: str, user: dict = Depends(staff)):
         raise HTTPException(404, "Invoice not found")
     from html import escape as e
     return HTMLResponse(f"""<html><head><title>{e(i['number'])}</title><style>body{{font-family:sans-serif;max-width:640px;margin:40px auto;color:#0F172A}}td{{padding:6px 0}}</style></head>
-<body><h2>Amperaa Technology Solutions</h2><p>Invoice <b>{e(i['number'])}</b> · {i['created_at']:%d %b %Y}</p><hr/>
+<body><h2>Amperaa — Technology And Brand Solutions</h2><p>Invoice <b>{e(i['number'])}</b> · {i['created_at']:%d %b %Y}</p><hr/>
 <p>Billed to: <b>{e(store['name'])}</b></p><table><tr><td>Plan</td><td>{e(str(i.get('plan') or '-'))} ({e(str(i.get('cycle') or '-'))})</td></tr>
 <tr><td>Amount</td><td><b>{e(i['currency'])} {i['amount']:,.2f}</b></td></tr><tr><td>Status</td><td>{e(i['status'])}</td></tr>
-<tr><td>Method</td><td>{e(i['method'])} {e(i.get('reference') or '')}</td></tr></table><p style="margin-top:40px;font-size:12px;color:#64748B">https://amperaa.com</p>
+<tr><td>Method</td><td>{e(i['method'])} {e(i.get('reference') or '')}</td></tr></table><p style="margin-top:40px;font-size:12px"><a href="https://amperaa.com" style="color:#64748B;text-decoration:none">https://amperaa.com</a></p>
 <script>window.print()</script></body></html>""")
 
 

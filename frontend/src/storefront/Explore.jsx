@@ -1,21 +1,16 @@
+import whatsAppLogo from "@/assets/whatsapp.svg";
 import { useState, useEffect, useMemo } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
-  Heart,
   Share2,
-  MessageCircle,
   X,
   Search,
   Expand,
 } from "lucide-react";
-import { toast } from "sonner";
-import { api, errMsg } from "@/lib/api";
 import { tr } from "@/storefront/i18n";
 import { ItemCard } from "@/storefront/Home";
 import { ItemServiceAction } from "@/storefront/Hospitality";
 import {
-  useMe,
   shareLink,
   storeUrl,
   waLink,
@@ -191,48 +186,6 @@ function Viewer({ images, index, onClose }) {
   );
 }
 
-function FavButton({ store, it, t, preview }) {
-  const me = useMe(!preview);
-  const qc = useQueryClient();
-  const favs = useQuery({
-    queryKey: ["favs", store.slug],
-    queryFn: () =>
-      api.get(`/public/stores/${store.slug}/favorites`).then((r) => r.data),
-    enabled: !!me.data,
-  });
-  const saved = favs.data?.favorites?.some(
-    (f) => f.kind === "item" && f.ref_id === it.id,
-  );
-  if (!store.features?.favorites || preview) return null;
-  const toggle = async () => {
-    if (!me.data) return toast(t("signInToContinue"));
-    try {
-      await api.post(`/public/stores/${store.slug}/favorites`, {
-        kind: "item",
-        ref_id: it.id,
-        label: it.name,
-      });
-      qc.invalidateQueries({ queryKey: ["favs", store.slug] });
-    } catch (e) {
-      toast.error(errMsg(e));
-    }
-  };
-  return (
-    <button
-      onClick={toggle}
-      aria-label={t("saveFav")}
-      aria-pressed={!!saved}
-      data-testid="item-fav-btn"
-      className="h-11 w-11 grid place-items-center rounded-full bg-white border border-[#E6ECF5]"
-    >
-      <Heart
-        size={18}
-        className={saved ? "fill-[#EF4444] text-[#EF4444]" : ""}
-      />
-    </button>
-  );
-}
-
 export function ItemView({ store, t, lang, go, itemId, track, preview }) {
   const it = (store.menu?.items || []).find((x) => x.id === itemId);
   const images = useMemo(
@@ -340,7 +293,6 @@ export function ItemView({ store, t, lang, go, itemId, track, preview }) {
               </span>
             )}
           </div>
-          <FavButton store={store} it={it} t={t} preview={preview} />
         </div>
         {tr(it, "description", lang) && (
           <p className="text-sm text-[#475569] leading-relaxed whitespace-pre-line">
@@ -373,25 +325,35 @@ export function ItemView({ store, t, lang, go, itemId, track, preview }) {
             <b>{t("duration")}:</b> {it.duration}
           </p>
         )}
-        <ItemServiceAction item={it} store={store} />
-        <div className="grid grid-cols-2 gap-2">
+        {it.service_kind === "room" && <div className="text-sm"><p>Price per night | Maximum {it.max_guests || 2} guests</p>{it.facilities?.length > 0 && <p>Facilities: {it.facilities.join(", ")}</p>}<p className="hint">Availability is confirmed by the hotel after your request.</p></div>}
+
+        <ItemServiceAction key={it.id} item={it} store={store} leadingActions={
+          <div className="flex shrink-0 items-center gap-2" role="group" aria-label="Share this item">
           <button
             onClick={() => shareLink(url, name, t, track)}
-            className="btn-outline h-11 rounded-full"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#DFE7F2] bg-white text-[#0F172A] hover:border-[var(--brand)]"
+            type="button"
+            aria-label={t("share")}
+            title={t("share")}
             data-testid="item-share-btn"
           >
-            <Share2 /> {t("share")}
+            <Share2 size={18} aria-hidden="true" />
           </button>
           <a
-            href={waLink(url, name)}
+            href={waLink(url, `${store.name} | ${name} | ${money(store, it.discount_price ?? it.price)}${it.service_kind === "room" ? " per night" : ""}\n${it.description || ""}\n`)}
             target="_blank"
             rel="noopener noreferrer"
-            className="btn h-11 rounded-full bg-[#16A34A] text-white"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#16A34A] text-white"
+            aria-label="Share on WhatsApp"
+            title="Share on WhatsApp"
             data-testid="item-whatsapp-btn"
           >
-            <MessageCircle /> WhatsApp
+            <img src={whatsAppLogo} width={20} height={20} alt="" aria-hidden="true" />
           </a>
         </div>
+        } />
+        {(store.menu?.items || []).some((x) => x.id !== it.id && x.available && x.active !== false && (x.service_kind === "room") === (it.service_kind === "room")) && <section className="space-y-3"><h2 className="font-bold">{it.service_kind === "room" ? "More rooms" : "You may also like"}</h2><div className="grid grid-cols-2 gap-3">{(store.menu?.items || []).filter((x) => x.id !== it.id && x.available && x.active !== false && (x.service_kind === "room") === (it.service_kind === "room") && x.service_kind !== "display").sort((a, b) => Number(b.category_id === it.category_id) - Number(a.category_id === it.category_id)).slice(0, 4).map((x) => <ItemCard key={x.id} it={x} store={store} t={t} lang={lang} go={go} />)}</div></section>}
+
       </div>
       {view !== null && (
         <Viewer images={images} index={view} onClose={() => setView(null)} />

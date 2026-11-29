@@ -153,6 +153,15 @@ TEMPLATES = {
 
 
 async def ensure_indexes():
+    await db.service_requests.create_index([("store_id", 1), ("kind", 1), ("updated_at", -1)])
+    await db.store_customers.create_index([("store_id", 1), ("identity_key", 1)], unique=True)
+    await db.store_customers.create_index([("store_id", 1), ("updated_at", -1)])
+    await db.store_customers.create_index([("store_id", 1), ("normalized_phone", 1)])
+    await db.store_customers.create_index([("store_id", 1), ("normalized_email", 1)])
+    await db.service_requests.create_index([("store_id", 1), ("visit_hash", 1), ("created_at", -1)])
+    await db.service_requests.create_index([("store_id", 1), ("customer_id", 1), ("created_at", -1)])
+    await db.service_requests.create_index([("store_id", 1), ("store_customer_id", 1), ("created_at", -1)])
+    await db.service_requests.create_index([("store_id", 1), ("receipt_token", 1)])
     await db.service_requests.create_index([("store_id", 1), ("created_at", -1)])
     await db.service_requests.create_index([("store_id", 1), ("request_key", 1)], unique=True)
     await db.service_requests.create_index([("store_id", 1), ("number", 1)], unique=True)

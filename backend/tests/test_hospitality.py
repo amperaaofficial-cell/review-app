@@ -276,7 +276,8 @@ class HospitalityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pipeline[0]["$match"], scope)
         facets = pipeline[-1]["$facet"]
         self.assertNotIn({"$limit": 30}, facets["stats"])
-        self.assertIn({"$skip": 60}, facets["items"])
+        self.assertIn({"$skip": 40}, facets["items"])
+        self.assertIn({"$limit": 20}, facets["items"])
         self.assertEqual(facets["items"][0]["$match"]["status"], "confirmed")
         self.assertEqual(facets["items"][0]["$match"]["$or"][0]["number"]["$regex"], r"a\.\*")
         self.assertEqual(facets["daily"][0]["$group"]["_id"]["$dateToString"]["timezone"], "Asia/Kolkata")

@@ -61,4 +61,12 @@ export function pushRecent(slug, item) {
 }
 export const getRecent = (slug) => JSON.parse(localStorage.getItem(`amp_recent_${slug}`) || "[]");
 
-export const money = (store, v) => (v == null ? "" : `${store.currency || "₹"}${Number(v).toLocaleString()}`);
+export const currencySymbol = (store) => {
+  const currency = (store?.currency || "INR").trim();
+  return currency.toUpperCase() === "INR" || currency === "\u20b9" ? "\u20b9" : currency;
+};
+export const money = (store, v) => {
+  if (v == null) return "";
+  const symbol = currencySymbol(store);
+  return `${symbol}${Number(v).toLocaleString(symbol === "\u20b9" ? "en-IN" : undefined, { maximumFractionDigits: 2 })}`;
+};

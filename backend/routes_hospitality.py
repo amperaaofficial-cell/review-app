@@ -1,3 +1,4 @@
+from ordering_policy import service_flags
 """Table orders and item-specific room requests, scoped to store entitlements."""
 from qr_routing import effective_qr_kind
 from item_services import item_service_kind
@@ -5,18 +6,20 @@ from service_reporting import report_dates, report_pipeline
 import asyncio
 import json
 import secrets
+import hashlib
+from typing import Annotated
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Query
+from fastapi import APIRouter, Depends, HTTPException, Request, Query, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field, EmailStr, StrictBool, field_validator
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from core import (db, oid, now, ser, authorize, effective_perms, current_user,
-                  rate_limit, client_ip, audit, hash_password)
+                  rate_limit, client_ip, audit, hash_password, optional_user, normalize_phone)
 from routes_public import live_store
 
 router = APIRouter(prefix="/api")
@@ -29,6 +32,8 @@ TRANSITIONS = {
 
 
 def public_enabled(store, kind):
+    if store.get("ordering_enabled", True) is False:
+        raise HTTPException(403, "Ordering and booking requests are currently paused. Please contact the business.")
     f = store.get("features") or {}
     module = "orders" if kind == "order" else "room_bookings"
     feature = "ordering" if kind == "order" else "room_bookings"
@@ -53,12 +58,27 @@ class ServiceIn(BaseModel):
     request_key: str = Field(min_length=16, max_length=64, pattern=r"^[a-zA-Z0-9-]+$")
     name: str = Field(min_length=1, max_length=80)
     phone: str = Field(min_length=6, max_length=30)
+    email: EmailStr | None = None
+    visit_token: str = Field(default="", max_length=128, pattern=r"^[a-zA-Z0-9-]*$")
     notes: str = Field(default="", max_length=500)
     qr_code: str = Field(default="", max_length=20)
     items: list[LineIn] = Field(min_length=1, max_length=50)
     check_in: date | None = None
     check_out: date | None = None
     guests: int = Field(default=1, ge=1, le=30)
+
+    @field_validator("phone")
+    @classmethod
+    def valid_phone(cls, value):
+        normalize_phone(value)
+        return value.strip()
+
+    @field_validator("name")
+    @classmethod
+    def valid_name(cls, value):
+        if not value.strip():
+            raise ValueError("Enter your name")
+        return value.strip()
 
 
 async def price_lines(store, body):
@@ -71,7 +91,12 @@ async def price_lines(store, body):
         if nights > 90 or len(body.items) != 1 or body.items[0].quantity != 1:
             raise HTTPException(422, "Request one room for up to 90 nights")
     lines, total = [], Decimal("0")
+    quantities = {}
     for line in body.items:
+        key = (line.item_id, line.variant)
+        quantities[key] = quantities.get(key, 0) + line.quantity
+        if quantities[key] > 50:
+            raise HTTPException(422, "Maximum quantity is 50 per item option")
         item = await db.menu_items.find_one({"_id": oid(line.item_id), "store_id": store["_id"], "active": True, "available": True})
         if not item:
             raise HTTPException(422, "An item is no longer available. Please review your selection.")
@@ -107,25 +132,92 @@ async def table_context(slug: str, code: str):
     q = await db.qr_links.find_one({"store_id": store["_id"], "code": code.upper(), "active": True})
     if not q or effective_qr_kind(q) != "table" or not (store.get("features") or {}).get("qr_codes"):
         raise HTTPException(404, "This table QR is unavailable. Ask staff for a current code.")
+    if q.get("ordering_enabled", True) is False:
+        raise HTTPException(403, "Ordering is currently paused for this table. Please ask staff for assistance.")
     return {"label": q["label"], "code": q["code"]}
+
+
+@router.get("/public/stores/{slug}/service-availability")
+async def service_availability(slug: str, response: Response, code: str = ""):
+    store = await live_store(slug)
+    flags = service_flags(store)
+    if code:
+        qr = await db.qr_links.find_one({"store_id": store["_id"], "code": code.upper()})
+        if not qr or not qr.get("active", True) or (effective_qr_kind(qr) == "table" and
+                (not (store.get("features") or {}).get("qr_codes") or qr.get("ordering_enabled", True) is False)):
+            flags = {"order": False, "room": False}
+    response.headers["Cache-Control"] = "no-store"
+    return flags
+
+
+class OrderingSwitchIn(BaseModel):
+    enabled: StrictBool
+
+
+@router.get("/stores/{store_id}/ordering-controls")
+async def ordering_controls(store_id: str, user: dict = Depends(current_user)):
+    store = await authorize(store_id, user, "ordering_controls", "view")
+    links = await db.qr_links.find({"store_id": store["_id"]}).sort("label", 1).to_list(300)
+    return {"ordering_enabled": store.get("ordering_enabled", True), "availability": service_flags(store),
+            "tables": [{"id": str(q["_id"]), "label": q["label"], "code": q["code"],
+                        "active": q.get("active", True), "ordering_enabled": q.get("ordering_enabled", True)}
+                       for q in links if effective_qr_kind(q) == "table"]}
+
+
+@router.patch("/stores/{store_id}/ordering-controls")
+async def set_ordering(store_id: str, body: OrderingSwitchIn, request: Request, user: dict = Depends(current_user)):
+    store = await authorize(store_id, user, "ordering_controls", "manage")
+    await db.stores.update_one({"_id": store["_id"]}, {"$set": {"ordering_enabled": body.enabled, "updated_at": now()}})
+    await audit(user, "ordering.availability", "store", store["_id"], store["_id"], {"enabled": body.enabled}, request)
+    return {"ordering_enabled": body.enabled}
+
+
+@router.patch("/stores/{store_id}/ordering-controls/tables/{qid}")
+async def set_table_ordering(store_id: str, qid: str, body: OrderingSwitchIn, request: Request, user: dict = Depends(current_user)):
+    store = await authorize(store_id, user, "ordering_controls", "manage")
+    query = {"_id": oid(qid), "store_id": store["_id"]}
+    qr = await db.qr_links.find_one(query)
+    if not qr or effective_qr_kind(qr) != "table":
+        raise HTTPException(404, "Table QR not found")
+    result = await db.qr_links.update_one(query, {"$set": {"ordering_enabled": body.enabled}})
+    if not result.matched_count:
+        raise HTTPException(404, "Table QR not found")
+    await audit(user, "ordering.table_availability", "qr_link", qid, store["_id"], {"enabled": body.enabled}, request)
+    return {"ordering_enabled": body.enabled}
 
 
 @router.post("/public/stores/{slug}/service-requests")
 async def create_request(slug: str, body: ServiceIn, request: Request):
     store = await live_store(slug)
     public_enabled(store, body.kind)
+    user = await optional_user(request) if request is not None else None
+    if user and user.get("role") != "customer":
+        user = None
+    visit_hash = hashlib.sha256(body.visit_token.encode()).hexdigest() if len(body.visit_token) >= 32 else None
     existing = await db.service_requests.find_one({"store_id": store["_id"], "request_key": body.request_key})
     if existing:
-        return ser(existing)
+        # A retry key identifies a submission; it is not an ownership credential.
+        if existing.get("visit_hash") and existing["visit_hash"] != visit_hash and (not user or existing.get("customer_id") != user["_id"]):
+            raise HTTPException(409, "This request key is already in use")
+        return customer_receipt(existing)
     await rate_limit(f"service:{client_ip(request)}", 20, 3600)
     table = None
-    if body.kind == "order":
+    if body.kind == "order" or body.qr_code:
         context = await table_context(slug, body.qr_code)
-        table = context["label"]
+        if body.kind == "order":
+            table = context["label"]
+    if not body.name.strip() or not body.phone.strip():
+        raise HTTPException(422, "Enter your name and phone number")
     lines, total, nights = await price_lines(store, body)
+    contact = None
+    if user or visit_hash:
+        from store_customers import service_contact
+        contact = await service_contact(store, body, user, visit_hash)
     sequence = await db.service_counters.find_one_and_update({"_id": store["_id"]}, {"$inc": {"value": 1}}, upsert=True, return_document=ReturnDocument.AFTER)
     stamp = now()
-    doc = {"store_id": store["_id"], "request_key": body.request_key, "kind": body.kind,
+    doc = {"customer_id": user["_id"] if user else None, "store_customer_id": contact["_id"] if contact else None,
+           "visit_hash": visit_hash, "email": user.get("email", "") if user else str(body.email or ""),
+           "store_id": store["_id"], "request_key": body.request_key, "kind": body.kind,
            "number": f"{'ORD' if body.kind == 'order' else 'ROOM'}-{sequence['value']:05d}",
            "receipt_token": secrets.token_urlsafe(32), "name": body.name.strip(), "phone": body.phone.strip(),
            "notes": body.notes, "items": lines, "total": total, "original_total": total, "paid_amount": 0, "currency": store.get("currency") or "INR",
@@ -133,13 +225,24 @@ async def create_request(slug: str, body: ServiceIn, request: Request):
            "check_in": body.check_in.isoformat() if body.check_in else None,
            "check_out": body.check_out.isoformat() if body.check_out else None, "guests": body.guests, "nights": nights,
            "created_at": stamp, "updated_at": stamp, "history": [{"status": "requested", "at": stamp}]}
+    # Recheck after pricing/contact work so a pause during an in-flight checkout is respected.
+    public_enabled(await live_store(slug), body.kind)
+    if body.kind == "order" or body.qr_code:
+        await table_context(slug, body.qr_code)
     try:
         doc["_id"] = (await db.service_requests.insert_one(doc)).inserted_id
     except DuplicateKeyError:
         doc = await db.service_requests.find_one({"store_id": store["_id"], "request_key": body.request_key})
         if not doc:
             raise HTTPException(409, "Please retry this request")
-    return ser(doc)
+        if doc.get("visit_hash") and doc["visit_hash"] != visit_hash and (not user or doc.get("customer_id") != user["_id"]):
+            raise HTTPException(409, "This request key is already in use")
+    return customer_receipt(doc)
+
+
+def customer_receipt(doc):
+    # Public receipt credentials never reveal private visit/profile identifiers.
+    return ser({k: v for k, v in doc.items() if k not in ("visit_hash", "request_key", "store_customer_id", "customer_id")})
 
 
 @router.get("/public/stores/{slug}/service-receipts/{token}")
@@ -148,38 +251,127 @@ async def receipt(slug: str, token: str):
     doc = await db.service_requests.find_one({"store_id": store["_id"], "receipt_token": token})
     if not doc:
         raise HTTPException(404, "Request not found")
-    return ser(doc)
+    return customer_receipt(doc)
 
 
-async def service_snapshot(store_id, user, kind):
+class CustomerCancelIn(BaseModel):
+    version: int = Field(ge=1)
+    reason: str = Field(default="", max_length=500)
+
+
+@router.post("/public/stores/{slug}/service-receipts/{token}/cancel")
+async def cancel_customer_request(slug: str, token: str, body: CustomerCancelIn, request: Request):
+    store = await live_store(slug)
+    await rate_limit(f"service-cancel:{client_ip(request)}", 60, 3600)
+    scope = {"store_id": store["_id"], "receipt_token": token}
+    doc = await db.service_requests.find_one(scope)
+    if not doc:
+        raise HTTPException(404, "Request not found")
+    if "cancelled" not in TRANSITIONS[doc["kind"]].get(doc["status"], []):
+        raise HTTPException(409, "This request can no longer be cancelled")
+    stamp = now()
+    updated = await db.service_requests.find_one_and_update(
+        {**scope, "version": body.version, "status": doc["status"]},
+        {"$set": {"status": "cancelled", "updated_at": stamp}, "$inc": {"version": 1},
+         "$push": {"history": {"status": "cancelled", "event": "customer_cancellation", "actor": "Customer", "actor_type": "customer", "at": stamp, "note": body.reason.strip()}}},
+        return_document=ReturnDocument.AFTER)
+    if not updated:
+        raise HTTPException(409, "Request changed. Review its latest status before cancelling.")
+    await audit(None, "service.customer_cancel", "service_request", doc["_id"], store["_id"], {"actor_type": "customer", "status": "cancelled"}, request)
+    return customer_receipt(updated)
+
+
+class TrackingIn(BaseModel):
+    visit_token: str = Field(default="", max_length=128)
+    receipt_tokens: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(default_factory=list, max_length=100)
+    history: bool = False
+    page: int = Field(default=1, ge=1)
+
+
+async def tracking_scope(store, body, request):
+    user = await optional_user(request)
+    owners = []
+    if user and user.get("role") == "customer":
+        owners.append({"customer_id": user["_id"]})
+    if len(body.visit_token) >= 32:
+        owners.append({"visit_hash": hashlib.sha256(body.visit_token.encode()).hexdigest()})
+    if body.receipt_tokens:
+        owners.append({"receipt_token": {"$in": body.receipt_tokens}})
+    if not owners:
+        raise HTTPException(403, "A customer session or receipt is required")
+    return {"store_id": store["_id"], "$or": owners}
+
+
+async def tracking_snapshot(scope, body):
+    latest = await db.service_requests.find_one(scope, {"updated_at": 1, "version": 1}, sort=[("updated_at", -1)])
+    revision = f"{latest.get('updated_at')}:{latest.get('version')}" if latest else ""
+    scope = {**scope, "status": {"$in" if body.history else "$nin": ["delivered", "completed", "cancelled", "declined"]}}
+    rows = await db.service_requests.find(scope, {"visit_hash": 0, "request_key": 0, "customer_id": 0, "store_customer_id": 0}).sort([("created_at", -1), ("_id", -1)]).skip((body.page - 1) * 20).limit(20).to_list(20)
+    return {"items": ser(rows), "total": await db.service_requests.count_documents(scope), "page": body.page, "revision": revision}
+
+
+@router.post("/public/stores/{slug}/service-tracking")
+async def track_requests(slug: str, body: TrackingIn, request: Request):
+    await rate_limit(f"service-track:{client_ip(request)}", 180, 60)
+    store = await live_store(slug)
+    return await tracking_snapshot(await tracking_scope(store, body, request), body)
+
+
+@router.post("/public/stores/{slug}/service-tracking/stream")
+async def tracking_stream(slug: str, body: TrackingIn, request: Request):
+    await rate_limit(f"service-track-stream:{client_ip(request)}", 30, 60)
+    store = await live_store(slug)
+    await tracking_scope(store, body, request)
+    async def events():
+        previous = None
+        while not await request.is_disconnected():
+            try:
+                fresh = await live_store(slug)
+                data = await tracking_snapshot(await tracking_scope(fresh, body, request), body)
+                encoded = json.dumps(data, default=str)
+                yield f"data: {encoded}\n\n" if encoded != previous else ": heartbeat\n\n"
+                previous = encoded
+                await asyncio.sleep(3)
+            except HTTPException as exc:
+                event = "session_expired" if exc.status_code == 401 else "revoked"
+                yield f"event: {event}\ndata: {{}}\n\n"
+                return
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Content-Encoding": "identity"})
+
+
+async def service_snapshot(store_id, user, kind, live=False):
     module = "orders" if kind == "order" else "room_bookings"
     store = await authorize(store_id, user, module)
     scope = {"store_id": store["_id"], "kind": kind}
     stats = await db.service_requests.aggregate([{"$match": scope}, {"$group": {
         "_id": "$status", "count": {"$sum": 1}, "value": {"$sum": "$total"}}}]).to_list(20)
-    rows = await db.service_requests.find(scope, {"receipt_token": 0, "request_key": 0}).sort("created_at", -1).limit(300).to_list(300)
+    projection = {"number": 1, "kind": 1, "status": 1, "version": 1, "table": 1, "items.name": 1, "currency": 1, "total": 1, "updated_at": 1} if live else {"receipt_token": 0, "request_key": 0, "visit_hash": 0}
+    rows = await db.service_requests.find(scope, projection).sort("updated_at" if live else "created_at", -1).limit(300).to_list(300)
     return {"items": ser(rows), "stats": stats, "transitions": TRANSITIONS[kind]}
 
 
 @router.get("/stores/{store_id}/service-requests")
-async def list_requests(store_id: str, kind: str = "order", user: dict = Depends(current_user)):
+async def list_requests(store_id: str, kind: str = "order", live: bool = False, user: dict = Depends(current_user)):
     if kind not in TRANSITIONS:
         raise HTTPException(422, "Invalid service type")
-    return await service_snapshot(store_id, user, kind)
+    return await service_snapshot(store_id, user, kind, live=live)
 
 
 @router.get("/stores/{store_id}/service-report")
 async def service_report(store_id: str, kind: str = "order", period: str = "all",
                          start: date | None = None, end: date | None = None,
                          page: int = Query(default=1, ge=1), search: str = Query(default="", max_length=120),
-                         status: str = "all", user: dict = Depends(current_user)):
+                         status: str = "all", sort: str = "newest", table: str = Query(default="", max_length=80),
+                         customer: str = Query(default="", max_length=80), user: dict = Depends(current_user)):
     if kind not in TRANSITIONS or (status != "all" and status not in TRANSITIONS[kind]):
         raise HTTPException(422, "Invalid service type or status")
     store = await authorize(store_id, user, "orders" if kind == "order" else "room_bookings")
+    if sort not in ("newest", "oldest"):
+        raise HTTPException(422, "Invalid sorting")
     dates, start_label, end_label = report_dates(store, period, start, end)
     scope = {"store_id": store["_id"], "kind": kind, **dates}
     result = (await db.service_requests.aggregate(report_pipeline(
-        scope, store.get("timezone") or "Asia/Kolkata", page, search, status)).to_list(1))[0]
+        scope, store.get("timezone") or "Asia/Kolkata", page, search, status, sort=sort, table=table if isinstance(table, str) else "", customer=customer if isinstance(customer, str) else "")).to_list(1))[0]
     return {"items": ser(result["items"]), "stats": result["stats"], "daily": result["daily"],
             "matched": result["matched"][0]["count"] if result["matched"] else 0,
             "page": page, "start": start_label, "end": end_label,
@@ -271,7 +463,7 @@ async def service_stream(store_id: str, request: Request, user: dict = Depends(c
                 payload = {}
                 for module, kind in (("orders", "order"), ("room_bookings", "room")):
                     if perms["perms"][module]["view"]:
-                        payload[kind] = await service_snapshot(store_id, fresh, kind)
+                        payload[kind] = await service_snapshot(store_id, fresh, kind, live=True)
                 if not payload:
                     yield 'event: revoked\ndata: {}\n\n'
                     return
@@ -297,6 +489,10 @@ class StaffIn(BaseModel):
     password: str = Field(default="", max_length=200)
     orders: bool = False
     room_bookings: bool = False
+    ordering_controls: bool | None = None
+    customers_view: bool | None = None
+    customers_create: bool | None = None
+    customers_edit: bool | None = None
 
 
 @router.post("/stores/{store_id}/service-team")
@@ -305,6 +501,11 @@ async def add_staff(store_id: str, body: StaffIn, request: Request, user: dict =
     role = (await effective_perms(store, user))["role"]
     if role not in ("owner", "super_admin"):
         raise HTTPException(403, "Only the owner or Super Admin can add service staff")
+    for action in ("view", "create", "edit"):
+        if getattr(body, f"customers_{action}") is True:
+            await authorize(store_id, user, "customers", action)
+    if body.ordering_controls is True:
+        await authorize(store_id, user, "ordering_controls", "manage")
     email = body.email.lower()
     member = await db.users.find_one({"email": email})
     if member:
@@ -321,7 +522,13 @@ async def add_staff(store_id: str, body: StaffIn, request: Request, user: dict =
         except DuplicateKeyError:
             raise HTTPException(409, "Email already exists. Please retry.")
     grants = {"orders": body.orders, "room_bookings": body.room_bookings}
+    if body.ordering_controls is not None:
+        grants["ordering_controls"] = body.ordering_controls
+    for action in ("view", "create", "edit"):
+        value = getattr(body, f"customers_{action}")
+        if value is not None:
+            grants[f"customers_{action}"] = value
     await db.store_memberships.update_one({"user_id": member["_id"], "store_id": store["_id"]},
-        {"$set": {"role": "staff", "service_permissions": grants}}, upsert=True)
+        {"$set": {"role": "staff", **{f"service_permissions.{k}": v for k, v in grants.items()}}}, upsert=True)
     await audit(user, "team.service_access", "user", member["_id"], store_id, grants, request)
     return {"ok": True}

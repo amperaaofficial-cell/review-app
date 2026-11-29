@@ -44,3 +44,27 @@ test("preview requests real templates with industry and selected tags", async ()
   expect(api.post).toHaveBeenLastCalledWith("/public/review-preview", expect.objectContaining({ store_id: "store-id", industry: "salon", rating: 4, language: "en", topics: ["haircut"] }));
   expect(container.querySelector('[data-testid="suggested-review-text-0"]').textContent).toBe("Actual imported haircut review");
 });
+
+
+test("selecting any star centers the tags and preserves generation scrolling", async () => {
+  const original = Element.prototype.scrollIntoView;
+  const scroll = jest.fn();
+  Element.prototype.scrollIntoView = scroll;
+  try {
+    api.post.mockResolvedValue({ data: { items: [{ id: "template-1", text: "A great haircut" }], cycled: false } });
+    await render();
+    expect(scroll).not.toHaveBeenCalled();
+    await click("customer-star-4");
+    expect(scroll).toHaveBeenLastCalledWith({ behavior: "smooth", block: "center" });
+    expect(scroll.mock.instances[0]).toBe(container.querySelector('[data-testid="review-topics"]'));
+    await click("customer-star-4");
+    expect(scroll).toHaveBeenCalledTimes(2);
+    await click("topic-chip-haircut");
+    expect(scroll).toHaveBeenCalledTimes(2);
+    await click("generate-review-btn");
+    expect(scroll).toHaveBeenCalledTimes(3);
+    expect(scroll.mock.instances[2]).toBe(container.querySelector('[data-testid="review-generating"]'));
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
+});

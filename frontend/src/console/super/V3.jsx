@@ -1,3 +1,4 @@
+import OrderingControls from "@/console/OrderingControls";
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, get, PUBLIC_ORIGIN } from "@/lib/api";
@@ -232,6 +233,7 @@ function Subscription({ store, plans, onSaved }) {
 }
 
 const TABS = [
+  "ordering-availability",
   "permissions",
   "subscription",
   "billing",
@@ -282,6 +284,7 @@ export function StoreControl() {
   });
   const s = store.data;
   const C = {
+    "ordering-availability": OrderingControls,
     orders: ServiceDesk,
     "room-bookings": (props) => <ServiceDesk {...props} kind="room" />,
     catalogs: Catalogs,

@@ -7,6 +7,7 @@ import {
   Sparkles,
   MapPin,
 } from "lucide-react";
+import { CatalogServiceAction } from "@/storefront/Hospitality";
 import { tr } from "@/storefront/i18n";
 import { getRecent, money } from "@/storefront/hooks";
 
@@ -32,48 +33,22 @@ function SectionTitle({ children, action, onAction, testid }) {
 
 export function ItemCard({ it, store, lang, t, go, wide }) {
   const img = coverOf(it);
-  return (
-    <button
-      onClick={() => go("item", it.id)}
-      data-testid={`item-card-${it.id}`}
-      className={`text-left bg-white rounded-[18px] overflow-hidden border border-[#E6ECF5] shadow-[0_4px_18px_rgba(15,23,42,.05)] hover:-translate-y-0.5 transition-transform duration-200 ${wide ? "w-[168px] shrink-0 snap-start" : ""}`}
-    >
-      <div className="aspect-[4/3] bg-[#EEF2F8] relative">
-        {img && (
-          <img
-            src={img}
-            alt={tr(it, "name", lang)}
-            loading="lazy"
-            decoding="async"
-            className="h-full w-full object-cover"
-          />
-        )}
-        {(it.bestseller || it.featured) && (
-          <span className="absolute top-2 left-2 badge bg-white/90 text-[#0F172A]">
-            {it.bestseller ? t("bestseller") : t("featured")}
-          </span>
-        )}
+  return <article className={`min-w-0 overflow-hidden rounded-[18px] bg-white border border-[#E6ECF5] shadow-[0_4px_18px_rgba(15,23,42,.05)] ${wide ? "w-[168px] shrink-0 snap-start" : ""}`}>
+    <button onClick={() => go("item", it.id)} data-testid={`item-card-${it.id}`} className="block w-full min-w-0 text-left">
+      <div className="aspect-[4/3] bg-[#EEF2F8] relative overflow-hidden">
+        {img && <img src={img} alt={tr(it, "name", lang)} loading="lazy" decoding="async" className="h-full w-full object-cover" />}
+        {(it.bestseller || it.featured) && <span className="absolute top-2 left-2 badge bg-white/90 text-[#0F172A]">{it.bestseller ? t("bestseller") : t("featured")}</span>}
       </div>
-      <div className="p-3">
-        <p className="text-sm font-bold line-clamp-1">{tr(it, "name", lang)}</p>
-        <p className="text-[11px] text-[#64748B] line-clamp-1 mt-0.5">
-          {tr(it, "short_description", lang) || tr(it, "description", lang)}
-        </p>
-        <p className="text-sm font-extrabold text-[var(--brand)] mt-1.5">
-          {it.discount_price != null ? (
-            <>
-              {money(store, it.discount_price)}{" "}
-              <s className="text-[11px] text-[#94A3B8] font-medium">
-                {money(store, it.price)}
-              </s>
-            </>
-          ) : (
-            money(store, it.price)
-          )}
-        </p>
-      </div>
+      <div className="px-3 pt-3"><p className="text-sm font-bold line-clamp-1">{tr(it, "name", lang)}</p><p className="text-[11px] text-[#64748B] line-clamp-1 mt-0.5">{tr(it, "short_description", lang) || tr(it, "description", lang)}</p></div>
     </button>
-  );
+    <div className="flex min-w-0 items-center justify-between gap-1 px-3 pt-2 pb-3">
+      <div className="min-w-max flex-1 whitespace-nowrap"><p className="text-sm font-extrabold text-[var(--brand)]">{money(store, it.discount_price ?? it.price)}</p>
+        {it.discount_price != null && <s className="block text-[10px] text-[#94A3B8]">{money(store, it.price)}</s>}
+        {it.service_kind === "room" && <p className="text-[10px] text-[#64748B] mt-0.5">per night</p>}
+      </div>
+      <CatalogServiceAction key={it.id} item={it} store={store} go={go} />
+    </div>
+  </article>;
 }
 
 function Rail({ items, ...p }) {

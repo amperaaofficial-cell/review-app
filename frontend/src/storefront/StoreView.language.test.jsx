@@ -1,5 +1,6 @@
 ﻿import React, { act } from "react";
 import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StoreView } from "./StoreView";
 import { api } from "@/lib/api";
 import { useReviewDictation } from "./useReviewDictation";
@@ -15,8 +16,8 @@ jest.mock("./useReviewDictation", () => {
   const stop = jest.fn();
   return { useReviewDictation: jest.fn(() => ({ stop, toggle: jest.fn(), listening: false })) };
 });
-jest.mock("./Hospitality", () => ({ ServiceProvider: ({ children }) => children, ServiceBar: () => null, ItemServiceAction: () => null }));
-jest.mock("./hooks", () => ({ getRecent: () => [], money: (_, value) => `₹${value}`, shareLink: jest.fn(), storeUrl: () => "/store", useMe: () => ({ data: null }) }));
+jest.mock("./Hospitality", () => ({ ServiceProvider: ({ children }) => children, ServiceBar: () => <div data-testid="service-bar">My orders</div>, ItemServiceAction: () => null, CatalogServiceAction: () => null }));
+jest.mock("./hooks", () => ({ getRecent: () => [], money: (_, value) => `₹${value}`, shareLink: jest.fn(), storeUrl: () => "/store", waLink: () => "https://wa.me/", pushRecent: jest.fn(), useMe: () => ({ data: null }) }));
 jest.mock("./AccountView", () => ({ __esModule: true, default: ({ t, lang }) => <div data-testid="account-view" lang={lang}>{t("account")} {t("notifications")}</div> }));
 jest.mock("./Rewards", () => ({ __esModule: true, default: ({ t, lang }) => <div data-testid="rewards-view" lang={lang}>{t("rewards")} {t("offers")}</div> }));
 const store = { id: "salon-id", slug: "salon", name: "Salon", default_language: "gu", enabled_languages: ["en", "hi", "gu"],
@@ -26,7 +27,7 @@ const store = { id: "salon-id", slug: "salon", name: "Salon", default_language: 
   menu: { categories: [], items: [{ id: "service", name: "Hair treatment", featured: true, price: 100, translations: { gu: { name: "ગુજરાતી સેવા" }, hi: { name: "हिंदी सेवा" } } }] },
 };
 const texts = { en: "A great haircut", hi: "बहुत अच्छा हेयरकट।", gu: "ખૂબ સારો હેરકટ." };
-let container, root, onPath;
+let container, root, onPath, queryClient;
 const stopDictation = jest.fn();
 const node = (id) => container.querySelector(`[data-testid="${id}"]`);
 const openLanguages = async () => { if (node("customer-lang-trigger")?.getAttribute("aria-expanded") !== "true") await act(async () => { node("customer-lang-trigger").click(); }); };
@@ -35,16 +36,17 @@ const click = async (id) => {
   await act(async () => { node(id).click(); });
 };
 const finish = async () => { await act(async () => { await Promise.resolve(); jest.advanceTimersByTime(2000); }); };
-const render = async (path = "", nextStore = store) => { await act(async () => root.render(<StoreView store={nextStore} path={path} onPath={onPath} />)); };
+const render = async (path = "", nextStore = store) => { await act(async () => root.render(<QueryClientProvider client={queryClient}><StoreView store={nextStore} path={path} onPath={onPath} /></QueryClientProvider>)); };
 const response = (lang) => ({ data: { items: [{ id: `template-${lang}`, text: texts[lang] }], cycled: false } });
 beforeEach(() => {
   global.IS_REACT_ACT_ENVIRONMENT = true; jest.useFakeTimers("legacy"); jest.clearAllMocks(); localStorage.clear(); sessionStorage.clear();
   window.scrollTo = jest.fn(); onPath = jest.fn();
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   useReviewDictation.mockImplementation(() => ({ stop: stopDictation, toggle: jest.fn(), listening: false }));
   api.post.mockImplementation((_, body) => Promise.resolve(response(body.language)));
   container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
 });
-afterEach(async () => { await act(async () => root.unmount()); container.remove(); jest.useRealTimers(); });
+afterEach(async () => { await act(async () => root.unmount()); queryClient.clear(); container.remove(); jest.useRealTimers(); });
 
 test("old saved global language and a Gujarati store default cannot translate the application", async () => {
   localStorage.setItem("amp_lang_salon", "gu");
@@ -88,7 +90,9 @@ test("Gujarati, Hindi, English and regeneration change only tags and review cont
 
 test("other storefront pages stay English and have no review language selector", async () => {
   await render("review"); await click("customer-lang-gu");
+  expect(node("service-bar")).toBeNull();
   await click("store-tab-home");
+  expect(node("service-bar")).not.toBeNull();
   expect(node("customer-lang-pill")).toBeNull(); expect(node("item-card-service").textContent).toContain("Hair treatment");
   await click("store-tab-explore");
   expect(node("explore-search").placeholder).toBe("Search"); expect(node("item-card-service").textContent).toContain("Hair treatment"); expect(node("customer-lang-pill")).toBeNull();
@@ -134,4 +138,22 @@ test("changing review language keeps a manually written review and English editi
   expect(node("customer-star-5").getAttribute("aria-checked")).toBe("true");
   expect(node("topic-chip-haircut").getAttribute("aria-pressed")).toBe("true");
   expect(node("topic-chip-haircut").textContent).toContain("હેરકટ");
+});
+
+
+test("storefront pages and item details open at the top without smooth scrolling", async () => {
+  await render();
+  window.scrollTo.mockClear();
+  await click("store-tab-explore");
+  expect(node("store-view-explore")).not.toBeNull();
+  expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0, left: 0, behavior: "instant" });
+  window.scrollTo.mockClear();
+  await click("item-card-service");
+  expect(node("store-view-item")).not.toBeNull();
+  expect(window.scrollTo).toHaveBeenCalledTimes(1);
+  expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0, left: 0, behavior: "instant" });
+  window.scrollTo.mockClear();
+  await render("info");
+  expect(node("store-view-info")).not.toBeNull();
+  expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0, left: 0, behavior: "instant" });
 });

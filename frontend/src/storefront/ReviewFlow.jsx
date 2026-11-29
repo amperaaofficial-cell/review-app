@@ -55,9 +55,9 @@ function Stars({ value, onPick }) {
   );
 }
 
-function Keywords({ topics, lang, sel, setSel, t }) {
+function Keywords({ topics, lang, sel, setSel, t, containerRef }) {
   return (
-    <div className="card p-4 fade-up" data-testid="review-topics">
+    <div ref={containerRef} className="card p-4 fade-up" data-testid="review-topics">
       <p className="text-sm font-bold text-[#0F172A]">{t("pickKeywords")}</p>
       <div className="flex flex-wrap gap-2 mt-3">
         {topics.map((tp) => {
@@ -203,6 +203,11 @@ export function ReviewFlow({
   lang = "en",
 }) {
   const [rating, setRating] = useState(0);
+  const [ratingRevision, setRatingRevision] = useState(0);
+  const topicsRef = useRef(null);
+  useEffect(() => {
+    if (ratingRevision > 0) topicsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  }, [ratingRevision]);
   const [topics, setTopics] = useState([]);
   const [phase, setPhase] = useState("idle");
   const [items, setItems] = useState([]);
@@ -363,6 +368,7 @@ export function ReviewFlow({
     generation.current += 1;
     setManualCopy(false);
     setRating(n);
+    setRatingRevision((revision) => revision + 1);
     setEditor(null);
     setDraft("");
     setSel(null);
@@ -474,6 +480,7 @@ export function ReviewFlow({
 
       {rating > 0 && available.length > 0 && (
         <Keywords
+          containerRef={topicsRef}
           topics={available}
           lang={lang}
           sel={topics}

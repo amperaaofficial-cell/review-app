@@ -47,9 +47,9 @@ export function Shell({ items, label, headerExtra, children }) {
       href="https://amperaa.com"
       target="_blank"
       rel="noopener noreferrer"
-      title="Amperaa — Technology Solutions"
+      title="Amperaa — Technology And Brand Solutions"
       data-testid="amperaa-brand-link"
-      className={`h-16 flex items-center gap-2 px-4 border-b border-[#DFE7F2] hover:bg-[#F8FAFF] transition-colors ${c ? "justify-center px-0" : ""}`}
+      className={`h-16 flex items-center gap-2 px-4 border-b border-[#DFE7F2] text-[#64748B] no-underline hover:bg-[#F8FAFF] transition-colors ${c ? "justify-center px-0" : ""}`}
     >
       <span className="h-8 w-8 rounded-[4px] bg-[#2563EB] grid place-items-center text-white text-sm font-extrabold shrink-0">
         A
@@ -57,9 +57,9 @@ export function Shell({ items, label, headerExtra, children }) {
       {!c && (
         <div className="min-w-0">
           <p className="text-sm font-extrabold leading-tight">
-            Amperaa{" "}
-            <span className="text-[10px] font-semibold text-[#64748B]">
-              Technology Solutions
+            Amperaa —{" "}
+            <span className="text-[10px] font-semibold">
+              Technology And Brand Solutions
             </span>
           </p>
           <p className="text-[10px] uppercase tracking-wider text-[#64748B] font-semibold">

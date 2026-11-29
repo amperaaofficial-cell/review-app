@@ -1,3 +1,4 @@
+import whatsAppLogo from "@/assets/whatsapp.svg";
 import {
   Instagram,
   Facebook,
@@ -5,7 +6,6 @@ import {
   Linkedin,
   Twitter,
   Globe,
-  MessageCircle,
   MapPin,
   Phone,
   Mail,
@@ -17,6 +17,13 @@ import {
   Info,
 } from "lucide-react";
 
+import { money } from "@/storefront/hooks";
+
+function WhatsAppIcon({ size = 18, className }) {
+  const mask = `url(${whatsAppLogo}) center / contain no-repeat`;
+  return <span aria-hidden="true" className={className} style={{ display: "inline-block", width: size, height: size, backgroundColor: "currentColor", mask, WebkitMask: mask }} />;
+}
+
 const ICONS = {
   instagram: Instagram,
   facebook: Facebook,
@@ -24,7 +31,7 @@ const ICONS = {
   linkedin: Linkedin,
   twitter: Twitter,
   x: Twitter,
-  whatsapp: MessageCircle,
+  whatsapp: WhatsAppIcon,
 };
 export const SOCIAL_PLATFORMS = [
   "instagram",
@@ -38,6 +45,7 @@ export const SOCIAL_PLATFORMS = [
   "website",
 ];
 
+
 export function Hero({ store, t, onInfo, onReview, langPill }) {
   return (
     <header className="relative" data-testid="store-hero">
@@ -47,7 +55,7 @@ export function Hero({ store, t, onInfo, onReview, langPill }) {
           onClick={onInfo}
           aria-label={t("storeInfo")}
           data-testid="header-info-btn"
-          className="h-10 w-10 shrink-0 grid place-items-center rounded-full glass border border-white/60 text-[#0F172A] shadow-[0_2px_10px_rgba(15,23,42,.12)] hover:scale-105 transition-transform"
+          className="h-10 w-10 shrink-0 grid place-items-center rounded-full bg-white/90 text-[#0F172A] border border-white/70 shadow-[0_2px_10px_rgba(15,23,42,.12)] backdrop-blur-sm hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] focus-visible:ring-offset-2"
         >
           <Info size={18} />
         </button>
@@ -205,7 +213,7 @@ export function InfoSection({ store, track, t }) {
         )}
         {store.whatsapp && (
           <Row
-            icon={MessageCircle}
+            icon={WhatsAppIcon}
             href={`https://wa.me/${store.whatsapp.replace(/\D/g, "")}`}
             onClick={() => track?.("contact_open", { via: "whatsapp" })}
             testid="store-whatsapp"
@@ -301,8 +309,7 @@ export function MenuSection({ store, active, setActive, t }) {
                   </p>
                   {it.price != null && (
                     <p className="text-sm font-bold text-[var(--brand)] whitespace-nowrap">
-                      {store.currency || ""}
-                      {Number(it.price).toLocaleString()}
+                      {money(store, it.price)}
                     </p>
                   )}
                 </div>

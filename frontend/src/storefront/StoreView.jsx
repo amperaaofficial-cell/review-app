@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from "react";
+import { useState, useEffect, useLayoutEffect, lazy, Suspense } from "react";
 import {
   Home,
   Compass,
@@ -34,10 +34,9 @@ function Attribution({ store }) {
       target="_blank"
       rel="noopener noreferrer"
       data-testid="amperaa-attribution"
-      className="block text-center text-[11px] text-[#94A3B8] hover:text-[#64748B] py-5 transition-colors"
+      className="block text-center text-[11px] text-[#64748B] no-underline py-5"
     >
-      Powered by <span className="font-semibold">Amperaa</span> — Technology
-      Solutions
+      Amperaa — Technology And Brand Solutions
     </a>
   );
 }
@@ -213,6 +212,9 @@ export function StoreView({
   useEffect(() => {
     setLoc(parsePath(path));
   }, [path]);
+  useLayoutEffect(() => {
+    if (!preview) window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [loc.view, loc.id, preview]);
   const go = (view, id = null) => {
     const next = { view, id };
     setLoc(next);
@@ -226,7 +228,6 @@ export function StoreView({
               ? `catalog/${id}`
               : view,
       );
-      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
   const nav = navFor(store, t);
@@ -279,12 +280,12 @@ export function StoreView({
           className="max-w-3xl mx-auto pt-4 pb-28 sm:pb-6 space-y-5 page-in"
           data-testid={`store-view-${v}`}
         >
-          <ServiceBar
+          {v !== "review" && <ServiceBar
             showOrdering={
               v !== "book" &&
               !(v === "item" && store.menu?.items?.find((item) => item.id === loc.id)?.service_kind === "room")
             }
-          />
+          />}
           <Suspense fallback={fallback}>
             {v === "home" && <HomeView {...ctx} />}
             {v === "explore" && <ExploreView {...ctx} catalogId={loc.id} />}

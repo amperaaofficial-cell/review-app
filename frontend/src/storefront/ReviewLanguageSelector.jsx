@@ -1,6 +1,5 @@
 ﻿import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import languageIcon from "@/assets/languages.svg";
 
 const LABELS = { en: "English", hi: "हिंदी", gu: "ગુજરાતી" };
 
@@ -88,12 +87,12 @@ export function ReviewLanguageSelector({ langs, lang, setLang }) {
         className="h-10 w-10 shrink-0 grid place-items-center rounded-full bg-white/90 text-[#0F172A] border border-white/70 shadow-[0_2px_10px_rgba(15,23,42,.12)] backdrop-blur-sm hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] focus-visible:ring-offset-2"
       >
         <img
-          src={languageIcon}
+          src={`${process.env.PUBLIC_URL || ""}/language_svg.svg`}
           width={26}
           height={26}
           alt=""
           aria-hidden="true"
-          className="h-[26px] w-[26px] object-contain"
+          className="h-[20px] w-[20px] object-contain"
         />
       </button>
       <AnimatePresence initial={false}>
@@ -116,7 +115,8 @@ export function ReviewLanguageSelector({ langs, lang, setLang }) {
               duration: reduceMotion ? 0 : 0.2,
               ease: [0.22, 1, 0.36, 1],
             }}
-            className="absolute left-[calc(100%+0.5rem)] top-0 z-50 grid w-[12.5rem] max-w-[calc(100vw-7.5rem)] grid-cols-3 gap-1 rounded-xl border border-[#DFE7F2] bg-white p-1 shadow-[0_8px_30px_rgba(15,23,42,.16)]"
+            style={{ width: `${langs.length * 4 + 0.5}rem`, gridTemplateColumns: `repeat(${langs.length}, minmax(0, 1fr))` }}
+            className="absolute left-[calc(100%+0.5rem)] top-0 z-50 grid max-w-[calc(100vw-7.5rem)] gap-1 rounded-xl border border-[#DFE7F2] bg-white p-1 shadow-[0_8px_30px_rgba(15,23,42,.16)]"
           >
             {langs.map((value) => (
               <button

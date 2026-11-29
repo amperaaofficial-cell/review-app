@@ -22,7 +22,7 @@ const D = {
     exhausted: "No suggestions are available for this rating right now. Please write your review in your own words.",
     retired: "This suggestion is unavailable at this store until",
     openGoogle: "Open Google review", writeOwn: "Write my own review", noGoogle: "Google review link has not been configured yet.",
-    disclaimer: "Suggestions are optional — edit them so they reflect your genuine experience. You post your review yourself on Google; nothing is published automatically and no reward depends on reviewing.",
+    disclaimer: "Share your honest experience. You choose what to post on Google. Reviews are optional and never rewarded.",
     copiedToast: "Copied. Paste it on Google and adjust it to your own words.", copyManual: "Saved. Select the text and copy it manually.",
     copyFailed: "Couldn't copy automatically. Select the text and copy it manually — the suggestion was not used up.",
     directions: "Get directions", followUs: "Follow us", contactSoon: "Contact details coming soon.", storeInfo: "Store information", writeReview: "Write a review",
