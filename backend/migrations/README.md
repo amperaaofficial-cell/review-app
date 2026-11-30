@@ -43,3 +43,41 @@ five topic keys. Source URLs do not establish authenticity: use authorized
 original records and verify provenance separately. Other platforms belong in a
 source-specific feedback display, not the Google screen. Reviews never become
 repostable review templates.
+
+## Add one doctor clinic
+
+`add_clinic.py` is a separate additive migration for the publicly sourced Aarav
+Clinic profile. It does not invoke the fresh-start reset. It adds one store,
+three service catalogs, three categories, eight featured information cards,
+three gallery photos, and two QR links. The configured super admin manages it;
+no users, reviews, patient records, purchases or appointments are generated.
+
+The page identifies itself as an independent reference profile and links to the
+official clinic. In-app patient intake and booking stay disabled because the
+clinic has not connected an operator account. Published phone, website and
+WhatsApp links let visitors contact the clinic directly. Prices remain unset.
+
+```powershell
+.\backend\.venv\Scripts\python.exe backend/migrations/add_clinic.py prepare
+.\backend\.venv\Scripts\python.exe backend/migrations/add_clinic.py verify
+```
+
+Preparation verifies remote images, local application models and tenant links,
+and saves a DPAPI-protected plan in `.local-migrations/clinic-addition/`. Run
+`apply --confirm-target <prepared-fingerprint>` only for an authorized store
+addition. It takes a protected snapshot backup, allocates a free four-digit
+code, and inserts the store and children in a single MongoDB transaction with
+a migration receipt. A rerun is a no-op. A conflicting existing slug is never
+overwritten. There are no deletes or updates of existing stores or accounts.
+
+### Enable clinic engagement
+
+`enable_clinic_engagement.py --confirm-target <fingerprint>` is a separate,
+authorized follow-up migration. It enables the clinic review tab, customer
+sign-in and appointment requests, adds five review topics and three QR links,
+and exposes review and booking actions on the homepage. It does not insert
+reviews or change the other stores. Requests in this independent reference
+profile require confirmation in this app; direct clinic appointments use the
+published clinic contact details. Super admin can manage requests. A separate
+clinic-admin login requires an email supplied by the operator; it must not be
+inferred from a third-party doctor's public email address.
