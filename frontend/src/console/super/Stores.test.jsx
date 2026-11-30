@@ -71,3 +71,15 @@ test("regular stores retain newest-first order and offer an in-place low-review 
   expect(container.querySelector('a[href*="low-review-stores"]')).toBeNull();
   expect(container.querySelector('button[aria-pressed="false"]').textContent).toBe("Low reviews first");
 });
+
+test("Stores displays the four-digit code and accepts it in the existing search", async () => {
+  get.mockResolvedValue({ items: [{ id: "coded", name: "Coded store", slug: "coded", store_code: 1001, status: "active", review_total: 0, review_available: 0 }], total: 1 });
+  await render(<StoresList />);
+  expect(container.querySelector('[data-testid="store-code-coded"]').textContent).toBe("1001");
+  const input = container.querySelector('[data-testid="stores-search"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "1001");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(get).toHaveBeenLastCalledWith("/super/stores", { q: "1001", status: "", page: 1, size: 20, sort: "newest" });
+});

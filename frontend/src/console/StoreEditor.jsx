@@ -60,6 +60,7 @@ const GROUPS = {
   edit_social: ["social_links"],
 };
 const SUPER = [
+  "store_code",
   "slug",
   "industry",
   "features",
@@ -75,6 +76,7 @@ const SUPER = [
   "timezone",
 ];
 const NEW = {
+  store_code: "",
   name: "",
   slug: "",
   industry: "cafe",
@@ -221,6 +223,9 @@ export default function StoreEditor({ storeId, mode = "super" }) {
   const save = async (e) => {
     e.preventDefault();
     if (!f.name?.trim()) return toast.error("Business name is required");
+    if (isSuper && f.store_code !== "" && f.store_code != null && (!/^[0-9]{4}$/.test(String(f.store_code)) || Number(f.store_code) < 1001)) {
+      return toast.error("Store code must be four digits from 1001 to 9999");
+    }
     const keys = isSuper
       ? [...Object.values(GROUPS).flat(), ...SUPER]
       : Object.entries(GROUPS)
@@ -235,6 +240,7 @@ export default function StoreEditor({ storeId, mode = "super" }) {
           : f[k],
       ]),
     );
+    if (isSuper && body.store_code != null) body.store_code = Number(body.store_code);
     ["start_date", "expiry_date"].forEach((k) => {
       if (k in body && body[k]) body[k] = new Date(body[k]).toISOString();
     });
@@ -292,6 +298,11 @@ export default function StoreEditor({ storeId, mode = "super" }) {
                 data-testid="store-name-input"
               />
             </Field>
+            {isSuper && (
+              <Field label="Store code" hint={storeId ? "Unique four-digit code from 1001 to 9999. Only Super Admin can change it." : "Leave blank to assign the next available code automatically, starting at 1001."}>
+                <input className="inp" type="text" inputMode="numeric" pattern="[1-9][0-9]{3}" minLength={4} maxLength={4} required={!!storeId} value={f.store_code ?? ""} onChange={(e) => set("store_code", e.target.value.replace(/[^0-9]/g, "").slice(0, 4))} placeholder="Auto-generated" data-testid="store-code-input" />
+              </Field>
+            )}
             {isSuper && (
               <Field
                 label="Slug"

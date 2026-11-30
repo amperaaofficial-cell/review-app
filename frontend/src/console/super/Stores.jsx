@@ -157,7 +157,7 @@ export function StoresList() {
           />
           <input
             className="inp pl-9"
-            placeholder="Search name or slug"
+            placeholder="Search name, slug or store code"
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
@@ -217,6 +217,7 @@ export function StoresList() {
             <thead>
               <tr>
                 <th>Store</th>
+                <th>Store code</th>
                 <th>Industry</th>
                 <th>Status</th>
                 <th>Expiry</th>
@@ -258,6 +259,7 @@ export function StoresList() {
                       </span>
                     </Link>
                   </td>
+                  <td className="font-semibold tabular-nums" data-testid={`store-code-${s.slug}`}>{s.store_code ?? "\u2014"}</td>
                   <td className="capitalize text-sm">
                     {s.industry?.replace(/-/g, " ")}
                   </td>
