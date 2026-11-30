@@ -52,22 +52,22 @@ test("Stores toggles low-review sorting in place, preserves filters and resets p
   await act(async () => { select.value="active"; select.dispatchEvent(new Event("change",{bubbles:true})); });
   await act(async () => { await new Promise((resolve) => setTimeout(resolve,20)); });
   await act(async () => container.querySelector('[data-testid="pager-next"]').click());
-  expect(get).toHaveBeenLastCalledWith("/super/stores", { q:"empty",status:"active",page:2,sort:"newest" });
+  expect(get).toHaveBeenLastCalledWith("/super/stores", { q:"empty",status:"active",page:2,size:20,sort:"newest" });
   const toggle = Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Low reviews first");
   await act(async () => toggle.click());
   expect(toggle.getAttribute("aria-pressed")).toBe("true");
-  expect(get).toHaveBeenLastCalledWith("/super/stores", { q:"empty",status:"active",page:1,sort:"reviews_remaining" });
+  expect(get).toHaveBeenLastCalledWith("/super/stores", { q:"empty",status:"active",page:1,size:20,sort:"reviews_remaining" });
   expect(container.querySelector('[data-testid="page-title"]').textContent).toBe("Stores");
   await act(async () => toggle.click());
   expect(toggle.getAttribute("aria-pressed")).toBe("false");
-  expect(get).toHaveBeenLastCalledWith("/super/stores", { q:"empty",status:"active",page:1,sort:"newest" });
+  expect(get).toHaveBeenLastCalledWith("/super/stores", { q:"empty",status:"active",page:1,size:20,sort:"newest" });
   expect(container.querySelector('a[href="/super/templates"]')).not.toBeNull();
 });
 
 test("regular stores retain newest-first order and offer an in-place low-review button", async () => {
   get.mockResolvedValue({ items:[], total:0 });
   await render(<StoresList />);
-  expect(get).toHaveBeenCalledWith("/super/stores", { q:"",status:"",page:1,sort:"newest" });
+  expect(get).toHaveBeenCalledWith("/super/stores", { q:"",status:"",page:1,size:20,sort:"newest" });
   expect(container.querySelector('a[href*="low-review-stores"]')).toBeNull();
   expect(container.querySelector('button[aria-pressed="false"]').textContent).toBe("Low reviews first");
 });

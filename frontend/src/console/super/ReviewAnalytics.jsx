@@ -452,6 +452,8 @@ export default function ReviewAnalytics() {
   }, [queryString, storeId]);
   const ready = f.period !== "custom" || !!(f.start && f.end);
   const page = Math.max(1, Number(params.get("page")) || 1);
+  const size = [10,20,25,30,50,100].includes(Number(params.get("size"))) ? Number(params.get("size")) : 25;
+  const historySize = [10,20,25,30,50,100].includes(Number(params.get("history_size"))) ? Number(params.get("history_size")) : 25;
   const historyPage = Math.max(1, Number(params.get("history_page")) || 1);
   const sort = params.get("sort") || "total_uses";
   const direction = params.get("direction") || "desc";
@@ -487,8 +489,8 @@ export default function ReviewAnalytics() {
     ...QUERY,
   });
   const table = useQuery({
-    queryKey: ["review-analytics", "stores", f, page, sort, direction],
-    queryFn: () => get(`${BASE}/stores`, { ...f, page, sort, direction }),
+    queryKey: ["review-analytics", "stores", f, page, size, sort, direction],
+    queryFn: () => get(`${BASE}/stores`, { ...f, page, size, sort, direction }),
     enabled: ready && !detail,
     ...QUERY,
   });
@@ -508,7 +510,7 @@ export default function ReviewAnalytics() {
       "review-analytics",
       "history",
       f,
-      historyPage,
+      historyPage, historySize,
       params.get("history_rating"),
       params.get("history_template"),
       params.get("history_status"),
@@ -516,7 +518,7 @@ export default function ReviewAnalytics() {
     queryFn: () =>
       get(`${BASE}/usage-history`, {
         ...f,
-        page: historyPage,
+        page: historyPage, size: historySize,
         rating: params.get("history_rating") || undefined,
         template_id: params.get("history_template") || undefined,
         usage_status: params.get("history_status") || undefined,
@@ -974,7 +976,8 @@ export default function ReviewAnalytics() {
             <Pager
               page={page}
               total={table.data?.total}
-              size={25}
+              size={size}
+              setSize={(value) => change("size", value)}
               setPage={(value) => setPage("page", value)}
             />
           </TableWrap>
@@ -1114,7 +1117,8 @@ export default function ReviewAnalytics() {
             <Pager
               page={historyPage}
               total={history.data?.total}
-              size={25}
+              size={historySize}
+              setSize={(value) => change("history_size", value)}
               setPage={(value) => setPage("history_page", value)}
             />
           </TableWrap>

@@ -1,3 +1,4 @@
+from table_pagination import table_find, table_window
 from item_services import item_service_kind
 import re
 from datetime import timedelta, datetime, date, time as dtime
@@ -217,21 +218,21 @@ async def build_analytics(match: dict, days: int, start: Optional[str] = None, e
 # ---------- reviews (read-only for store) ----------
 
 @router.get("/reviews")
-async def store_reviews(store_id: str, rating: Optional[int] = None, page: int = 1, user: dict = Depends(staff)):
+async def store_reviews(store_id: str, rating: Optional[int] = None, page: int = 1, size: int = 25, usage_page: int = 1, usage_size: int = 20, user: dict = Depends(staff)):
     store = await store_access(store_id, user)
     from routes_public import template_scope
     from review_cooldowns import cooldown_lookup
     match = {**template_scope(store)}
     if rating:
         match["rating"] = rating
-    skip, size = (max(page, 1) - 1) * 25, 25
-    pipe = [{"$match": match}, {"$sort": {"rating": -1, "created_at": -1}},
+    skip, size = table_window(page, size)
+    pipe = [{"$match": match}, {"$sort": {"rating": -1, "created_at": -1, "_id": -1}},
             {"$facet": {"total": [{"$count": "n"}], "items": [{"$skip": skip}, {"$limit": size},
                         cooldown_lookup(store["_id"]),
                         {"$project": {"text": 1, "rating": 1, "language": 1, "tags": 1, "active": 1, "is_global": 1,
                                       "next_eligible_at": {"$arrayElemAt": ["$u.cooldown_expires_at", 0]}}}]}}]
     r = (await db.review_templates.aggregate(pipe).to_list(1))[0]
-    events = await db.review_usage_events.find({"store_id": store["_id"]}).sort("copied_at", -1).limit(50).to_list(50)
+    events, _ = await table_find(db.review_usage_events, {"store_id": store["_id"]}, [("copied_at", -1)], usage_page, usage_size)
     tids = list({e["template_id"] for e in events})
     texts = {t["_id"]: t["text"] for t in await db.review_templates.find({"_id": {"$in": tids}}, {"text": 1}).to_list(len(tids) or 1)}
     usage = [{**ser(e), "text": texts.get(e["template_id"], "")} for e in events]
@@ -302,14 +303,17 @@ async def menu_store(store_id, user, action="edit"):
 
 
 @router.get("/menu")
-async def get_menu(store_id: str, user: dict = Depends(staff)):
+async def get_menu(store_id: str, page: int | None = None, size: int = 20, category: str = "", user: dict = Depends(staff)):
     store = await store_access(store_id, user)
     require_feature(store, "menu_catalog")
     cats = await db.menu_categories.find({"store_id": store["_id"]}).sort("sort", 1).to_list(200)
-    items = await db.menu_items.find({"store_id": store["_id"]}).sort("sort", 1).to_list(1000)
+    scope = {"store_id": store["_id"]}
+    if category:
+        scope["category_id"] = None if category == "none" else oid(category)
+    items, total = await table_find(db.menu_items, scope, [("category_id", 1), ("sort", 1)], page, size, 1000)
     for item in items:
         item["service_kind"] = item_service_kind(item)
-    return {"categories": ser(cats), "items": ser(items)}
+    return {"categories": ser(cats), "items": ser(items), "total": total}
 
 
 @router.post("/menu/categories")
@@ -428,17 +432,17 @@ async def stamp_mgr(store_id, user):
 
 
 @router.get("/stamps")
-async def stamps_overview(store_id: str, status: Optional[str] = None, user: dict = Depends(staff)):
+async def stamps_overview(store_id: str, status: Optional[str] = None, requests_page: int | None = None, requests_size: int = 20, cards_page: int | None = None, cards_size: int = 20, user: dict = Depends(staff)):
     store = await store_access(store_id, user)
     require_feature(store, "stamp_cards")
     q = {"store_id": store["_id"]}
     if status:
         q["status"] = status
     program = await db.stamp_programs.find_one({"store_id": store["_id"]})
-    reqs = await db.stamp_requests.find(q).sort("requested_at", -1).limit(200).to_list(200)
-    cards = await db.stamp_cards.find({"store_id": store["_id"]}).sort("updated_at", -1).limit(300).to_list(300)
+    reqs, requests_total = await table_find(db.stamp_requests, q, [("requested_at", -1)], requests_page, requests_size, 200)
+    cards, cards_total = await table_find(db.stamp_cards, {"store_id": store["_id"]}, [("updated_at", -1)], cards_page, cards_size, 300)
     txns = await db.stamp_transactions.find({"store_id": store["_id"]}).sort("created_at", -1).limit(50).to_list(50)
-    return {"program": ser(program), "requests": ser(reqs), "cards": ser(cards), "transactions": ser(txns)}
+    return {"program": ser(program), "requests": ser(reqs), "requests_total": requests_total, "cards_total": cards_total, "cards": ser(cards), "transactions": ser(txns)}
 
 
 @router.put("/stamps/program")

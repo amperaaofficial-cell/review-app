@@ -1,3 +1,4 @@
+import { usePagedTableQuery } from "@/console/TablePagination";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -102,11 +103,12 @@ export function StoresList() {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
+  const [size, setSize] = useState(20);
   const [lowReviewsFirst, setLowReviewsFirst] = useState(false);
   const sort = lowReviewsFirst ? "reviews_remaining" : "newest";
   const r = useQuery({
-    queryKey: ["stores", q, status, page, sort],
-    queryFn: () => get("/super/stores", { q, status, page, sort }),
+    queryKey: ["stores", q, status, page, size, sort],
+    queryFn: () => get("/super/stores", { q, status, page, size, sort }),
     refetchInterval: 30000,
     refetchOnMount: "always",
   });
@@ -291,7 +293,7 @@ export function StoresList() {
             </tbody>
           </table>
         )}
-        <Pager page={page} total={r.data?.total} size={20} setPage={setPage} />
+        <Pager page={page} total={r.data?.total} size={size} setSize={setSize} setPage={setPage} />
       </TableWrap>
     </div>
   );
@@ -299,6 +301,7 @@ export function StoresList() {
 
 function Owners({ store }) {
   const qc = useQueryClient();
+  const owners = usePagedTableQuery({ queryKey: ["store-owners", store.id], url: `/super/stores/${store.id}/owners` });
   const [f, setF] = useState({ email: "", name: "", password: "" });
   const run = async (fn, msg) => {
     try {
@@ -306,22 +309,23 @@ function Owners({ store }) {
       toast.success(msg);
       setF({ email: "", name: "", password: "" });
       qc.invalidateQueries({ queryKey: ["store", store.id] });
+      qc.invalidateQueries({ queryKey: ["store-owners", store.id] });
     } catch (e) {
       toast.error(errMsg(e));
     }
   };
   return (
     <div className="grid lg:grid-cols-2 gap-4">
-      <TableWrap>
+      <TableWrap pagination={owners.paging}>
         <div className="px-4 py-3 border-b border-[#DFE7F2] text-sm font-bold">
           Store admins
         </div>
-        {!store.owners?.length ? (
+        {!owners.data?.length ? (
           <Empty title="No owner assigned" />
         ) : (
           <table className="tbl">
             <tbody>
-              {store.owners.map((o) => (
+              {owners.data.map((o) => (
                 <tr key={o.id} data-testid={`owner-row-${o.email}`}>
                   <td>
                     <p className="font-semibold">{o.name}</p>

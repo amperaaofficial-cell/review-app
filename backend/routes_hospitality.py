@@ -387,7 +387,7 @@ async def list_requests(store_id: str, kind: str = "order", live: bool = False, 
 @router.get("/stores/{store_id}/service-report")
 async def service_report(store_id: str, kind: str = "order", period: str = "all",
                          start: date | None = None, end: date | None = None,
-                         page: int = Query(default=1, ge=1), search: str = Query(default="", max_length=120),
+                         page: int = Query(default=1, ge=1), size: int = Query(default=20, ge=1, le=100), search: str = Query(default="", max_length=120),
                          status: str = "all", sort: str = "newest", table: str = Query(default="", max_length=80),
                          customer: str = Query(default="", max_length=80), group: str = "all", user: dict = Depends(current_user)):
     if kind not in TRANSITIONS or (status != "all" and status not in TRANSITIONS[kind]):
@@ -400,7 +400,7 @@ async def service_report(store_id: str, kind: str = "order", period: str = "all"
     dates, start_label, end_label = report_dates(store, period, start, end)
     scope = {"store_id": store["_id"], "kind": kind, **dates}
     result = (await db.service_requests.aggregate(report_pipeline(
-        scope, store.get("timezone") or "Asia/Kolkata", page, search, status, sort=sort, table=table if isinstance(table, str) else "", customer=customer if isinstance(customer, str) else "", group=group)).to_list(1))[0]
+        scope, store.get("timezone") or "Asia/Kolkata", page, search, status, size=size if isinstance(size, int) else 20, sort=sort, table=table if isinstance(table, str) else "", customer=customer if isinstance(customer, str) else "", group=group)).to_list(1))[0]
     await attach_service_images(result["items"], store["_id"])
     return {"items": ser(result["items"]), "stats": result["stats"], "daily": result["daily"],
             "matched": result["matched"][0]["count"] if result["matched"] else 0,

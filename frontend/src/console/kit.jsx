@@ -7,7 +7,7 @@ import {
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { useQuery } from "@tanstack/react-query";
-import { Inbox, Lock, ChevronLeft, ChevronRight } from "lucide-react";
+import { Inbox, Lock } from "lucide-react";
 import { get } from "@/lib/api";
 
 export const useStore = (storeId) =>
@@ -118,40 +118,7 @@ export function FeatureOff({ feature }) {
   );
 }
 
-export function Pager({ page, total, size, setPage }) {
-  const pages = Math.max(1, Math.ceil((total || 0) / size));
-  return (
-    <div
-      className="flex items-center justify-between px-4 py-3 text-xs text-[#64748B]"
-      data-testid="pager"
-    >
-      <span>{total || 0} total</span>
-      <div className="flex items-center gap-1">
-        <button
-          className="btn-icon"
-          disabled={page <= 1}
-          onClick={() => setPage(page - 1)}
-          aria-label="Previous page"
-          data-testid="pager-prev"
-        >
-          <ChevronLeft />
-        </button>
-        <span className="px-2">
-          {page} / {pages}
-        </span>
-        <button
-          className="btn-icon"
-          disabled={page >= pages}
-          onClick={() => setPage(page + 1)}
-          aria-label="Next page"
-          data-testid="pager-next"
-        >
-          <ChevronRight />
-        </button>
-      </div>
-    </div>
-  );
-}
+export { Pager, TableWrap, useTablePage } from "./TablePagination";
 
 export function Field({ label, hint, children, className = "" }) {
   return (
@@ -209,9 +176,3 @@ export function Modal({
     </Dialog>
   );
 }
-
-export const TableWrap = ({ children }) => (
-  <div className="card overflow-hidden">
-    <div className="overflow-x-auto">{children}</div>
-  </div>
-);

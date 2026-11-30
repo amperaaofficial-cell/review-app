@@ -1,3 +1,4 @@
+from table_pagination import table_find, table_result
 from qr_routing import effective_qr_kind
 import csv
 import io
@@ -37,12 +38,12 @@ class CatalogIn(BaseModel):
 
 
 @router.get("/catalogs")
-async def list_catalogs(store_id: str, user: dict = Depends(staff)):
+async def list_catalogs(store_id: str, page: int | None = None, size: int = 20, user: dict = Depends(staff)):
     store = await authorize(store_id, user, "catalogs")
-    cats = await db.catalogs.find({"store_id": store["_id"]}).sort("sort", 1).to_list(50)
+    cats, total = await table_find(db.catalogs, {"store_id": store["_id"]}, [("sort", 1)], page, size, 50)
     for c in cats:
         c["items"] = await db.menu_items.count_documents({"store_id": store["_id"], "catalog_id": c["_id"]})
-    return ser(cats)
+    return table_result(cats, total, page, size)
 
 
 @router.post("/catalogs")
@@ -198,13 +199,13 @@ class OfferIn(BaseModel):
 
 
 @router.get("/offers")
-async def list_offers(store_id: str, user: dict = Depends(staff)):
+async def list_offers(store_id: str, page: int | None = None, size: int = 20, user: dict = Depends(staff)):
     store = await authorize(store_id, user, "offers")
-    offers = await db.offers.find({"store_id": store["_id"]}).sort("created_at", -1).to_list(200)
+    offers, total = await table_find(db.offers, {"store_id": store["_id"]}, [("created_at", -1)], page, size, 200)
     for o in offers:
         o["claimed"] = await db.offer_redemptions.count_documents({"offer_id": o["_id"]})
         o["redeemed"] = await db.offer_redemptions.count_documents({"offer_id": o["_id"], "status": "redeemed"})
-    return ser(offers)
+    return table_result(offers, total, page, size)
 
 
 @router.post("/offers")
@@ -301,15 +302,15 @@ async def post_points(store, customer_id, kind, points, key, note, actor=None, v
 
 
 @router.get("/loyalty")
-async def loyalty(store_id: str, user: dict = Depends(staff)):
+async def loyalty(store_id: str, page: int | None = None, size: int = 20, user: dict = Depends(staff)):
     store = await authorize(store_id, user, "points")
-    accs = await db.loyalty_accounts.find({"store_id": store["_id"]}).sort("updated_at", -1).to_list(500)
+    accs, total = await table_find(db.loyalty_accounts, {"store_id": store["_id"]}, [("updated_at", -1)], page, size, 500)
     users = {u["_id"]: u for u in await db.users.find({"_id": {"$in": [a["customer_id"] for a in accs]}}, {"email": 1, "name": 1}).to_list(500)}
     for a in accs:
         a["email"] = users.get(a["customer_id"], {}).get("email")
         a["name"] = users.get(a["customer_id"], {}).get("name")
     txns = await db.loyalty_transactions.find({"store_id": store["_id"]}).sort("created_at", -1).limit(50).to_list(50)
-    return {"config": store.get("loyalty_config") or LoyaltyCfg().model_dump(), "accounts": ser(accs), "transactions": ser(txns)}
+    return {"config": store.get("loyalty_config") or LoyaltyCfg().model_dump(), "accounts": ser(accs), "total": total, "transactions": ser(txns)}
 
 
 @router.put("/loyalty/config")
@@ -361,12 +362,13 @@ async def customers(store_id: str, export: str = "", user: dict = Depends(staff)
 
 
 @router.get("/team")
-async def team(store_id: str, user: dict = Depends(staff)):
+async def team(store_id: str, page: int | None = None, size: int = 20, user: dict = Depends(staff)):
     store = await authorize(store_id, user, "team")
-    ms = await db.store_memberships.find({"store_id": store["_id"]}).to_list(100)
+    ms, total = await table_find(db.store_memberships, {"store_id": store["_id"]}, [("_id", -1)], page, size, 100)
     us = {u["_id"]: u for u in await db.users.find({"_id": {"$in": [m["user_id"] for m in ms]}}, {"email": 1, "name": 1}).to_list(100)}
-    return [{"user_id": str(m["user_id"]), "email": us.get(m["user_id"], {}).get("email"), "name": us.get(m["user_id"], {}).get("name"),
+    rows = [{"user_id": str(m["user_id"]), "email": us.get(m["user_id"], {}).get("email"), "name": us.get(m["user_id"], {}).get("name"),
              "role": m.get("role") or "owner", "service_permissions": m.get("service_permissions", {})} for m in ms]
+    return table_result(rows, total, page, size)
 
 
 class RoleIn(BaseModel):
@@ -416,15 +418,15 @@ class QrIn(BaseModel):
 
 
 @router.get("/qr-links")
-async def qr_links(store_id: str, user: dict = Depends(staff)):
+async def qr_links(store_id: str, page: int | None = None, size: int = 20, user: dict = Depends(staff)):
     store = await authorize(store_id, user, "qr")
-    links = await db.qr_links.find({"store_id": store["_id"]}).sort("created_at", -1).to_list(300)
+    links, total = await table_find(db.qr_links, {"store_id": store["_id"]}, [("created_at", -1)], page, size, 300)
     counts = {x["_id"]: x["n"] for x in await db.analytics_events.aggregate([
-        {"$match": {"store_id": store["_id"], "type": "qr_scan"}}, {"$group": {"_id": "$meta.code", "n": {"$sum": 1}}}]).to_list(500)}
+        {"$match": {"store_id": store["_id"], "type": "qr_scan", "meta.code": {"$in": [link["code"] for link in links]}}}, {"$group": {"_id": "$meta.code", "n": {"$sum": 1}}}]).to_list(len(links) or 1)}
     for l in links:
         l["kind"] = effective_qr_kind(l)
         l["scans"] = counts.get(l["code"], 0)
-    return ser(links)
+    return table_result(links, total, page, size)
 
 
 @router.post("/qr-links")
@@ -476,9 +478,10 @@ async def booking_request_count(store_id: str, user: dict = Depends(staff)):
 
 
 @router.get("/bookings")
-async def bookings(store_id: str, user: dict = Depends(staff)):
+async def bookings(store_id: str, page: int | None = None, size: int = 20, user: dict = Depends(staff)):
     store = await authorize(store_id, user, "bookings")
-    return ser(await db.bookings.find({"store_id": store["_id"]}).sort("preferred_at", -1).to_list(300))
+    rows, total = await table_find(db.bookings, {"store_id": store["_id"]}, [("preferred_at", -1)], page, size, 300)
+    return table_result(rows, total, page, size)
 
 
 @router.patch("/bookings/{bid}")
@@ -556,9 +559,10 @@ async def run_campaign(store, c):
 
 
 @router.get("/campaigns")
-async def campaigns(store_id: str, user: dict = Depends(staff)):
+async def campaigns(store_id: str, page: int | None = None, size: int = 20, user: dict = Depends(staff)):
     store = await authorize(store_id, user, "marketing")
-    return ser(await db.campaigns.find({"store_id": store["_id"]}).sort("created_at", -1).to_list(200))
+    rows, total = await table_find(db.campaigns, {"store_id": store["_id"]}, [("created_at", -1)], page, size, 200)
+    return table_result(rows, total, page, size)
 
 
 @router.post("/campaigns")
@@ -705,10 +709,10 @@ async def analytics_export(store_id: str, fmt: str = "csv", days: int = 30, star
 # ---------- billing (store view) ----------
 
 @router.get("/billing")
-async def billing(store_id: str, user: dict = Depends(staff)):
+async def billing(store_id: str, page: int | None = None, size: int = 20, user: dict = Depends(staff)):
     store = await authorize(store_id, user, "subscription")
     from core import sub_state
-    invoices = await db.invoices.find({"store_id": store["_id"]}).sort("created_at", -1).to_list(100)
+    invoices, total = await table_find(db.invoices, {"store_id": store["_id"]}, [("created_at", -1)], page, size, 100)
     plans = await db.plans.find({"active": True}).sort("monthly_price", 1).to_list(20)
     return {"subscription": ser(store.get("subscription") or {"status": "legacy"}), "state": sub_state(store),
-            "invoices": ser(invoices), "plans": ser(plans), "razorpay_ready": bool(os.environ.get("RAZORPAY_KEY_ID") and os.environ.get("RAZORPAY_KEY_SECRET"))}
+            "invoices": ser(invoices), "total": total, "plans": ser(plans), "razorpay_ready": bool(os.environ.get("RAZORPAY_KEY_ID") and os.environ.get("RAZORPAY_KEY_SECRET"))}

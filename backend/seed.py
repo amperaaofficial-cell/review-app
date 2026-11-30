@@ -153,6 +153,28 @@ TEMPLATES = {
 
 
 async def ensure_indexes():
+    # Support stable, bounded console table queries, including ties in dates/sort.
+    table_indexes = {
+        "menu_items": [[("store_id", 1), ("category_id", 1), ("sort", 1), ("_id", -1)]],
+        "catalogs": [[("store_id", 1), ("sort", 1), ("_id", -1)]],
+        "offers": [[("store_id", 1), ("created_at", -1), ("_id", -1)]],
+        "qr_links": [[("store_id", 1), ("created_at", -1), ("_id", -1)]],
+        "bookings": [[("store_id", 1), ("preferred_at", -1), ("_id", -1)]],
+        "campaigns": [[("store_id", 1), ("created_at", -1), ("_id", -1)]],
+        "invoices": [[("store_id", 1), ("created_at", -1), ("_id", -1)]],
+        "loyalty_accounts": [[("store_id", 1), ("updated_at", -1), ("_id", -1)]],
+        "store_memberships": [[("store_id", 1), ("_id", -1)]],
+        "store_customers": [[("store_id", 1), ("updated_at", -1), ("_id", -1)]],
+        "stamp_requests": [[("store_id", 1), ("status", 1), ("requested_at", -1), ("_id", -1)]],
+        "stamp_cards": [[("store_id", 1), ("updated_at", -1), ("_id", -1)]],
+        "stamp_transactions": [[("created_at", -1), ("_id", -1)]],
+        "review_usage_events": [[("store_id", 1), ("copied_at", -1), ("_id", -1)]],
+        "audit_logs": [[("created_at", -1), ("_id", -1)]],
+        "analytics_events": [[("store_id", 1), ("type", 1), ("meta.code", 1)]],
+    }
+    for collection, indexes in table_indexes.items():
+        for keys in indexes:
+            await db[collection].create_index(keys)
     await db.service_requests.create_index([("store_id", 1), ("kind", 1), ("updated_at", -1)])
     await db.store_customers.create_index([("store_id", 1), ("identity_key", 1)], unique=True)
     await db.store_customers.create_index([("store_id", 1), ("updated_at", -1)])

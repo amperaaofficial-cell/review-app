@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Lock, Plus, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, get, errMsg } from "@/lib/api";
-import { Modal, Empty, TableWrap, FeatureOff } from "@/console/kit";
+import { Modal, Empty, TableWrap, FeatureOff, useTablePage } from "@/console/kit";
 
 export function usePerms(storeId) {
   const q = useQuery({
@@ -69,7 +69,8 @@ export function Crud({
   empty,
 }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: qkey, queryFn: () => get(url) });
+  const paging = useTablePage(url);
+  const q = useQuery({ queryKey: [...qkey, paging.page, paging.size], queryFn: () => get(url, { page: paging.page, size: paging.size }) });
   const [edit, setEdit] = useState(null);
   const rows = Array.isArray(q.data) ? q.data : q.data?.items || [];
   const save = async (e) => {
@@ -104,7 +105,7 @@ export function Crud({
           <Plus /> Add
         </button>
       </div>
-      <TableWrap>
+      <TableWrap pagination={{ ...paging, total: q.data?.total ?? rows.length, busy: q.isFetching }}>
         {rows.length === 0 ? (
           <Empty title={empty || "Nothing here yet"} />
         ) : (

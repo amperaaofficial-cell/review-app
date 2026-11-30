@@ -1,3 +1,4 @@
+from table_pagination import table_find, table_result, table_window
 import hashlib
 import hmac
 import json
@@ -56,8 +57,9 @@ class PlanIn(BaseModel):
 
 
 @router.get("/super/plans")
-async def plans(user: dict = Depends(sa)):
-    return ser(await db.plans.find().sort("monthly_price", 1).to_list(50))
+async def plans(page: int | None = None, size: int = 20, user: dict = Depends(sa)):
+    rows, total = await table_find(db.plans, {}, [("monthly_price", 1)], page, size, 50)
+    return table_result(rows, total, page, size)
 
 
 @router.post("/super/plans")
@@ -260,8 +262,9 @@ def topic_doc(b: TopicIn):
 
 
 @router.get("/super/topics")
-async def topics(user: dict = Depends(sa)):
-    return ser(await db.review_topics.find().sort([("industry", 1), ("key", 1)]).to_list(500))
+async def topics(page: int | None = None, size: int = 20, user: dict = Depends(sa)):
+    rows, total = await table_find(db.review_topics, {}, [("industry", 1), ("key", 1)], page, size, 500)
+    return table_result(rows, total, page, size)
 
 
 @router.post("/super/topics")
@@ -293,14 +296,17 @@ class AiGlobal(BaseModel):
 
 
 @router.get("/super/ai")
-async def ai_overview(user: dict = Depends(sa)):
+async def ai_overview(page: int = 1, size: int = 20, user: dict = Depends(sa)):
+    skip, size = table_window(page, size)
     m0 = now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    rows = await db.ai_usage_events.aggregate([{"$match": {"created_at": {"$gte": m0}}},
+    result = await db.ai_usage_events.aggregate([{"$match": {"created_at": {"$gte": m0}}},
                                                {"$group": {"_id": "$store_id", "n": {"$sum": 1}, "tokens": {"$sum": "$tokens"}, "cost": {"$sum": "$cost_usd"},
-                                                           "copied": {"$sum": {"$cond": ["$copied", 1, 0]}}, "errors": {"$sum": {"$cond": ["$ok", 0, 1]}}}}]).to_list(500)
+                                                           "copied": {"$sum": {"$cond": ["$copied", 1, 0]}}, "errors": {"$sum": {"$cond": ["$ok", 0, 1]}}}}, {"$sort": {"_id": 1}}, {"$facet": {"total": [{"$count": "n"}], "items": [{"$skip": skip}, {"$limit": size}]}}]).to_list(1)
+    rows = result[0]["items"]
+    total = result[0]["total"][0]["n"] if result[0]["total"] else 0
     names = {s["_id"]: s["name"] for s in await db.stores.find({"_id": {"$in": [r["_id"] for r in rows]}}, {"name": 1}).to_list(500)}
     gs = await db.settings.find_one({"_id": "global"}) or {}
-    return {"ai_enabled": gs.get("ai_enabled", True), "configured": bool(os.environ.get("EMERGENT_LLM_KEY")), "model": os.environ.get("AI_MODEL"),
+    return {"total": total, "ai_enabled": gs.get("ai_enabled", True), "configured": bool(os.environ.get("EMERGENT_LLM_KEY")), "model": os.environ.get("AI_MODEL"),
             "stores": [{"store": names.get(r["_id"], "?"), **{k: r[k] for k in ("n", "tokens", "cost", "copied", "errors")}} for r in rows]}
 
 
@@ -322,8 +328,9 @@ class ResellerIn(BaseModel):
 
 
 @router.get("/super/resellers")
-async def resellers(user: dict = Depends(sa)):
-    return ser(await db.resellers.find().to_list(200))
+async def resellers(page: int | None = None, size: int = 20, user: dict = Depends(sa)):
+    rows, total = await table_find(db.resellers, {}, [("_id", -1)], page, size, 200)
+    return table_result(rows, total, page, size)
 
 
 @router.post("/super/resellers")

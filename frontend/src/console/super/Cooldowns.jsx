@@ -24,13 +24,16 @@ export default function Cooldowns() {
     direction: "desc",
   });
   const [page, setPage] = useState(1);
+  const [size, setSize] = useState(25);
   const [selected, setSelected] = useState([]);
   const [storesSelected, setStoresSelected] = useState([]);
   const [templateIds, setTemplateIds] = useState([]);
   const [templateQuery, setTemplateQuery] = useState("");
   const [availability, setAvailability] = useState("");
   const [templatePage, setTemplatePage] = useState(1);
+  const [templateSize, setTemplateSize] = useState(25);
   const [auditPage, setAuditPage] = useState(1);
+  const [auditSize, setAuditSize] = useState(25);
   const [days, setDays] = useState(180);
   const [pending, setPending] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -40,22 +43,22 @@ export default function Cooldowns() {
       queryFn: () => get("/super/stores/all"),
     }).data || [];
   const q = useQuery({
-    queryKey: ["cooldowns", filter, page],
+    queryKey: ["cooldowns", filter, page, size],
     queryFn: () =>
       get("/super/cooldowns", {
         ...filter,
         store_id: filter.store_id || undefined,
         rating: filter.rating || undefined,
-        page,
+        page, size,
       }),
     refetchInterval: 30000,
   });
   const audit = useQuery({
-    queryKey: ["cooldown-audit", filter.store_id, auditPage],
+    queryKey: ["cooldown-audit", filter.store_id, auditPage, auditSize],
     queryFn: () =>
       get("/super/cooldowns/audit", {
         store_id: filter.store_id || undefined,
-        page: auditPage,
+        page: auditPage, size: auditSize,
       }),
   });
   const templateStore = storesSelected[0] || filter.store_id;
@@ -65,14 +68,14 @@ export default function Cooldowns() {
       templateStore,
       templateQuery,
       availability,
-      templatePage,
+      templatePage, templateSize,
     ],
     enabled: !!templateStore,
     queryFn: () =>
       get(`/super/cooldowns/stores/${templateStore}/templates`, {
         q: templateQuery,
         availability,
-        page: templatePage,
+        page: templatePage, size: templateSize,
       }),
   });
   const setF = (key, value) => {
@@ -356,7 +359,7 @@ export default function Cooldowns() {
             </tbody>
           </table>
         )}
-        <Pager page={page} total={q.data?.total} size={25} setPage={setPage} />
+        <Pager page={page} total={q.data?.total} size={size} setSize={setSize} setPage={setPage} />
       </TableWrap>
       <section className="card p-4 space-y-4">
         <h2 className="font-bold">Store templates and bulk actions</h2>
@@ -463,7 +466,8 @@ export default function Cooldowns() {
               <Pager
                 page={templatePage}
                 total={templates.data?.total}
-                size={25}
+                size={templateSize}
+                setSize={setTemplateSize}
                 setPage={setTemplatePage}
               />
             </TableWrap>
@@ -544,7 +548,8 @@ export default function Cooldowns() {
           <Pager
             page={auditPage}
             total={audit.data?.total}
-            size={25}
+            size={auditSize}
+            setSize={setAuditSize}
             setPage={setAuditPage}
           />
         </TableWrap>

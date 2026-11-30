@@ -1,3 +1,4 @@
+import { useTablePage, usePagedTableQuery } from "@/console/TablePagination";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Send, Play, Pause, Eye, Download } from "lucide-react";
@@ -506,9 +507,9 @@ export function Campaigns({ storeId }) {
 
 export function Bookings({ storeId }) {
   const qc = useQueryClient();
-  const q = useQuery({
+  const q = usePagedTableQuery({
     queryKey: ["bookings", storeId],
-    queryFn: () => get(`/stores/${storeId}/bookings`),
+    url: `/stores/${storeId}/bookings`,
   });
   const set = async (b, status) => {
     if (
@@ -521,7 +522,7 @@ export function Bookings({ storeId }) {
   return (
     <Guard storeId={storeId} module="bookings">
       {(p) => (
-        <TableWrap>
+        <TableWrap pagination={q.paging}>
           {!q.data?.length ? (
             <Empty title="No booking requests yet" />
           ) : (
@@ -577,9 +578,10 @@ export function Bookings({ storeId }) {
 
 export function Loyalty({ storeId }) {
   const qc = useQueryClient();
+  const paging = useTablePage(storeId);
   const q = useQuery({
-    queryKey: ["loyalty", storeId],
-    queryFn: () => get(`/stores/${storeId}/loyalty`),
+    queryKey: ["loyalty", storeId, paging.page, paging.size],
+    queryFn: () => get(`/stores/${storeId}/loyalty`, { page: paging.page, size: paging.size }),
   });
   const [f, setF] = useState({ customer_email: "", kind: "visit", amount: "" });
   const [cfg, setCfg] = useState(null);
@@ -737,7 +739,7 @@ export function Loyalty({ storeId }) {
               </button>
             </div>
           )}
-          <TableWrap>
+          <TableWrap pagination={{ ...paging, total: q.data?.total, busy: q.isFetching }}>
             <table className="tbl">
               <thead>
                 <tr>

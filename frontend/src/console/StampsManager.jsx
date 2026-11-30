@@ -1,3 +1,4 @@
+import { useTablePage } from "@/console/TablePagination";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, X, Plus, Gift } from "lucide-react";
@@ -135,9 +136,11 @@ function Program({ storeId, program, onSaved }) {
 export default function StampsManager({ storeId, store }) {
   const qc = useQueryClient();
   const enabled = !!store?.features?.stamp_cards;
+  const requestsPaging = useTablePage(storeId);
+  const cardsPaging = useTablePage(storeId);
   const q = useQuery({
-    queryKey: ["stamps", storeId],
-    queryFn: () => get(`/stores/${storeId}/stamps`),
+    queryKey: ["stamps", storeId, requestsPaging.page, requestsPaging.size, cardsPaging.page, cardsPaging.size],
+    queryFn: () => get(`/stores/${storeId}/stamps`, { status: "pending", requests_page: requestsPaging.page, requests_size: requestsPaging.size, cards_page: cardsPaging.page, cards_size: cardsPaging.size }),
     enabled,
   });
   const [busy, setBusy] = useState(null);
@@ -170,7 +173,7 @@ export default function StampsManager({ storeId, store }) {
       )}
       <div className="grid xl:grid-cols-[minmax(0,1fr)_380px] gap-4">
         <div className="space-y-4 min-w-0">
-          <TableWrap>
+          <TableWrap pagination={{ ...requestsPaging, total: q.data?.requests_total, busy: q.isFetching }}>
             <div className="px-4 py-3 border-b border-[#DFE7F2] flex items-center justify-between">
               <p className="text-sm font-bold">Enrollment requests</p>
               <Badge s="pending">{pending.length} pending</Badge>
@@ -236,7 +239,7 @@ export default function StampsManager({ storeId, store }) {
               </table>
             )}
           </TableWrap>
-          <TableWrap>
+          <TableWrap pagination={{ ...cardsPaging, total: q.data?.cards_total, busy: q.isFetching }}>
             <div className="px-4 py-3 border-b border-[#DFE7F2]">
               <p className="text-sm font-bold">Stamp cards</p>
             </div>

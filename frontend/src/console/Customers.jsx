@@ -1,3 +1,4 @@
+import { TableWrap, useTablePage } from "./TablePagination";
 import { useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, get, errMsg, fmtDateTime } from "@/lib/api";
@@ -24,11 +25,11 @@ function Directory({ storeId, global = false }) {
   const [busy, setBusy] = useState(false);
   const stores = useQuery({ queryKey: ["all-stores"], queryFn: () => get("/super/stores/all"), enabled: global });
   const endpoint = global ? "/super/customer-contacts" : `/stores/${storeId}/customer-contacts`;
-  const q = useInfiniteQuery({ queryKey: ["customer-contacts", storeId, global, search, segment, sid, active, accountStatus, dates.start, dates.end], initialPageParam: 1,
-    queryFn: ({ pageParam }) => get(endpoint, { page: pageParam, search, segment, ...(dates.start ? { start: dates.start } : {}), ...(dates.end ? { end: dates.end } : {}), ...(global ? { store_id: sid, active, account_status: accountStatus } : {}) }),
-    getNextPageParam: (last, pages) => pages.reduce((n, p) => n + p.items.length, 0) < last.total ? pages.length + 1 : undefined,
+  const paging = useTablePage([storeId, global, search, segment, sid, active, accountStatus, dates]);
+  const q = useQuery({ queryKey: ["customer-contacts", storeId, global, search, segment, sid, active, accountStatus, dates, paging.page, paging.size],
+    queryFn: () => get(endpoint, { page: paging.page, size: paging.size, search, segment, ...(dates.start ? { start: dates.start } : {}), ...(dates.end ? { end: dates.end } : {}), ...(global ? { store_id: sid, active, account_status: accountStatus } : {}) }),
   });
-  const rows = (q.data?.pages || []).flatMap((p) => p.items);
+  const rows = q.data?.items || [];
   const detail = useInfiniteQuery({ queryKey: ["contact-detail", selected?.store_id, selected?.id], initialPageParam: 1,
     queryFn: ({ pageParam }) => get(global ? `/super/customer-contacts/${selected.store_id}/${selected.id}` : `/stores/${storeId}/customer-contacts/${selected.id}`, { page: pageParam }),
     getNextPageParam: (last, pages) => pages.reduce((n, p) => n + p.items.length, 0) < last.total ? pages.length + 1 : undefined, enabled: !!selected,
@@ -53,13 +54,13 @@ function Directory({ storeId, global = false }) {
       {!global && perms.can("customers", "create") && <button className="btn-primary" onClick={() => setEdit({ name: "", phone: "", email: "", notes: "" })}>Add Customer</button>}
     </div>
     {q.isError && <p role="alert">{errMsg(q.error)}</p>}
-    <div className="card"><table className="service-table w-full text-sm text-left"><thead className="bg-slate-50"><tr>{[...(global ? ["Store"] : []), "Customer", "Contact", "Orders / bookings", "Last activity", "Created", "Access", "Actions"].map((h) => <th className="p-3" key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r) => <tr className="border-t" key={r.id}>
+    <TableWrap pagination={{ ...paging, total: q.data?.total, busy: q.isFetching }}><table className="service-table w-full text-sm text-left"><thead className="bg-slate-50"><tr>{[...(global ? ["Store"] : []), "Customer", "Contact", "Orders / bookings", "Last activity", "Created", "Access", "Actions"].map((h) => <th className="p-3" key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r) => <tr className="border-t" key={r.id}>
       {global && <td className="p-3" data-label="Store">{r.store_name}</td>}
       <td className="p-3" data-label="Customer">{r.name}</td><td className="p-3" data-label="Contact">{r.phone}<small className="block">{r.email}</small></td>
       <td className="p-3" data-label="Orders / bookings">{r.total_orders || 0} / {r.total_bookings || 0}</td><td className="p-3" data-label="Last activity">{r.last_activity_at ? fmtDateTime(r.last_activity_at) : "—"}</td><td className="p-3" data-label="Created">{fmtDateTime(r.created_at)}</td><td className="p-3" data-label="Access">{r.active === false ? "Inactive" : "Active"}{<small className="block">{r.customer_id ? r.account_active === true ? "Account active" : r.account_active === false ? "Account disabled" : "Account unavailable" : "Guest contact"}</small>}</td>
       <td className="p-3" data-label="Actions"><button className="btn-outline btn-sm" onClick={() => setSelected(r)}>View</button>{!global && perms.can("customers", "edit") && <button className="btn-ghost btn-sm" onClick={() => setEdit(r)}>Edit</button>}</td>
-    </tr>)}</tbody></table>{!q.isLoading && !rows.length && <p className="p-4 hint">No matching customers.</p>}</div>
-    <div className="flex justify-between"><p className="hint">Loaded {rows.length} of {q.data?.pages[0]?.total || 0}</p>{q.hasNextPage && <button className="btn-outline" disabled={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>Load 20 More</button>}</div>
+    </tr>)}</tbody></table>{!q.isLoading && !rows.length && <p className="p-4 hint">No matching customers.</p>}</TableWrap>
+
     <Modal open={!!edit} onClose={() => !busy && setEdit(null)} title={edit?.id ? "Edit customer" : "Add customer"}>
       {edit && <form className="space-y-3" onSubmit={async (e) => {
         e.preventDefault(); setBusy(true);

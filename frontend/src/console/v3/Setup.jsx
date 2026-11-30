@@ -1,3 +1,4 @@
+import { useTablePage, usePagedTableQuery } from "@/console/TablePagination";
 import { useState, useEffect } from "react";
 import { ServiceTeamForm } from "@/console/ServiceDesk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -399,9 +400,10 @@ export function DynamicQr({ storeId, defaultKind = "store" }) {
 }
 
 export function Billing({ storeId }) {
+  const paging = useTablePage(storeId);
   const q = useQuery({
-    queryKey: ["billing", storeId],
-    queryFn: () => get(`/stores/${storeId}/billing`),
+    queryKey: ["billing", storeId, paging.page, paging.size],
+    queryFn: () => get(`/stores/${storeId}/billing`, { page: paging.page, size: paging.size }),
   });
   const pay = async (plan, cycle) => {
     const r = await run(
@@ -520,7 +522,7 @@ export function Billing({ storeId }) {
                   </div>
                 ))}
             </div>
-            <TableWrap>
+            <TableWrap pagination={{ ...paging, total: q.data?.total, busy: q.isFetching }}>
               {!d.invoices.length ? (
                 <Empty title="No invoices yet" />
               ) : (
@@ -758,9 +760,9 @@ export function GoogleBusiness({ storeId }) {
 
 export function Team({ storeId }) {
   const [editingStaff, setEditingStaff] = useState(null);
-  const q = useQuery({
+  const q = usePagedTableQuery({
     queryKey: ["team", storeId],
-    queryFn: () => get(`/stores/${storeId}/team`),
+    url: `/stores/${storeId}/team`,
   });
   return (
     <Guard storeId={storeId} module="team">
@@ -770,7 +772,7 @@ export function Team({ storeId }) {
             ["owner", "super_admin"].includes(p.data?.role) && (
               <ServiceTeamForm key={editingStaff?.user_id || "new"} storeId={storeId} member={editingStaff} onSaved={() => { setEditingStaff(null); q.refetch(); }} />
             )}
-          <TableWrap>
+          <TableWrap pagination={q.paging}>
             <table className="tbl" data-testid="team-table">
               <thead>
                 <tr>

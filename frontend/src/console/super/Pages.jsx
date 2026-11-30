@@ -1,3 +1,4 @@
+import { useTablePage, usePagedTableQuery } from "@/console/TablePagination";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -132,9 +133,9 @@ export function SuperDashboard() {
 
 export function Categories() {
   const qc = useQueryClient();
-  const q = useQuery({
+  const q = usePagedTableQuery({
     queryKey: ["categories"],
-    queryFn: () => get("/super/categories"),
+    url: "/super/categories",
   });
   const [f, setF] = useState({ name: "", catalog_label: "Catalog" });
   const [edit, setEdit] = useState(null);
@@ -186,7 +187,7 @@ export function Categories() {
           <Plus /> Add
         </button>
       </form>
-      <TableWrap>
+      <TableWrap pagination={q.paging}>
         {!q.data ? (
           <div className="p-4">
             <Loading />
@@ -298,14 +299,15 @@ export function Categories() {
 export function Usage() {
   const [store, setStore] = useState("");
   const [page, setPage] = useState(1);
+  const [size, setSize] = useState(25);
   const stores =
     useQuery({
       queryKey: ["stores-all"],
       queryFn: () => get("/super/stores/all"),
     }).data || [];
   const q = useQuery({
-    queryKey: ["usage", store, page],
-    queryFn: () => get("/super/usage", { store_id: store || undefined, page }),
+    queryKey: ["usage", store, page, size],
+    queryFn: () => get("/super/usage", { store_id: store || undefined, page, size }),
     placeholderData: (p) => p,
   });
   return (
@@ -377,7 +379,7 @@ export function Usage() {
             </tbody>
           </table>
         )}
-        <Pager page={page} total={q.data?.total} size={25} setPage={setPage} />
+        <Pager page={page} total={q.data?.total} size={size} setSize={setSize} setPage={setPage} />
       </TableWrap>
     </div>
   );
@@ -539,7 +541,7 @@ export function Domains() {
               )}
               {x.status !== "active" && (
                 <div className="mt-3 overflow-x-auto">
-                  <table className="tbl text-xs">
+                  <TableWrap><table className="tbl text-xs">
                     <thead>
                       <tr>
                         <th>Type</th>
@@ -571,7 +573,7 @@ export function Domains() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></TableWrap>
                 </div>
               )}
             </div>
@@ -583,9 +585,11 @@ export function Domains() {
 }
 
 export function StampsGlobal() {
+  const programsPaging = useTablePage("programs");
+  const transactionsPaging = useTablePage("transactions");
   const q = useQuery({
-    queryKey: ["super-stamps"],
-    queryFn: () => get("/super/stamps"),
+    queryKey: ["super-stamps", programsPaging.page, programsPaging.size, transactionsPaging.page, transactionsPaging.size],
+    queryFn: () => get("/super/stamps", { programs_page: programsPaging.page, programs_size: programsPaging.size, transactions_page: transactionsPaging.page, transactions_size: transactionsPaging.size }),
   });
   const d = q.data;
   if (!d) return <Loading rows={6} />;
@@ -609,7 +613,7 @@ export function StampsGlobal() {
         />
       </div>
       <div className="grid xl:grid-cols-2 gap-4">
-        <TableWrap>
+        <TableWrap pagination={{ ...programsPaging, total: d.programs_total || 0, busy: q.isFetching }}>
           <div className="px-4 py-3 border-b border-[#DFE7F2] text-sm font-bold">
             Programs
           </div>
@@ -642,7 +646,7 @@ export function StampsGlobal() {
             </table>
           )}
         </TableWrap>
-        <TableWrap>
+        <TableWrap pagination={{ ...transactionsPaging, total: d.transactions_total || 0, busy: q.isFetching }}>
           <div className="px-4 py-3 border-b border-[#DFE7F2] text-sm font-bold">
             Recent transactions
           </div>
@@ -687,9 +691,10 @@ export function StampsGlobal() {
 export function Audit() {
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  const [size, setSize] = useState(25);
   const r = useQuery({
-    queryKey: ["audit", q, page],
-    queryFn: () => get("/super/audit", { q, page }),
+    queryKey: ["audit", q, page, size],
+    queryFn: () => get("/super/audit", { q, page, size }),
     placeholderData: (p) => p,
   });
   return (
@@ -745,7 +750,7 @@ export function Audit() {
             </tbody>
           </table>
         )}
-        <Pager page={page} total={r.data?.total} size={30} setPage={setPage} />
+        <Pager page={page} total={r.data?.total} size={size} setSize={setSize} setPage={setPage} />
       </TableWrap>
     </div>
   );

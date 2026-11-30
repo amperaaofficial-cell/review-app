@@ -316,8 +316,8 @@ function ImportCsv({ stores, onDone }) {
             <Badge s="pending">{preview.summary.duplicate} duplicate</Badge>
             <Badge s="error">{preview.summary.invalid} invalid</Badge>
           </div>
-          <div className="max-h-64 overflow-auto border border-[#DFE7F2] rounded-[4px]">
-            <table className="tbl text-xs">
+          <div className="border border-[#DFE7F2] rounded-[4px]">
+            <TableWrap><table className="tbl text-xs">
               <thead>
                 <tr>
                   <th>Line</th>
@@ -355,7 +355,7 @@ function ImportCsv({ stores, onDone }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></TableWrap>
           </div>
           <button
             className="btn-primary w-full"
@@ -457,11 +457,12 @@ export default function Templates() {
     q: "",
   });
   const [page, setPage] = useState(1);
+  const [size, setSize] = useState(25);
   const [sel, setSel] = useState([]);
   const [modal, setModal] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const params = Object.fromEntries(
-    Object.entries({ ...flt, page }).filter(([, v]) => v !== ""),
+    Object.entries({ ...flt, page, size }).filter(([, v]) => v !== ""),
   );
   const q = useQuery({
     queryKey: ["templates", params],
@@ -865,7 +866,7 @@ export default function Templates() {
             </tbody>
           </table>
         )}
-        <Pager page={page} total={q.data?.total} size={25} setPage={setPage} />
+        <Pager page={page} total={q.data?.total} size={size} setSize={setSize} setPage={setPage} />
       </TableWrap>
       <Modal
         open={modal?.type === "delete"}

@@ -54,7 +54,7 @@ class ContactIn(BaseModel):
     version: int = Field(default=1, ge=1)
 
 
-async def directory(scope, page, search, segment="all", active="all", start=None, end=None, account_status="all"):
+async def directory(scope, page, search, segment="all", active="all", start=None, end=None, account_status="all", size=20):
     scope = dict(scope)
     if start or end:
         if start and end and start > end:
@@ -83,6 +83,11 @@ async def directory(scope, page, search, segment="all", active="all", start=None
                         "first_visit_at": {"$min": "$activity.first"},
                         "last_order_at": {"$max": {"$map": {"input": "$activity", "as": "a", "in": {"$cond": [{"$eq": ["$$a._id", "order"]}, "$$a.last", None]}}}},
                         "last_booking_at": {"$max": {"$map": {"input": "$activity", "as": "a", "in": {"$cond": [{"$eq": ["$$a._id", "room"]}, "$$a.last", None]}}}}}}]
+    # Without an activity filter, count first and enrich only the requested page.
+    page_activity = segment not in ("orders", "bookings", "returning")
+    activity_stages = pipeline[1:] if page_activity else []
+    if page_activity:
+        pipeline = pipeline[:1]
     if segment == "orders":
         pipeline.append({"$match": {"total_orders": {"$gt": 0}}})
     elif segment == "bookings":
@@ -97,7 +102,7 @@ async def directory(scope, page, search, segment="all", active="all", start=None
     elif account_status in ("active", "inactive"):
         pipeline.extend([{"$lookup": {"from": "users", "localField": "customer_id", "foreignField": "_id", "pipeline": [{"$project": {"active": 1}}], "as": "account_filter"}},
                          {"$match": {"account_filter.active": account_status == "active"}}])
-    pipeline.append({"$facet": {"items": [{"$sort": {"updated_at": -1, "_id": -1}}, {"$skip": (page - 1) * 20}, {"$limit": 20},
+    pipeline.append({"$facet": {"items": [{"$sort": {"updated_at": -1, "_id": -1}}, {"$skip": (page - 1) * size}, {"$limit": size}, *activity_stages,
         {"$lookup": {"from": "stores", "localField": "store_id", "foreignField": "_id", "as": "store"}},
         {"$addFields": {"store_name": {"$arrayElemAt": ["$store.name", 0]}}},
         {"$lookup": {"from": "users", "localField": "customer_id", "foreignField": "_id", "pipeline": [{"$project": {"active": 1}}], "as": "account_status"}},
@@ -108,11 +113,11 @@ async def directory(scope, page, search, segment="all", active="all", start=None
 
 
 @router.get("/stores/{store_id}/customer-contacts")
-async def contacts(store_id: str, request: Request, page: int = Query(1, ge=1), search: str = Query("", max_length=120),
+async def contacts(store_id: str, request: Request, page: int = Query(1, ge=1), size: int = Query(20, ge=1, le=100), search: str = Query("", max_length=120),
                    segment: str = Query("all", pattern="^(all|orders|bookings|returning|recent)$"), start: date | None = None, end: date | None = None, user: dict = Depends(current_user)):
     store = await authorize(store_id, user, "customers")
     await audit(user, "customer.directory_view", "store", store_id, store_id, request=request)
-    return await directory({"store_id": store["_id"]}, page, search, segment, start=start, end=end)
+    return await directory({"store_id": store["_id"]}, page, search, segment, start=start, end=end, size=size)
 
 
 @router.post("/stores/{store_id}/customer-contacts")
@@ -172,11 +177,11 @@ async def detail(store_id: str, cid: str, request: Request, page: int = Query(1,
 
 
 @router.get("/super/customer-contacts")
-async def global_contacts(request: Request, store_id: str = "", page: int = Query(1, ge=1), search: str = Query("", max_length=120),
+async def global_contacts(request: Request, store_id: str = "", page: int = Query(1, ge=1), size: int = Query(20, ge=1, le=100), search: str = Query("", max_length=120),
                           active: str = Query("all", pattern="^(all|active|inactive)$"), account_status: str = Query("all", pattern="^(all|active|inactive|guest)$"),
                           segment: str = Query("all", pattern="^(all|orders|bookings|returning|recent)$"), start: date | None = None, end: date | None = None, user: dict = Depends(sa)):
     await audit(user, "customer.global_directory_view", "store_customer", meta={"store_id": store_id}, request=request)
-    return await directory({"store_id": oid(store_id)} if store_id else {}, page, search, segment, active, start=start, end=end, account_status=account_status)
+    return await directory({"store_id": oid(store_id)} if store_id else {}, page, search, segment, active, start=start, end=end, account_status=account_status, size=size)
 
 
 @router.get("/super/customer-contacts/{store_id}/{cid}")
