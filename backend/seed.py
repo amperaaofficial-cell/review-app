@@ -1,3 +1,5 @@
+from store_codes import insert_store_with_code
+from reset_protection import managed_bootstrap
 import os
 import logging
 from datetime import timedelta
@@ -192,6 +194,7 @@ async def ensure_indexes():
     await db.login_attempts.create_index("expires_at", expireAfterSeconds=0)
     await db.rate_limits.create_index("expires_at", expireAfterSeconds=0)
     await db.stores.create_index("slug", unique=True)
+    await db.stores.create_index("store_code", unique=True, name="unique_store_code", partialFilterExpression={"store_code": {"$type": "number"}})
     await db.stores.create_index([("status", 1), ("created_at", -1)])
     await db.store_memberships.create_index([("user_id", 1), ("store_id", 1)], unique=True)
     await db.store_memberships.create_index("store_id")
@@ -267,6 +270,10 @@ async def upsert_user(email, password, name, role):
 
 
 async def seed_all():
+    # A deliberate production import owns its records, including the admin.
+    # Legacy demo environment variables must not recreate removed tenants/users.
+    if await managed_bootstrap(db):
+        return
     await db.settings.update_one({"_id": "global"}, {"$setOnInsert": {"cooldown_months": 6, "default_language": "en",
                                                                      "platform_name": "Amperaa Review"}}, upsert=True)
     for name, label in CATEGORIES:
@@ -289,7 +296,7 @@ async def seed_all():
         return
     features = {f: True for f in FEATURES}
     features["custom_domain"] = False
-    sid = (await db.stores.insert_one({
+    sid = await insert_store_with_code(db, {
         "name": "Amperaa Cafe", "slug": "amperaa-demo", "industry": "cafe",
         "description": "Small-batch coffee, fresh bakes and a calm corner to work or catch up with friends.",
         "welcome_message": "Thanks for visiting! We would love to hear how your experience was.",
@@ -307,7 +314,7 @@ async def seed_all():
         "features": features, "owner_permissions": dict(DEFAULT_OWNER_PERMS), "status": "active",
         "start_date": now() - timedelta(days=1), "expiry_date": now() + timedelta(days=365),
         "default_language": "en", "catalog_label": "Menu", "created_at": now(), "updated_at": now(), "created_by": sa_id,
-    })).inserted_id
+    })
     await db.store_memberships.update_one({"user_id": owner_id, "store_id": sid},
                                           {"$setOnInsert": {"role": "owner", "created_at": now()}}, upsert=True)
     menu = {"Coffee": [("Cappuccino", 180, "Double shot espresso with silky milk foam", "photo-1572442388796-11668a67e53d"),

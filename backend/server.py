@@ -17,6 +17,8 @@ from core import db, client
 print("Boot: database client loaded", flush=True)
 from seed import ensure_indexes, seed_all
 from startup_indexes import ensure_indexes_with_retry
+from store_codes import backfill_store_codes
+from reset_protection import reset_maintenance_response
 import routes_auth, routes_public, routes_store, routes_super, routes_media, routes_v3_store, routes_v3_public, routes_v3_super
 import routes_cooldowns, routes_review_analytics
 from review_cooldowns import migrate_cooldowns
@@ -36,6 +38,9 @@ app.add_middleware(CORSMiddleware, allow_origins=[o for o in origins if o != "*"
 
 @app.middleware("http")
 async def csrf_origin_guard(request: Request, call_next):
+    maintenance = await reset_maintenance_response(db, request.url.path)
+    if maintenance is not None:
+        return maintenance
     if request.method in ("POST", "PUT", "PATCH", "DELETE") and (request.cookies.get("access_token") or request.cookies.get("refresh_token")):
         origin = request.headers.get("origin")
         if origin:
@@ -66,6 +71,8 @@ async def health():
 async def startup():
     logging.warning("Startup: ensuring existing database indexes")
     await ensure_indexes_with_retry(ensure_indexes)
+    logging.warning("Startup: assigning missing store codes")
+    await backfill_store_codes(db)
     logging.warning("Startup: existing seed and backfills")
     await seed_all()
     logging.warning("Startup: store cooldown migration")

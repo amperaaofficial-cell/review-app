@@ -1,3 +1,4 @@
+from store_codes import store_conflict_message
 from table_pagination import table_find, table_window
 from item_services import item_service_kind
 import re
@@ -5,7 +6,7 @@ from datetime import timedelta, datetime, date, time as dtime
 from zoneinfo import ZoneInfo
 from typing import Optional, List
 from fastapi import APIRouter, Request, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictInt, field_validator
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
@@ -19,7 +20,7 @@ PROFILE = ["name", "description", "welcome_message", "email", "phone", "whatsapp
            "maps_url", "hours", "google_review_url"]
 BRANDING = ["logo_url", "favicon_url", "cover_url", "gallery", "primary_color", "secondary_color"]
 SOCIAL = ["social_links"]
-SUPER_ONLY = ["slug", "industry", "features", "owner_permissions", "status", "start_date", "expiry_date",
+SUPER_ONLY = ["store_code", "slug", "industry", "features", "owner_permissions", "status", "start_date", "expiry_date",
               "default_language", "catalog_label", "currency", "enabled_languages", "show_amperaa_branding", "timezone"]
 LANGS = {"en", "hi", "gu"}
 URL_RE = re.compile(r"^https?://[^\s]+$")
@@ -32,6 +33,7 @@ class Social(BaseModel):
 
 
 class StoreIn(BaseModel):
+    store_code: Optional[StrictInt] = Field(default=None, ge=1001, le=9999)
     name: Optional[str] = Field(default=None, min_length=2, max_length=100)
     slug: Optional[str] = Field(default=None, max_length=60)
     industry: Optional[str] = Field(default=None, max_length=60)
@@ -125,6 +127,8 @@ def clean_store_update(body: StoreIn, user: dict, store: Optional[dict]) -> dict
                     require_perm(store, user, perm)
         if "social_links" in data:
             require_feature(store, "social_links")
+    if store is not None and "store_code" in data and data["store_code"] is None:
+        raise HTTPException(422, "Store code cannot be cleared")
     return data
 
 
@@ -150,8 +154,8 @@ async def update_store(store_id: str, body: StoreIn, request: Request, user: dic
     data["updated_at"] = now()
     try:
         updated = await db.stores.find_one_and_update({"_id": store["_id"]}, {"$set": data}, return_document=ReturnDocument.AFTER)
-    except DuplicateKeyError:
-        raise HTTPException(409, "That slug is already in use")
+    except DuplicateKeyError as error:
+        raise HTTPException(409, store_conflict_message(error))
     await audit(user, "store.update", "store", store["_id"], store["_id"], {"fields": list(data.keys())}, request)
     return ser(updated)
 

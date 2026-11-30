@@ -1,3 +1,4 @@
+from store_codes import insert_store_with_code, store_conflict_message
 from table_pagination import table_find, table_result, table_window
 import csv
 import io
@@ -83,6 +84,8 @@ async def list_stores(q: str = "", status: str = "", page: int = 1, size: int = 
     if q:
         rq = re.escape(q)
         f["$or"] = [{"name": {"$regex": rq, "$options": "i"}}, {"slug": {"$regex": rq, "$options": "i"}}]
+        if re.fullmatch(r"[0-9]{4}", q):
+            f["$or"].append({"store_code": int(q)})
     if status:
         f["status"] = status
     skip, size = page_args(page, size)
@@ -92,7 +95,7 @@ async def list_stores(q: str = "", status: str = "", page: int = 1, size: int = 
     ordering = ([*inventory, {"$sort": {"review_remaining_percentage": 1, "review_available": 1, "name": 1, "_id": 1}}, *pagination]
                 if sort == "reviews_remaining" else [{"$sort": {"created_at": -1, "_id": 1}}, *pagination, *inventory])
     items = await db.stores.aggregate([{"$match": f}, *ordering, {"$project": {
-        "name": 1, "slug": 1, "industry": 1, "status": 1, "logo_url": 1, "primary_color": 1,
+        "name": 1, "store_code": 1, "slug": 1, "industry": 1, "status": 1, "logo_url": 1, "primary_color": 1,
         "expiry_date": 1, "start_date": 1, "features": 1, "created_at": 1,
         "review_total": 1, "review_available": 1, "review_cooldown": 1, "review_remaining_percentage": 1}}], allowDiskUse=True).to_list(size)
     return {"items": ser(items), "total": await db.stores.count_documents(f)}
@@ -100,7 +103,7 @@ async def list_stores(q: str = "", status: str = "", page: int = 1, size: int = 
 
 @router.get("/stores/all")
 async def all_stores(user: dict = Depends(sa)):
-    return ser(await db.stores.find({}, {"name": 1, "slug": 1, "industry": 1}).sort("name", 1).to_list(2000))
+    return ser(await db.stores.find({}, {"name": 1, "store_code": 1, "slug": 1, "industry": 1}).sort("name", 1).to_list(2000))
 
 
 async def upsert_owner(store_id, body: OwnerIn, user, request):
@@ -140,12 +143,12 @@ async def create_store(body: StoreCreate, request: Request, user: dict = Depends
            "enabled_languages": [settings.get("default_language", "en")], "show_amperaa_branding": True, "timezone": "Asia/Kolkata",
            **data, "created_at": now(), "updated_at": now(), "created_by": user["_id"]}
     try:
-        doc["_id"] = (await db.stores.insert_one(doc)).inserted_id
-    except DuplicateKeyError:
-        raise HTTPException(409, "That slug is already in use")
+        doc["_id"] = await insert_store_with_code(db, doc)
+    except DuplicateKeyError as error:
+        raise HTTPException(409, store_conflict_message(error))
     if body.owner:
         await upsert_owner(doc["_id"], body.owner, user, request)
-    await audit(user, "store.create", "store", doc["_id"], doc["_id"], {"slug": doc["slug"]}, request)
+    await audit(user, "store.create", "store", doc["_id"], doc["_id"], {"slug": doc["slug"], "store_code": doc["store_code"]}, request)
     return ser(doc)
 
 
