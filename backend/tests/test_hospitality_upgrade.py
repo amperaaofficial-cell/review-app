@@ -36,7 +36,8 @@ class UpgradeTests(unittest.IsolatedAsyncioTestCase):
         result = await self.cancel()
         query, update = self.db.service_requests.find_one_and_update.call_args.args
         self.assertEqual(query, {"store_id": self.sid, "receipt_token": "private-receipt", "version": 2, "status": "preparing"})
-        self.assertEqual(set(update["$set"]), {"status", "updated_at"})
+        self.assertEqual(set(update["$set"]), {"status", "updated_at", "cancelled_by"})
+        self.assertEqual(update["$set"]["cancelled_by"], "customer")
         self.assertEqual(update["$push"]["history"]["actor_type"], "customer")
         self.assertEqual(result["paid_amount"], 80)
 

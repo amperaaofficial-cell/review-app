@@ -27,7 +27,7 @@ def report_dates(store, period, start=None, end=None, clock=None):
     }}, start.isoformat(), end.isoformat()
 
 
-def report_pipeline(scope, tz, page=1, search="", status="all", size=20, sort="newest", table="", customer=""):
+def report_pipeline(scope, tz, page=1, search="", status="all", size=20, sort="newest", table="", customer="", group="all"):
     size = min(max(size, 1), 100)
     # Aggregate the entire date scope before paginating rows. Payments are the
     # current net receipts against requests created in the selected period.
@@ -41,6 +41,9 @@ def report_pipeline(scope, tz, page=1, search="", status="all", size=20, sort="n
         row_scope["name"] = {"$regex": re.escape(customer.strip()), "$options": "i"}
     if status != "all":
         row_scope["status"] = status
+    if group != "all":
+        terminal = ["delivered", "completed", "cancelled", "declined"]
+        row_scope["$and"] = [{"status": {"$in" if group == "history" else "$nin": terminal}}]
     if search.strip():
         row_scope["$or"] = [{key: {"$regex": re.escape(search.strip()), "$options": "i"}}
                              for key in ("number", "table", "name", "phone", "items.name")]

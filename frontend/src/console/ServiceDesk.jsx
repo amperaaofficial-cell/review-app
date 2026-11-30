@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, BellOff, Volume2, ShoppingBag, CalendarCheck } from "lucide-react";
+import { Bell, Volume2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, get, API_BASE, errMsg, fmtDateTime } from "@/lib/api";
 import { Guard, usePerms, run } from "@/console/v3/kitv3";
@@ -9,15 +9,21 @@ import { useServiceAlarm } from "@/console/useServiceAlarm";
 import ServiceBilling, { billingAmounts } from "@/console/ServiceBilling";
 import { Empty, Stat, Modal } from "@/console/kit";
 import { money, currencySymbol, useMe } from "@/storefront/hooks";
+import { serviceTone } from "./serviceActivity";
+import ServiceAlertPopup from "./ServiceAlertPopup";
+import ServiceItems from "./ServiceItems";
 
 const title = (s) => s.replace(/_/g, " ");
 
 // One connection per console; updates remain active while visiting other pages.
 export function LiveServiceNotifications({ storeId }) {
+  const navigate = useNavigate();
   const p = usePerms(storeId);
   const qc = useQueryClient();
   const [state, setState] = useState("connecting");
   const [session, setSession] = useState(0);
+  const [snapshots, setSnapshots] = useState({ storeId, data: {} });
+  const [actionBusy, setActionBusy] = useState(false);
   const [permission, setPermission] = useState(() =>
     typeof Notification === "undefined"
       ? "unsupported"
@@ -66,6 +72,7 @@ export function LiveServiceNotifications({ storeId }) {
     });
     const applySnapshot = (data, fromPoll = false) => {
       if (disposed) return;
+      setSnapshots({ storeId, data });
       for (const kind of ["order", "room"])
         if (!data[kind]) {
           qc.removeQueries({ queryKey: ["services", storeId, kind] });
@@ -83,9 +90,9 @@ export function LiveServiceNotifications({ storeId }) {
           const key = `${kind}:${r.id}`;
           statuses.set(key, r.status);
           const placed = seen && !seen.has(key) && r.status === "requested";
-          const cancelled = seen && seen.get(key) !== "cancelled" && r.status === "cancelled";
+          const cancelled = seen && seen.get(key) !== "cancelled" && r.status === "cancelled" && r.cancelled_by === "customer";
           if (placed || cancelled) {
-            newAlerts.push({ id: r.id, kind, number: r.number, status: r.status });
+            newAlerts.push({ id: r.id, kind, number: r.number, status: r.status, version: r.version, name: r.name, table: r.table, items: r.items, check_in: r.check_in, check_out: r.check_out, guests: r.guests });
             const heading = cancelled
               ? (kind === "order" ? "Table order cancelled" : "Room booking cancelled")
               : (kind === "order" ? "New table order" : "New room booking");
@@ -145,6 +152,27 @@ export function LiveServiceNotifications({ storeId }) {
       source.close();
     };
   }, [storeId, enabled, ordersAllowed, roomsAllowed, qc, session, enqueue, stop]);
+  const openRequest = async (alert) => {
+    await stop();
+    navigate(alert.kind === "room" ? "/admin/room-bookings" : "/admin/orders");
+  };
+  const handleAction = async (alert, status, note) => {
+    if (actionBusy) return;
+    const latest = qc.getQueryData(["services", storeId, alert.kind])?.items?.find((r) => r.id === alert.id);
+    if (!latest || latest.status !== "requested") { toast.error("This request has changed. Open it to review its latest status."); return; }
+    setActionBusy(true);
+    try {
+      await api.patch(`/stores/${storeId}/service-requests/${alert.id}`, { status, version: latest.version, note });
+      toast.success(status === "cancelled" ? "Request cancelled" : alert.kind === "room" ? "Booking confirmed" : "Order accepted");
+      await Promise.all([qc.invalidateQueries({ queryKey: ["services", storeId, alert.kind] }), qc.invalidateQueries({ queryKey: ["service-report", storeId, alert.kind] })]);
+      await openRequest(alert);
+    } catch (error) { toast.error(errMsg(error)); }
+    finally { setActionBusy(false); }
+  };
+  const popupAlerts = alarm.alerts.map((alert) => {
+    const latest = snapshots.storeId === storeId ? snapshots.data[alert.kind]?.items?.find((r) => r.id === alert.id) : null;
+    return { ...alert, items: latest?.items || alert.items, currentStatus: latest?.status || alert.status };
+  });
   if (!enabled) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -167,20 +195,7 @@ export function LiveServiceNotifications({ storeId }) {
         <Volume2 size={14} /> {alarm.enabling ? "Enabling..." : alarm.blocked ? "Resume sound" : "Enable sound"}
       </button>}
       {alarm.soundEnabled && !alarm.blocked && <button type="button" className="btn-icon text-green-700" aria-label="Mute alert sound" onClick={alarm.disableSound} data-testid="disable-service-sound" title="Sound is enabled for this console, including while you use another tab. Click to mute."><Volume2 size={14} /></button>}
-      {alarm.alerts.length > 0 && createPortal(<div
-        className="fixed bottom-4 left-4 right-4 sm:left-auto sm:max-w-md z-[60] flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 shadow-lg"
-        data-testid="service-sound-alert"
-        role="status"
-        aria-live="polite"
-      >
-        <span title={alarm.alerts.map((a) => `${a.number}: ${a.status}`).join(", ")}>
-          {alarm.alerts.length} unacknowledged {alarm.alerts.length === 1 ? "alert" : "alerts"}
-          {alarm.alerts.some((a) => a.status === "cancelled") ? " (includes cancellation)" : " (new request)"}
-        </span>
-        <button type="button" className="btn-outline btn-sm bg-white" onClick={stop} data-testid="stop-service-sound">
-          <BellOff size={14} /> Acknowledge &amp; stop sound
-        </button>
-      </div>, document.body)}
+      <ServiceAlertPopup alarm={{ ...alarm, alerts: popupAlerts }} onAcknowledge={openRequest} onAction={handleAction} canManage={(kind) => p.can(kind === "room" ? "room_bookings" : "orders", "manage")} busy={actionBusy} />
 
       {permission === "default" && alarm.soundEnabled && !alarm.blocked && (
         <button
@@ -214,18 +229,30 @@ export default function ServiceDesk({ storeId, store, kind = "order" }) {
 }
 
 const STATUS_TONES = {
-  requested: "bg-amber-50 text-amber-800 border-amber-200",
+  requested: "bg-green-50 text-green-800 border-green-200",
   accepted: "bg-blue-50 text-blue-700 border-blue-200",
   confirmed: "bg-blue-50 text-blue-700 border-blue-200",
   preparing: "bg-violet-50 text-violet-700 border-violet-200",
   ready: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  checked_in: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  checked_in: "bg-violet-50 text-violet-700 border-violet-200",
   completed: "bg-slate-50 text-slate-600 border-slate-200",
   delivered: "bg-slate-50 text-slate-600 border-slate-200",
   cancelled: "bg-red-50 text-red-700 border-red-200",
   declined: "bg-red-50 text-red-700 border-red-200",
 };
 const StatusPill = ({ status }) => <span className={`inline-flex border rounded-full px-2.5 py-1 text-[11px] font-semibold capitalize ${STATUS_TONES[status] || ""}`}>{title(status)}</span>;
+
+function useServiceReport(storeId, kind, filters, group, enabled) {
+  return useInfiniteQuery({
+    queryKey: ["service-report", storeId, kind, filters, group],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => get(`/stores/${storeId}/service-report`, { kind, ...filters, group, page: pageParam }),
+    getNextPageParam: (last, pages) => pages.reduce((n, page) => n + page.items.length, 0) < last.matched ? pages.length + 1 : undefined,
+    enabled: !!enabled,
+    refetchInterval: 15000,
+  });
+}
+const reportRows = (query) => [...new Map((query.data?.pages || []).flatMap((page) => page.items).map((r) => [r.id, r])).values()];
 
 function Desk({ storeId, store, kind, canManage }) {
   const qc = useQueryClient();
@@ -243,20 +270,17 @@ function Desk({ storeId, store, kind, canManage }) {
   const isRoom = kind === "room";
   useEffect(() => { const timer = setTimeout(() => { setTerm(search); setSelected(null); }, 300); return () => clearTimeout(timer); }, [search]);
   const validDates = period !== "custom" || (dates.start && dates.end && dates.start <= dates.end);
-  const q = useInfiniteQuery({
-    queryKey: ["service-report", storeId, kind, period, dates.start, dates.end, status, term, sort, tableFilter, customerFilter],
-    initialPageParam: 1,
-    queryFn: ({ pageParam }) => get(`/stores/${storeId}/service-report`, { kind, period, page: pageParam, status, sort, table: tableFilter, customer: customerFilter, search: term, ...(period === "custom" ? dates : {}) }),
-    getNextPageParam: (last, pages) => pages.reduce((n, page) => n + page.items.length, 0) < last.matched ? pages.length + 1 : undefined,
-    enabled: !!validDates,
-    refetchInterval: 15000,
-  });
+  const filters = { period, status, sort, table: tableFilter, customer: customerFilter, search: term, ...(period === "custom" ? dates : {}) };
+  const q = useServiceReport(storeId, kind, filters, "current", validDates);
+  const history = useServiceReport(storeId, kind, filters, "history", validDates);
   const d = q.data?.pages[0];
   const stats = d?.stats || [];
   const sum = (key, predicate = () => true) => stats.filter(predicate).reduce((n, x) => n + (x[key] || 0), 0);
   const completed = isRoom ? "completed" : "delivered";
   const active = sum("count", (x) => ![completed, "cancelled", "declined"].includes(x._id));
-  const rows = [...new Map((q.data?.pages || []).flatMap((page) => page.items).map((r) => [r.id, r])).values()];
+  const currentRows = reportRows(q);
+  const historyRows = reportRows(history);
+  const rows = [...currentRows, ...historyRows];
   const current = rows.find((r) => r.id === selected);
   const refresh = async (notify = true) => {
     await Promise.all([
@@ -324,22 +348,28 @@ function Desk({ storeId, store, kind, canManage }) {
         <label className="flex-1 min-w-[180px]"><span className="lbl">Search {isRoom ? "booking, room or guest" : "order, table or customer"}</span><input className="inp" value={search} maxLength={120} onChange={(e) => setSearch(e.target.value)} placeholder="Number, name or phone" /></label>
         <label><span className="lbl">Status</span><select className="inp capitalize" value={status} onChange={(e) => { setStatus(e.target.value); setSelected(null); }}><option value="all">All statuses</option>{Object.keys(d?.transitions || {}).map((x) => <option key={x} value={x}>{title(x)}</option>)}</select></label>
       </div>
-      {q.isLoading ? <div className="skel h-40" /> : !rows.length ? <div className="card"><Empty title="No matching requests" desc={isRoom ? "Room booking requests appear here automatically." : "Table QR orders appear here automatically."} /></div> :
-        <div className="card overflow-hidden"><table className="service-table w-full text-sm"><thead className="bg-slate-50 text-xs text-left"><tr>
+      {isRoom && <p className="text-xs text-slate-600">Status colors: <span className="text-green-800 font-semibold">Green: new booking</span> · <span className="text-blue-700 font-semibold">Blue: confirmed</span> · <span className="text-violet-700 font-semibold">Violet: checked in</span></p>}
+      {[["current", q, currentRows], ["history", history, historyRows]].map(([group, query, groupRows]) => <section key={group} data-testid={`service-${group}-${kind}`} className={`card overflow-hidden ${group === "current" ? "service-section-current" : ""}`}>
+        <div className="service-section-heading p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold text-base">{group === "current" ? (isRoom ? "Current bookings" : "Current orders") : (isRoom ? "Previous bookings" : "Previous orders")} <span className="text-sm font-normal">({query.data?.pages[0]?.matched || 0})</span></h2>
+          <p className="text-xs">{group === "current" ? "Active requests appear here until completed or cancelled." : "Completed, cancelled and declined requests."}</p></div>
+        {query.isError && <p role="alert" className="p-4 text-sm text-red-700">{errMsg(query.error)}</p>}
+        {query.isLoading ? <div className="skel h-40 m-4" /> : !groupRows.length ? <Empty title={group === "current" ? `No current ${isRoom ? "bookings" : "orders"}` : `No previous ${isRoom ? "bookings" : "orders"}`} desc="No requests match the selected filters." /> :
+        <div className="overflow-x-auto"><table className="service-table w-full text-sm"><thead className="bg-slate-50 text-xs text-left"><tr>
           {(isRoom ? ["Booking", "Room / stay", "Customer", "Amount", "Status", "Actions"] : ["Order / date", "Table", "Customer", "Items", "Amount", "Payment", "Status", "Actions"]).map((x) => <th key={x} className="p-3">{x}</th>)}
-        </tr></thead><tbody>{rows.map((r) => { const b = billingAmounts(r); return <tr key={r.id} className="border-t border-slate-100">
+        </tr></thead><tbody>{groupRows.map((r) => { const b = billingAmounts(r); const tone = serviceTone(kind, r.status); return <tr key={r.id} data-service-id={r.id} className={`border-t border-slate-100 ${tone ? `service-row-${tone}` : ""}`}>
           <td data-label={isRoom ? "Booking" : "Order"} className="p-3"><b>{r.number}</b><small className="block text-slate-500">{fmtDateTime(r.created_at)}</small></td>
-          <td data-label={isRoom ? "Room / stay" : "Table"} className="p-3">{r.table || r.items[0]?.name}{isRoom && <small className="block">{r.check_in} to {r.check_out}<br />{r.nights} nights | {r.guests} guests</small>}</td>
+          <td data-label={isRoom ? "Room / stay" : "Table"} className="p-3">{isRoom ? <ServiceItems items={r.items} room /> : r.table}{isRoom && <small className="block mt-2">{r.check_in} to {r.check_out}<br />{r.nights} nights | {r.guests} guests</small>}</td>
           <td data-label="Customer" className="p-3">{r.name}<a className="block text-xs text-blue-700" href={`tel:${r.phone}`}>{r.phone}</a></td>
-          {!isRoom && <td data-label="Items" className="p-3 text-xs">{r.items.map((x) => `${x.quantity} x ${x.name}${x.variant ? ` (${x.variant})` : ""}`).join(" | ")}</td>}
+          {!isRoom && <td data-label="Items" className="p-3"><ServiceItems items={r.items} /></td>}
           <td data-label="Amount" className="p-3 font-semibold">{money(store, b.charge)}{isRoom && <small className="block font-normal">Paid {money(store, b.paid)}</small>}</td>
           {!isRoom && <td data-label="Payment" className="p-3 text-xs">{b.refund ? `Refund due ${money(store, b.refund)}` : b.due ? `Due ${money(store, b.due)}` : b.paid ? "Paid" : "No charge"}</td>}
           <td data-label="Status" className="p-3"><StatusPill status={r.status} /></td>
           <td data-label="Actions" className="p-3"><button className="btn-outline btn-sm" onClick={() => { setSelected(r.id); setNote(""); }}>View</button></td>
         </tr>; })}</tbody></table></div>}
-      <div className="flex flex-wrap items-center gap-3 justify-between"><p className="hint">Loaded {rows.length} of {d?.matched || 0} matching requests</p>
-        {q.hasNextPage && <button className="btn-outline" disabled={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>{q.isFetchingNextPage ? "Loading..." : "Load 20 More"}</button>}
-      </div>
+        <div className="p-4 flex flex-wrap items-center gap-3 justify-between"><p className="hint">Loaded {groupRows.length} of {query.data?.pages[0]?.matched || 0} matching requests</p>
+          {query.hasNextPage && <button className="btn-outline" disabled={query.isFetchingNextPage} onClick={() => query.fetchNextPage()}>{query.isFetchingNextPage ? "Loading..." : "Load 20 More"}</button>}
+        </div>
+      </section>)}
       <p className="hint">Reports cover every request in the date range. Search and status filter the list only. New requests update automatically.</p>
     </>}
     <Modal open={!!current} onClose={() => { if (!busy) setSelected(null); }} title={current?.number || "Request"} className="sm:max-w-2xl">
@@ -349,15 +379,15 @@ function Desk({ storeId, store, kind, canManage }) {
           <p className="text-sm">{current.name} · <a className="text-blue-700 underline" href={`tel:${current.phone}`}>{current.phone}</a></p>
           {current.check_in && <div className="grid grid-cols-3 gap-2 text-xs"><div><p className="text-slate-500">Arrival</p><b>{current.check_in}</b></div><div><p className="text-slate-500">Departure</p><b>{current.check_out}</b></div><div><p className="text-slate-500">Stay</p><b>{current.nights} nights · {current.guests} guests</b></div></div>}
         </div>
-        <div><h3 className="lbl">{isRoom ? "Room & original quote" : "Order items"}</h3>{current.items.map((x, i) => <div key={i} className="flex justify-between gap-3 text-sm py-2 border-b border-slate-100"><span>{x.quantity} × {x.name} {x.variant && `(${x.variant})`}</span><b className="whitespace-nowrap">{money(store, x.subtotal)}</b></div>)}</div>
-        <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 p-4 text-sm"><div><p className="text-slate-500">{current.status === "requested" ? "Estimated charge" : "Agreed charge"}</p><b>{money(store, bill.charge)}</b></div><div><p className="text-slate-500">Net paid</p><b className="text-emerald-700">{money(store, bill.paid)}</b></div><div><p className="text-slate-500">Balance due</p><b>{money(store, bill.due)}</b></div><div><p className="text-slate-500">Refund due</p><b className="text-red-700">{money(store, bill.refund)}</b></div></div>
-        {current.notes && <p className="text-sm bg-amber-50 text-amber-900 p-3 rounded-lg">Guest notes: {current.notes}</p>}
-        {canManage && current.status !== "requested" && <ServiceBilling key={`${current.id}-${current.version}`} request={current} storeId={storeId} store={store} onSaved={refresh} onBusy={setBusy} />}
+        <div><h3 className="lbl">{isRoom ? "Room & original quote" : "Order items"}</h3>{current.items.map((item, index) => <div key={index} className="flex justify-between items-center gap-3 py-2 border-b border-slate-100"><ServiceItems items={[item]} room={isRoom} /><b className="text-sm whitespace-nowrap">{money(store, item.subtotal)}</b></div>)}</div>
         {canManage && (d?.transitions[current.status] || []).length > 0 && <div className="space-y-3">
           <label className="block"><span className="lbl">Message for the guest (optional)</span><textarea className="inp" value={note} maxLength={500} disabled={busy} onChange={(e) => setNote(e.target.value)} /></label>
           {isRoom && current.status === "requested" && <p className="hint">Check availability before confirming. Adjust the agreed charge and record payments after confirmation.</p>}
           <div className="flex flex-wrap gap-2">{d.transitions[current.status].map((next) => <button key={next} disabled={busy} className={["cancelled", "declined"].includes(next) ? "btn-outline text-red-700" : "btn-primary"} onClick={() => update(current, next)}>{({ accepted: "Accept order", preparing: "Start preparing", ready: "Mark ready", delivered: "Delivered to table", confirmed: "Confirm booking", checked_in: "Check in", completed: "Complete stay", declined: "Decline", cancelled: "Cancel" })[next]}</button>)}</div>
         </div>}
+        <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 p-4 text-sm"><div><p className="text-slate-500">{current.status === "requested" ? "Estimated charge" : "Agreed charge"}</p><b>{money(store, bill.charge)}</b></div><div><p className="text-slate-500">Net paid</p><b className="text-emerald-700">{money(store, bill.paid)}</b></div><div><p className="text-slate-500">Balance due</p><b>{money(store, bill.due)}</b></div><div><p className="text-slate-500">Refund due</p><b className="text-red-700">{money(store, bill.refund)}</b></div></div>
+        {current.notes && <p className="text-sm bg-amber-50 text-amber-900 p-3 rounded-lg">Guest notes: {current.notes}</p>}
+        {canManage && current.status !== "requested" && <ServiceBilling key={`${current.id}-${current.version}`} request={current} storeId={storeId} store={store} onSaved={refresh} onBusy={setBusy} />}
         <div className="border-t pt-4"><h3 className="lbl">Activity & billing history</h3><div className="border-l-2 border-slate-100 ml-1 pl-4 space-y-3 mt-3">{[...(current.history || [])].reverse().map((h, i) => <div key={i} className="text-xs space-y-1"><p className="font-semibold capitalize">{h.event === "billing" ? "Billing updated" : title(h.status)} <span className="font-normal text-slate-500">| {fmtDateTime(h.at)}</span></p>{h.actor && <p className="text-slate-500">{h.actor}</p>}{h.note && <p>{h.note}</p>}{Object.entries(h.changes || {}).map(([field, change]) => <p key={field} className="text-blue-700">{field === "total" ? "Agreed charge" : "Net paid"}: {money(store, change.before)} &rarr; {money(store, change.after)}</p>)}</div>)}</div></div>
       </div>}
     </Modal>

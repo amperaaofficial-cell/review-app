@@ -7,6 +7,8 @@ import { LiveServiceNotifications } from "./ServiceDesk";
 jest.mock("@/lib/api", () => ({ api: { get: jest.fn() }, get: jest.fn(), API_BASE: "/api", errMsg: (e) => e.message }));
 jest.mock("@/console/v3/kitv3", () => ({ usePerms: () => ({ can: () => true }) }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+const mockNavigate = jest.fn();
+jest.mock("react-router-dom", () => ({ useNavigate: () => mockNavigate }));
 let container, root, client, sources, tracks, originalAudio, originalSource;
 class MockSource {
   constructor() { this.listeners = {}; this.close = jest.fn(); sources.push(this); }
@@ -19,6 +21,7 @@ beforeEach(() => {
   global.IS_REACT_ACT_ENVIRONMENT = true;
   originalAudio = global.Audio; originalSource = global.EventSource;
   localStorage.clear(); sessionStorage.clear(); api.get.mockReset();
+  mockNavigate.mockReset();
   sources = []; tracks = []; global.Audio = MockAudio; global.EventSource = MockSource;
   container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
@@ -35,7 +38,7 @@ const emit = async (orders = [], rooms = []) => {
   await act(async () => sources[sources.length - 1].onmessage({ data: JSON.stringify({ order: { items: orders, stats: [] }, room: { items: rooms, stats: [] } }) }));
 };
 const click = async (testid) => { await act(async () => document.querySelector(`[data-testid="${testid}"]`).click()); };
-const order = (id = "a", status = "requested") => ({ id, number: `ORD-${id}`, status, table: "Table 1", currency: "INR", total: 100, items: [] });
+const order = (id = "a", status = "requested") => ({ id, number: `ORD-${id}`, status, cancelled_by: status === "cancelled" ? "customer" : undefined, table: "Table 1", currency: "INR", total: 100, items: [] });
 
 test("initial history stays silent; new order loops until explicitly acknowledged", async () => {
   await render(); await emit([order("old")]);
@@ -58,8 +61,11 @@ test("initial history stays silent; new order loops until explicitly acknowledge
 
 test("cancellation replaces the placement sound and repeating snapshots do not repeat acknowledged alerts", async () => {
   await render(); await emit([]); await click("enable-service-sound"); await emit([order()]);
+  const cancellationCalls = tracks[1].play.mock.calls.length;
   await emit([order("a", "cancelled")]);
   expect(tracks[1].src).toContain("order_cancel_audio.wav"); expect(tracks[0].loop).toBe(true);
+  expect(tracks[1].play.mock.calls.length).toBeGreaterThan(cancellationCalls);
+  expect(document.querySelector('[data-testid="stop-service-sound"]').textContent).toBe("Mark as read & view");
   expect(document.querySelector('[data-testid="service-sound-alert"]').textContent).toContain("2 unacknowledged alerts");
   await click("stop-service-sound"); const calls = tracks[0].play.mock.calls.length;
   await emit([order("a", "cancelled")]); expect(tracks[0].play.mock.calls.length).toBe(calls);
@@ -70,6 +76,60 @@ test("room booking cancellations also ring, including requests first seen alread
   await emit([], [order("room-a", "cancelled")]);
   expect(tracks[1].src).toContain("order_cancel_audio.wav");
   expect(document.querySelector('[data-testid="service-sound-alert"]').textContent).toContain("cancellation");
+});
+
+test.each(["operator", undefined])("staff/admin and unknown cancellations stay silent (%s)", async (actor) => {
+  await render(); await emit([order("existing", "accepted")]); await click("enable-service-sound");
+  const calls = tracks[1].play.mock.calls.length;
+  await emit([{ ...order("existing", "cancelled"), cancelled_by: actor }]);
+  expect(tracks[1].play.mock.calls.length).toBe(calls);
+  expect(document.querySelector('[data-testid="service-sound-alert"]')).toBeNull();
+});
+
+test("global booking popup shows details, can be silenced, and rings again for the next request", async () => {
+  await render(); await emit([]); await click("enable-service-sound");
+  await emit([], [{ ...order("room-a"), table: null, name: "Guest One", items: [{ name: "Deluxe room", quantity: 1 }], check_in: "2026-12-01", check_out: "2026-12-02", guests: 2 }]);
+  const popup = document.querySelector('[data-testid="service-sound-alert"]');
+  expect(popup.getAttribute("role")).toBe("dialog");
+  expect(popup.textContent).toContain("New room booking");
+  expect(popup.textContent).toContain("Guest One");
+  expect(popup.textContent).toContain("2026-12-01 to 2026-12-02");
+  await click("silence-service-sound");
+  expect(popup.textContent).toContain("Sound is silent");
+  expect(tracks[0].pause).toHaveBeenCalled();
+  const calls = tracks[0].play.mock.calls.length;
+  await emit([order("next")], [{ ...order("room-a"), table: null }]);
+  expect(tracks[0].play.mock.calls.length).toBeGreaterThan(calls);
+  await click("stop-service-sound");
+  expect(document.querySelector('[data-testid="service-sound-alert"]')).toBeNull();
+  expect(mockNavigate).toHaveBeenCalledWith("/admin/orders");
+});
+
+test("popup shows catalog images without payment details and requires explicit acknowledgement", async () => {
+  await render(); await emit([]);
+  await emit([{ ...order(), version: 3, items: [{ name: "Tea", quantity: 2, image_url: "https://example.com/tea.jpg" }] }]);
+  const popup = document.querySelector('[data-testid="service-sound-alert"]');
+  expect(popup.querySelector('img').getAttribute("src")).toBe("https://example.com/tea.jpg");
+  expect(popup.textContent).not.toContain("₹");
+  expect(popup.querySelectorAll("input")).toHaveLength(1);
+  await act(async () => popup.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(document.querySelector('[data-testid="service-sound-alert"]')).not.toBeNull();
+  const overlay = document.querySelector('[data-state="open"].backdrop-blur-sm');
+  await act(async () => overlay?.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+  expect(document.querySelector('[data-testid="service-sound-alert"]')).not.toBeNull();
+  await click("stop-service-sound");
+  expect(mockNavigate).toHaveBeenCalledWith("/admin/orders");
+});
+
+test.each([["order", "accepted", "Accept order"], ["room", "confirmed", "Confirm booking"], ["order", "cancelled", "Cancel"]])("%s popup submits %s using the live version", async (kind, next, label) => {
+  api.patch = jest.fn().mockResolvedValue({});
+  await render(); await emit([]);
+  const request = { ...order(), version: 4 };
+  await emit(kind === "order" ? [request] : [], kind === "room" ? [request] : []);
+  const popup = document.querySelector('[data-testid="service-sound-alert"]');
+  await act(async () => [...popup.querySelectorAll("button")].find((button) => button.textContent === label).click());
+  expect(api.patch).toHaveBeenCalledWith("/stores/store-a/service-requests/a", { status: next, version: 4, note: "" });
+  expect(document.querySelector('[data-testid="service-sound-alert"]')).toBeNull();
 });
 
 test("blocked playback preserves the alert and lets the operator resume sound", async () => {

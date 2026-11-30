@@ -17,6 +17,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, EmailStr, StrictBool, field_validator
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
+from bson import ObjectId
 
 from core import (db, oid, now, ser, authorize, effective_perms, current_user,
                   rate_limit, client_ip, audit, hash_password, optional_user, normalize_phone)
@@ -120,7 +121,7 @@ async def price_lines(store, body):
             raise HTTPException(422, "An item price is unavailable; please contact the business")
         unit = amount(price)
         subtotal = unit * line.quantity * nights
-        lines.append({"item_id": str(item["_id"]), "name": item["name"], "variant": line.variant,
+        lines.append({"item_id": str(item["_id"]), "name": item["name"], "image_url": (item.get("images") or [{}])[0].get("url") or item.get("image_url"), "variant": line.variant,
                       "quantity": line.quantity, "unit_price": float(unit), "subtotal": float(subtotal)})
         total += subtotal
     return lines, float(total), nights
@@ -278,7 +279,7 @@ async def cancel_customer_request(slug: str, token: str, body: CustomerCancelIn,
     stamp = now()
     updated = await db.service_requests.find_one_and_update(
         {**scope, "version": body.version, "status": doc["status"]},
-        {"$set": {"status": "cancelled", "updated_at": stamp}, "$inc": {"version": 1},
+        {"$set": {"status": "cancelled", "updated_at": stamp, "cancelled_by": "customer"}, "$inc": {"version": 1},
          "$push": {"history": {"status": "cancelled", "event": "customer_cancellation", "actor": "Customer", "actor_type": "customer", "at": stamp, "note": body.reason.strip()}}},
         return_document=ReturnDocument.AFTER)
     if not updated:
@@ -345,14 +346,34 @@ async def tracking_stream(slug: str, body: TrackingIn, request: Request):
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Content-Encoding": "identity"})
 
 
+async def attach_service_images(rows, store_id):
+    """Use current catalog covers, including for requests placed before images were saved."""
+    ids = {ObjectId(line["item_id"]) for row in rows for line in row.get("items", []) if ObjectId.is_valid(line.get("item_id", ""))}
+    if not ids:
+        return
+    covers = await db.menu_items.find({"store_id": store_id, "_id": {"$in": list(ids)}}, {"image_url": 1, "images": {"$slice": 1}}).to_list(len(ids))
+    images = {str(item["_id"]): (item.get("images") or [{}])[0].get("url") or item.get("image_url") for item in covers}
+    for row in rows:
+        for line in row.get("items", []):
+            if line.get("item_id") in images:
+                line["image_url"] = images[line["item_id"]]
+
+
 async def service_snapshot(store_id, user, kind, live=False):
     module = "orders" if kind == "order" else "room_bookings"
     store = await authorize(store_id, user, module)
     scope = {"store_id": store["_id"], "kind": kind}
     stats = await db.service_requests.aggregate([{"$match": scope}, {"$group": {
         "_id": "$status", "count": {"$sum": 1}, "value": {"$sum": "$total"}}}]).to_list(20)
-    projection = {"number": 1, "kind": 1, "status": 1, "version": 1, "table": 1, "items.name": 1, "currency": 1, "total": 1, "updated_at": 1} if live else {"receipt_token": 0, "request_key": 0, "visit_hash": 0}
+    projection = {"number": 1, "kind": 1, "status": 1, "version": 1, "table": 1, "name": 1, "items.item_id": 1, "items.image_url": 1, "items.name": 1, "items.quantity": 1, "check_in": 1, "check_out": 1, "guests": 1, "currency": 1, "total": 1, "updated_at": 1, "cancelled_by": 1, "history": {"$elemMatch": {"status": "cancelled"}}} if live else {"receipt_token": 0, "request_key": 0, "visit_hash": 0}
     rows = await db.service_requests.find(scope, projection).sort("updated_at" if live else "created_at", -1).limit(300).to_list(300)
+    await attach_service_images(rows, store["_id"])
+    for row in rows:
+        if row.get("status") == "cancelled" and not row.get("cancelled_by"):
+            cancellation = next((event for event in row.get("history", []) if event.get("status") == "cancelled"), {})
+            row["cancelled_by"] = "customer" if cancellation.get("actor_type") == "customer" or cancellation.get("event") == "customer_cancellation" else "operator"
+        if live:
+            row.pop("history", None)
     return {"items": ser(rows), "stats": stats, "transitions": TRANSITIONS[kind]}
 
 
@@ -368,16 +389,19 @@ async def service_report(store_id: str, kind: str = "order", period: str = "all"
                          start: date | None = None, end: date | None = None,
                          page: int = Query(default=1, ge=1), search: str = Query(default="", max_length=120),
                          status: str = "all", sort: str = "newest", table: str = Query(default="", max_length=80),
-                         customer: str = Query(default="", max_length=80), user: dict = Depends(current_user)):
+                         customer: str = Query(default="", max_length=80), group: str = "all", user: dict = Depends(current_user)):
     if kind not in TRANSITIONS or (status != "all" and status not in TRANSITIONS[kind]):
         raise HTTPException(422, "Invalid service type or status")
     store = await authorize(store_id, user, "orders" if kind == "order" else "room_bookings")
     if sort not in ("newest", "oldest"):
         raise HTTPException(422, "Invalid sorting")
+    if group not in ("all", "current", "history"):
+        raise HTTPException(422, "Invalid request group")
     dates, start_label, end_label = report_dates(store, period, start, end)
     scope = {"store_id": store["_id"], "kind": kind, **dates}
     result = (await db.service_requests.aggregate(report_pipeline(
-        scope, store.get("timezone") or "Asia/Kolkata", page, search, status, sort=sort, table=table if isinstance(table, str) else "", customer=customer if isinstance(customer, str) else "")).to_list(1))[0]
+        scope, store.get("timezone") or "Asia/Kolkata", page, search, status, sort=sort, table=table if isinstance(table, str) else "", customer=customer if isinstance(customer, str) else "", group=group)).to_list(1))[0]
+    await attach_service_images(result["items"], store["_id"])
     return {"items": ser(result["items"]), "stats": result["stats"], "daily": result["daily"],
             "matched": result["matched"][0]["count"] if result["matched"] else 0,
             "page": page, "start": start_label, "end": end_label,
@@ -442,7 +466,7 @@ async def update_request(store_id: str, rid: str, body: StatusIn, request: Reque
         raise HTTPException(409, "This status transition is not allowed")
     stamp = now()
     updated = await db.service_requests.find_one_and_update({**scope, "version": body.version}, {
-        "$set": {"status": body.status, "updated_at": stamp, "staff_note": body.note}, "$inc": {"version": 1},
+        "$set": {"status": body.status, "updated_at": stamp, "staff_note": body.note, **({"cancelled_by": "operator"} if body.status == "cancelled" else {})}, "$inc": {"version": 1},
         "$push": {"history": {"status": body.status, "at": stamp, "actor": user.get("name") or user["email"], "note": body.note}}}, return_document=ReturnDocument.AFTER)
     if not updated:
         raise HTTPException(409, "Another team member updated this request. Please review the latest status.")

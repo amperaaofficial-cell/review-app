@@ -15,7 +15,7 @@ function Nav({ items, collapsed, onNavigate }) {
           title={collapsed ? it.label : undefined}
           data-testid={`nav-${it.id}`}
           className={({ isActive }) =>
-            `relative flex items-center gap-3 h-9 px-3 rounded-[4px] text-sm font-medium transition-colors ${isActive ? "bg-[#EFF6FF] text-[#1D4ED8]" : "text-[#475569] hover:bg-[#F1F5FB] hover:text-[#0F172A]"} ${collapsed ? "justify-center px-0" : ""}`
+            `service-nav-link relative flex items-center gap-3 h-9 px-3 rounded-[4px] text-sm font-medium transition-colors ${isActive ? "bg-[#EFF6FF] text-[#1D4ED8]" : "text-[#475569] hover:bg-[#F1F5FB] hover:text-[#0F172A]"} ${collapsed ? "justify-center px-0" : ""}`
           }
         >
           <it.icon size={17} className="shrink-0" />

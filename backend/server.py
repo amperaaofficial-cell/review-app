@@ -16,6 +16,7 @@ print("Boot: loading database client", flush=True)
 from core import db, client
 print("Boot: database client loaded", flush=True)
 from seed import ensure_indexes, seed_all
+from startup_indexes import ensure_indexes_with_retry
 import routes_auth, routes_public, routes_store, routes_super, routes_media, routes_v3_store, routes_v3_public, routes_v3_super
 import routes_cooldowns, routes_review_analytics
 from review_cooldowns import migrate_cooldowns
@@ -64,7 +65,7 @@ async def health():
 @app.on_event("startup")
 async def startup():
     logging.warning("Startup: ensuring existing database indexes")
-    await ensure_indexes()
+    await ensure_indexes_with_retry(ensure_indexes)
     logging.warning("Startup: existing seed and backfills")
     await seed_all()
     logging.warning("Startup: store cooldown migration")
