@@ -1,3 +1,4 @@
+from table_pagination import table_find, table_result, table_window
 import csv
 import io
 import re
@@ -157,6 +158,17 @@ async def set_owner(store_id: str, body: OwnerIn, request: Request, user: dict =
     return {"ok": True, "user_id": str(uid)}
 
 
+@router.get("/stores/{store_id}/owners")
+async def list_store_owners(store_id: str, page: int = 1, size: int = 20, user: dict = Depends(sa)):
+    sid = oid(store_id)
+    if not await db.stores.find_one({"_id": sid}, {"_id": 1}):
+        raise HTTPException(404, "Store not found")
+    memberships, total = await table_find(db.store_memberships, {"store_id": sid}, [("_id", -1)], page, size)
+    users = await db.users.find({"_id": {"$in": [m["user_id"] for m in memberships]}}, {"name": 1, "email": 1, "last_login_at": 1}).to_list(size)
+    by_id = {u["_id"]: u for u in users}
+    return table_result([by_id[m["user_id"]] for m in memberships if m["user_id"] in by_id], total, page, size)
+
+
 @router.delete("/stores/{store_id}/owners/{user_id}")
 async def remove_owner(store_id: str, user_id: str, request: Request, user: dict = Depends(sa)):
     r = await db.store_memberships.delete_one({"store_id": oid(store_id), "user_id": oid(user_id)})
@@ -174,8 +186,9 @@ class CatIn(BaseModel):
 
 
 @router.get("/categories")
-async def categories(user: dict = Depends(require_roles("super_admin", "store_admin"))):
-    return ser(await db.categories.find().sort("name", 1).to_list(500))
+async def categories(page: int | None = None, size: int = 20, user: dict = Depends(require_roles("super_admin", "store_admin"))):
+    rows, total = await table_find(db.categories, {}, [("name", 1)], page, size, 500)
+    return table_result(rows, total, page, size)
 
 
 @router.post("/categories")
@@ -625,17 +638,20 @@ async def del_domain(did: str, request: Request, user: dict = Depends(sa)):
 # ---------- stamps global, audit, settings ----------
 
 @router.get("/stamps")
-async def stamps_global(user: dict = Depends(sa)):
+async def stamps_global(programs_page: int = 1, programs_size: int = 20, transactions_page: int = 1, transactions_size: int = 20, user: dict = Depends(sa)):
+    programs_skip, programs_size = table_window(programs_page, programs_size)
+    transactions_skip, transactions_size = table_window(transactions_page, transactions_size)
     programs = await db.stamp_programs.aggregate([
+        {"$sort": {"_id": -1}}, {"$skip": programs_skip}, {"$limit": programs_size},
         {"$lookup": {"from": "stores", "localField": "store_id", "foreignField": "_id", "as": "s"}},
-        {"$addFields": {"store_name": {"$arrayElemAt": ["$s.name", 0]}}}, {"$project": {"s": 0}}]).to_list(500)
+        {"$addFields": {"store_name": {"$arrayElemAt": ["$s.name", 0]}}}, {"$project": {"s": 0}}]).to_list(programs_size)
     txns = await db.stamp_transactions.aggregate([
-        {"$sort": {"created_at": -1}}, {"$limit": 100},
+        {"$sort": {"created_at": -1, "_id": -1}}, {"$skip": transactions_skip}, {"$limit": transactions_size},
         {"$lookup": {"from": "stores", "localField": "store_id", "foreignField": "_id", "as": "s"}},
         {"$lookup": {"from": "stamp_cards", "localField": "card_id", "foreignField": "_id", "as": "c"}},
         {"$addFields": {"store_name": {"$arrayElemAt": ["$s.name", 0]}, "customer_email": {"$arrayElemAt": ["$c.customer_email", 0]}}},
-        {"$project": {"s": 0, "c": 0}}]).to_list(100)
-    return {"programs": ser(programs), "transactions": ser(txns),
+        {"$project": {"s": 0, "c": 0}}]).to_list(transactions_size)
+    return {"programs": ser(programs), "programs_total": await db.stamp_programs.count_documents({}), "transactions_total": await db.stamp_transactions.count_documents({}), "transactions": ser(txns),
             "cards": await db.stamp_cards.count_documents({}),
             "redemptions": await db.reward_redemptions.count_documents({}),
             "pending": await db.stamp_requests.count_documents({"status": "pending"})}

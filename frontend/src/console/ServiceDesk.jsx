@@ -1,6 +1,7 @@
+import { TableWrap, useTablePage } from "./TablePagination";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Volume2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, get, API_BASE, errMsg, fmtDateTime } from "@/lib/api";
@@ -243,16 +244,16 @@ const STATUS_TONES = {
 const StatusPill = ({ status }) => <span className={`inline-flex border rounded-full px-2.5 py-1 text-[11px] font-semibold capitalize ${STATUS_TONES[status] || ""}`}>{title(status)}</span>;
 
 function useServiceReport(storeId, kind, filters, group, enabled) {
-  return useInfiniteQuery({
-    queryKey: ["service-report", storeId, kind, filters, group],
-    initialPageParam: 1,
-    queryFn: ({ pageParam }) => get(`/stores/${storeId}/service-report`, { kind, ...filters, group, page: pageParam }),
-    getNextPageParam: (last, pages) => pages.reduce((n, page) => n + page.items.length, 0) < last.matched ? pages.length + 1 : undefined,
+  const paging = useTablePage([storeId, kind, filters, group]);
+  const query = useQuery({
+    queryKey: ["service-report", storeId, kind, filters, group, paging.page, paging.size],
+    queryFn: () => get(`/stores/${storeId}/service-report`, { kind, ...filters, group, page: paging.page, size: paging.size }),
     enabled: !!enabled,
     refetchInterval: 15000,
   });
+  return { ...query, paging };
 }
-const reportRows = (query) => [...new Map((query.data?.pages || []).flatMap((page) => page.items).map((r) => [r.id, r])).values()];
+const reportRows = (query) => query.data?.items || [];
 
 function Desk({ storeId, store, kind, canManage }) {
   const qc = useQueryClient();
@@ -268,12 +269,17 @@ function Desk({ storeId, store, kind, canManage }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const isRoom = kind === "room";
-  useEffect(() => { const timer = setTimeout(() => { setTerm(search); setSelected(null); }, 300); return () => clearTimeout(timer); }, [search]);
+  useEffect(() => {
+    if (search === term) return;
+    const timer = setTimeout(() => { setTerm(search); setSelected(null); }, 300);
+    return () => clearTimeout(timer);
+  }, [search, term]);
   const validDates = period !== "custom" || (dates.start && dates.end && dates.start <= dates.end);
   const filters = { period, status, sort, table: tableFilter, customer: customerFilter, search: term, ...(period === "custom" ? dates : {}) };
   const q = useServiceReport(storeId, kind, filters, "current", validDates);
   const history = useServiceReport(storeId, kind, filters, "history", validDates);
-  const d = q.data?.pages[0];
+  useEffect(() => { setSelected(null); }, [q.paging.page, q.paging.size, history.paging.page, history.paging.size]);
+  const d = q.data;
   const stats = d?.stats || [];
   const sum = (key, predicate = () => true) => stats.filter(predicate).reduce((n, x) => n + (x[key] || 0), 0);
   const completed = isRoom ? "completed" : "delivered";
@@ -336,8 +342,8 @@ function Desk({ storeId, store, kind, canManage }) {
         <div className="px-4 pb-4"><div className="flex flex-wrap gap-3 justify-between items-center mb-3">
           <p className="hint max-w-2xl">All requests created in this period, including their current charges and net payments. These are booking-date totals, not payment-date cash flow. All amounts in {currencySymbol(store)}.</p>
           <button className="btn-outline btn-sm" disabled={!d?.daily?.length} onClick={exportReport}>Export CSV</button></div>
-          <div className="overflow-x-auto"><table className="tbl"><thead><tr>{["Date", "Requests", "Original quote", "Charges", "Net paid", "Due", "Refund due"].map((s) => <th key={s}>{s}</th>)}</tr></thead>
-            <tbody>{(d?.daily || []).map((r) => <tr key={r._id}><td className="whitespace-nowrap">{r._id}</td><td>{r.count}</td>{[r.original, r.value, r.paid, r.due, r.refund].map((n, i) => <td key={i} className="whitespace-nowrap">{money(store, n)}</td>)}</tr>)}</tbody></table></div>
+          <TableWrap><table className="tbl"><thead><tr>{["Date", "Requests", "Original quote", "Charges", "Net paid", "Due", "Refund due"].map((s) => <th key={s}>{s}</th>)}</tr></thead>
+            <tbody>{(d?.daily || []).map((r) => <tr key={r._id}><td className="whitespace-nowrap">{r._id}</td><td>{r.count}</td>{[r.original, r.value, r.paid, r.due, r.refund].map((n, i) => <td key={i} className="whitespace-nowrap">{money(store, n)}</td>)}</tr>)}</tbody></table></TableWrap>
           {!d?.daily?.length && <p className="hint py-3">No requests in this period.</p>}
         </div>
       </details>
@@ -350,11 +356,12 @@ function Desk({ storeId, store, kind, canManage }) {
       </div>
       {isRoom && <p className="text-xs text-slate-600">Status colors: <span className="text-green-800 font-semibold">Green: new booking</span> · <span className="text-blue-700 font-semibold">Blue: confirmed</span> · <span className="text-violet-700 font-semibold">Violet: checked in</span></p>}
       {[["current", q, currentRows], ["history", history, historyRows]].map(([group, query, groupRows]) => <section key={group} data-testid={`service-${group}-${kind}`} className={`card overflow-hidden ${group === "current" ? "service-section-current" : ""}`}>
-        <div className="service-section-heading p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold text-base">{group === "current" ? (isRoom ? "Current bookings" : "Current orders") : (isRoom ? "Previous bookings" : "Previous orders")} <span className="text-sm font-normal">({query.data?.pages[0]?.matched || 0})</span></h2>
+        <div className="service-section-heading p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold text-base">{group === "current" ? (isRoom ? "Current bookings" : "Current orders") : (isRoom ? "Previous bookings" : "Previous orders")} <span className="text-sm font-normal">({query.data?.matched || 0})</span></h2>
           <p className="text-xs">{group === "current" ? "Active requests appear here until completed or cancelled." : "Completed, cancelled and declined requests."}</p></div>
         {query.isError && <p role="alert" className="p-4 text-sm text-red-700">{errMsg(query.error)}</p>}
+        <TableWrap pagination={{ ...query.paging, total: query.data?.matched, busy: query.isFetching }}>
         {query.isLoading ? <div className="skel h-40 m-4" /> : !groupRows.length ? <Empty title={group === "current" ? `No current ${isRoom ? "bookings" : "orders"}` : `No previous ${isRoom ? "bookings" : "orders"}`} desc="No requests match the selected filters." /> :
-        <div className="overflow-x-auto"><table className="service-table w-full text-sm"><thead className="bg-slate-50 text-xs text-left"><tr>
+        <table className="service-table w-full text-sm"><thead className="bg-slate-50 text-xs text-left"><tr>
           {(isRoom ? ["Booking", "Room / stay", "Customer", "Amount", "Status", "Actions"] : ["Order / date", "Table", "Customer", "Items", "Amount", "Payment", "Status", "Actions"]).map((x) => <th key={x} className="p-3">{x}</th>)}
         </tr></thead><tbody>{groupRows.map((r) => { const b = billingAmounts(r); const tone = serviceTone(kind, r.status); return <tr key={r.id} data-service-id={r.id} className={`border-t border-slate-100 ${tone ? `service-row-${tone}` : ""}`}>
           <td data-label={isRoom ? "Booking" : "Order"} className="p-3"><b>{r.number}</b><small className="block text-slate-500">{fmtDateTime(r.created_at)}</small></td>
@@ -365,10 +372,8 @@ function Desk({ storeId, store, kind, canManage }) {
           {!isRoom && <td data-label="Payment" className="p-3 text-xs">{b.refund ? `Refund due ${money(store, b.refund)}` : b.due ? `Due ${money(store, b.due)}` : b.paid ? "Paid" : "No charge"}</td>}
           <td data-label="Status" className="p-3"><StatusPill status={r.status} /></td>
           <td data-label="Actions" className="p-3"><button className="btn-outline btn-sm" onClick={() => { setSelected(r.id); setNote(""); }}>View</button></td>
-        </tr>; })}</tbody></table></div>}
-        <div className="p-4 flex flex-wrap items-center gap-3 justify-between"><p className="hint">Loaded {groupRows.length} of {query.data?.pages[0]?.matched || 0} matching requests</p>
-          {query.hasNextPage && <button className="btn-outline" disabled={query.isFetchingNextPage} onClick={() => query.fetchNextPage()}>{query.isFetchingNextPage ? "Loading..." : "Load 20 More"}</button>}
-        </div>
+        </tr>; })}</tbody></table>}
+        </TableWrap>
       </section>)}
       <p className="hint">Reports cover every request in the date range. Search and status filter the list only. New requests update automatically.</p>
     </>}

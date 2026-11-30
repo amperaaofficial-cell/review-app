@@ -1,3 +1,4 @@
+import { useTablePage } from "@/console/TablePagination";
 import OrderingControls from "@/console/OrderingControls";
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -500,9 +501,10 @@ export function Topics() {
 }
 
 export function AiOverview() {
+  const paging = useTablePage("ai");
   const q = useQuery({
-    queryKey: ["super-ai"],
-    queryFn: () => get("/super/ai"),
+    queryKey: ["super-ai", paging.page, paging.size],
+    queryFn: () => get("/super/ai", { page: paging.page, size: paging.size }),
   });
   const d = q.data;
   return (
@@ -528,7 +530,7 @@ export function AiOverview() {
           />
         </div>
       )}
-      <TableWrap>
+      <TableWrap pagination={{ ...paging, total: q.data?.total, busy: q.isFetching }}>
         <table className="tbl">
           <thead>
             <tr>

@@ -1,3 +1,4 @@
+import { useTablePage } from "./TablePagination";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -196,9 +197,11 @@ function ItemForm({ storeId, item, cats, onDone }) {
 export default function MenuManager({ storeId, store }) {
   const qc = useQueryClient();
   const enabled = !!store?.features?.menu_catalog;
+  const [category, setCategory] = useState("");
+  const paging = useTablePage([storeId, category]);
   const q = useQuery({
-    queryKey: ["menu", storeId],
-    queryFn: () => get(`/stores/${storeId}/menu`),
+    queryKey: ["menu", storeId, category, paging.page, paging.size],
+    queryFn: () => get(`/stores/${storeId}/menu`, { page: paging.page, size: paging.size, category }),
     enabled,
   });
   const [modal, setModal] = useState(null);
@@ -246,12 +249,7 @@ export default function MenuManager({ storeId, store }) {
       );
     });
   };
-  const groups = [...categories, { id: null, name: "Uncategorised" }]
-    .map((c) => ({
-      ...c,
-      items: items.filter((i) => (i.category_id || null) === c.id),
-    }))
-    .filter((g) => g.id || g.items.length);
+  const groups = [{ id: category || "all", name: categories.find((c) => c.id === category)?.name || (category === "none" ? "Uncategorised" : "All menu items"), items }];
 
   return (
     <div className="grid lg:grid-cols-[280px_minmax(0,1fr)] gap-4">
@@ -372,7 +370,7 @@ export default function MenuManager({ storeId, store }) {
       </div>
       <div className="space-y-4 min-w-0">
         <div className="flex justify-between items-center">
-          <p className="text-sm text-[#64748B]">{items.length} items</p>
+          <label className="text-sm text-[#64748B]">Category<select className="inp mt-1" aria-label="Menu category" value={category} onChange={(e) => setCategory(e.target.value)}><option value="">All categories</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}<option value="none">Uncategorised</option></select></label>
           <button
             className="btn-primary"
             onClick={() => setModal({})}
@@ -390,7 +388,7 @@ export default function MenuManager({ storeId, store }) {
           </div>
         ) : (
           groups.map((g) => (
-            <TableWrap key={g.id || "none"}>
+            <TableWrap key={g.id || "none"} pagination={{ ...paging, total: q.data?.total ?? items.length, busy: q.isFetching }}>
               <div className="px-4 py-2.5 border-b border-[#DFE7F2] text-xs font-bold uppercase tracking-wider text-[#475569]">
                 {g.name}
               </div>
@@ -400,6 +398,7 @@ export default function MenuManager({ storeId, store }) {
                 </p>
               ) : (
                 <table className="tbl">
+                  <thead><tr>{["Image", "Item", "Price", "Status", "Actions"].map((label) => <th key={label}>{label}</th>)}</tr></thead>
                   <tbody>
                     {g.items.map((it, i) => (
                       <tr key={it.id} data-testid={`menu-item-row-${it.id}`}>
@@ -441,7 +440,7 @@ export default function MenuManager({ storeId, store }) {
                           <button
                             className="btn-icon"
                             onClick={() => move(g.items, i, -1)}
-                            disabled={i === 0}
+                            disabled={i === 0 || (g.items[i - 1]?.category_id || null) !== (it.category_id || null)}
                             aria-label="Move up"
                             data-testid={`menu-item-up-${it.id}`}
                           >
@@ -450,7 +449,7 @@ export default function MenuManager({ storeId, store }) {
                           <button
                             className="btn-icon"
                             onClick={() => move(g.items, i, 1)}
-                            disabled={i === g.items.length - 1}
+                            disabled={i === g.items.length - 1 || (g.items[i + 1]?.category_id || null) !== (it.category_id || null)}
                             aria-label="Move down"
                             data-testid={`menu-item-down-${it.id}`}
                           >

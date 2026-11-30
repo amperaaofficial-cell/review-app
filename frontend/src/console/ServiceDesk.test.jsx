@@ -20,7 +20,7 @@ beforeEach(() => {
   requests = [row("old-active", "preparing"), row("finished", "delivered")];
   get.mockImplementation(async (url, params) => {
     const matching = requests.filter((r) => params.group === "current" ? !["delivered", "completed", "cancelled", "declined"].includes(r.status) : ["delivered", "completed", "cancelled", "declined"].includes(r.status));
-    return { items: matching.slice((params.page - 1) * 20, params.page * 20), matched: matching.length, stats: [], daily: [], transitions: { requested: ["confirmed"], confirmed: ["checked_in"], checked_in: ["completed"], completed: [], preparing: ["delivered", "cancelled"], delivered: [], cancelled: [] } };
+    return { items: matching.slice((params.page - 1) * params.size, params.page * params.size), matched: matching.length, stats: [], daily: [], transitions: { requested: ["confirmed"], confirmed: ["checked_in"], checked_in: ["completed"], completed: [], preparing: ["delivered", "cancelled"], delivered: [], cancelled: [] } };
   });
   api.patch.mockImplementation(async (url, data) => { requests = requests.map((r) => url.endsWith(r.id) ? { ...r, status: data.status, version: 2 } : r); });
 });
@@ -68,8 +68,18 @@ test("current and history pages load independently", async () => {
   const history = container.querySelector('[data-testid="service-history-order"]');
   expect(active.querySelectorAll("tbody tr")).toHaveLength(20);
   expect(history.querySelectorAll("tbody tr")).toHaveLength(20);
-  await act(async () => [...active.querySelectorAll("button")].find((b) => b.textContent === "Load 20 More").click());
+  await act(async () => active.querySelector('[aria-label="Next page"]').click());
   await settle();
   expect(active.querySelector('[data-service-id="active-20"]')).not.toBeNull();
+  expect(active.querySelector('[data-service-id="active-0"]')).toBeNull();
+  expect(active.querySelectorAll("tbody tr")).toHaveLength(1);
   expect(history.querySelectorAll("tbody tr")).toHaveLength(20);
+});
+
+test("opening an order is not undone by an unchanged search debounce", async () => {
+  await act(async () => root.render(<QueryClientProvider client={client}><ServiceDesk storeId="store" store={{ currency: "INR" }} /></QueryClientProvider>));
+  await settle();
+  await act(async () => container.querySelector('[data-service-id="old-active"] button').click());
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
+  expect(container.querySelector('[data-testid="modal"]')).not.toBeNull();
 });

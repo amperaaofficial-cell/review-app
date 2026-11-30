@@ -1,3 +1,4 @@
+import { useTablePage } from "./TablePagination";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { get, fmtDate, fmtDateTime } from "@/lib/api";
@@ -6,10 +7,12 @@ import { Loading, Badge, Empty, Pager, TableWrap, Stat } from "@/console/kit";
 export default function StoreReviews({ storeId }) {
   const [rating, setRating] = useState("");
   const [page, setPage] = useState(1);
+  const [size, setSize] = useState(25);
+  const usagePaging = useTablePage(storeId);
   const q = useQuery({
-    queryKey: ["store-reviews", storeId, rating, page],
+    queryKey: ["store-reviews", storeId, rating, page, size, usagePaging.page, usagePaging.size],
     queryFn: () =>
-      get(`/stores/${storeId}/reviews`, { rating: rating || undefined, page }),
+      get(`/stores/${storeId}/reviews`, { rating: rating || undefined, page, size, usage_page: usagePaging.page, usage_size: usagePaging.size }),
     placeholderData: (p) => p,
   });
   if (q.isLoading) return <Loading rows={6} />;
@@ -88,9 +91,9 @@ export default function StoreReviews({ storeId }) {
             </tbody>
           </table>
         )}
-        <Pager page={page} total={d.total} size={25} setPage={setPage} />
+        <Pager page={page} total={d.total} size={size} setSize={setSize} setPage={setPage} />
       </TableWrap>
-      <TableWrap>
+      <TableWrap pagination={{ ...usagePaging, total: d.usage_count, busy: q.isFetching }}>
         <div className="px-4 py-3 border-b border-[#DFE7F2]">
           <p className="text-sm font-bold">Recent suggestion copies</p>
           <p className="text-xs text-[#64748B]">

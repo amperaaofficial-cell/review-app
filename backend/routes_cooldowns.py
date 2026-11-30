@@ -60,7 +60,7 @@ async def records(store_id: Optional[str] = None, q: str = Query("", max_length=
 
 
 @router.get("/stores/{store_id}/templates")
-async def store_templates(store_id: str, page: int = Query(1, ge=1), q: str = Query("", max_length=120),
+async def store_templates(store_id: str, page: int = Query(1, ge=1), size: int = Query(25, ge=1, le=100), q: str = Query("", max_length=120),
                           availability: Literal["", "available", "blocked"] = ""):
     from review_cooldowns import cooldown_lookup
     store = await db.stores.find_one({"_id": oid(store_id)})
@@ -71,7 +71,7 @@ async def store_templates(store_id: str, page: int = Query(1, ge=1), q: str = Qu
     if availability:
         pipe.append({"$match": {"blocked": availability == "blocked"}})
     pipe += [{"$sort": {"_id": 1}}, {"$project": {"text": 1, "rating": 1, "tags": 1, "blocked": 1}},
-             {"$facet": {"total": [{"$count": "n"}], "items": [{"$skip": (page-1)*25}, {"$limit": 25}]}}]
+             {"$facet": {"total": [{"$count": "n"}], "items": [{"$skip": (page-1)*size}, {"$limit": size}]}}]
     r = (await db.review_templates.aggregate(pipe).to_list(1))[0]
     return {"items": ser(r["items"]), "total": r["total"][0]["n"] if r["total"] else 0}
 
@@ -217,7 +217,7 @@ async def confirm_operation(operation_id: str, body: ConfirmIn, user: dict = Dep
 
 
 @router.get("/audit")
-async def audit_history(store_id: Optional[str] = None, page: int = Query(1, ge=1)):
+async def audit_history(store_id: Optional[str] = None, page: int = Query(1, ge=1), size: int = Query(25, ge=1, le=100)):
     query = {"store_id": oid(store_id)} if store_id else {}
-    rows = await db.cooldown_audit_logs.find(query).sort("created_at", -1).skip((page-1)*25).limit(25).to_list(25)
+    rows = await db.cooldown_audit_logs.find(query).sort("created_at", -1).skip((page-1)*size).limit(size).to_list(size)
     return {"items": ser(rows), "total": await db.cooldown_audit_logs.count_documents(query)}
