@@ -45,12 +45,22 @@ class HospitalityTests(unittest.IsolatedAsyncioTestCase):
         return self.body(**{"kind": "room", "items": [{"item_id": str(self.item["_id"]), "quantity": 1}], "check_in": arrival, "check_out": arrival + timedelta(days=3), "guests": 3, **kwargs})
 
     async def test_prices_are_calculated_from_store_items(self):
+        self.item["images"] = [{"url": "https://example.com/coffee.jpg"}]
         lines, total, _ = await h.price_lines(self.store, self.body())
         self.assertEqual(total, 251.10)
         self.assertEqual(lines[0]["unit_price"], 125.55)
+        self.assertEqual(lines[0]["image_url"], "https://example.com/coffee.jpg")
         query = self.db.menu_items.find_one.call_args.args[0]
         self.assertEqual(query["store_id"], self.store["_id"])
         self.assertTrue(query["active"] and query["available"])
+
+    async def test_existing_requests_use_current_catalog_images_in_one_scoped_query(self):
+        rows = [{"items": [{"item_id": str(self.item["_id"]), "name": "Coffee"}]}]
+        cursor = SimpleNamespace(to_list=AsyncMock(return_value=[{**self.item, "image_url": "https://example.com/new-cover.jpg"}]))
+        self.db.menu_items.find = unittest.mock.Mock(return_value=cursor)
+        await h.attach_service_images(rows, self.store["_id"])
+        self.assertEqual(rows[0]["items"][0]["image_url"], "https://example.com/new-cover.jpg")
+        self.assertEqual(self.db.menu_items.find.call_args.args[0], {"store_id": self.store["_id"], "_id": {"$in": [self.item["_id"]]}})
 
     async def test_discount_and_decimal_rounding(self):
         self.item.update(discount_price=100.125)
@@ -298,6 +308,17 @@ class HospitalityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["matched"], 401)
         self.assertEqual(result["stats"][0]["count"], 401)
 
+    def test_current_and_history_filter_before_pagination_without_changing_totals(self):
+        scope = {"store_id": self.store["_id"], "kind": "order"}
+        for group, operator in (("current", "$nin"), ("history", "$in")):
+            facets = report_pipeline(scope, "Asia/Kolkata", page=2, status="preparing", group=group)[-1]["$facet"]
+            match = facets["items"][0]["$match"]
+            self.assertEqual(match["status"], "preparing")
+            self.assertEqual(match["$and"], [{"status": {operator: ["delivered", "completed", "cancelled", "declined"]}}])
+            self.assertEqual(facets["matched"][0]["$match"], match)
+            self.assertEqual(facets["items"][2], {"$skip": 20})
+            self.assertEqual(facets["stats"][0]["$group"]["_id"], "$status")
+
     async def test_live_stream_bypasses_gzip_buffering(self):
         perms = {"perms": {"orders": {"view": True}, "room_bookings": {"view": False}}}
         with patch.object(core, "store_access", AsyncMock(return_value=self.store)), patch.object(h, "effective_perms", AsyncMock(return_value=perms)):
@@ -305,6 +326,22 @@ class HospitalityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.headers["content-encoding"], "identity")
         self.assertEqual(response.headers["x-accel-buffering"], "no")
         self.assertIn("text/event-stream", response.headers["content-type"])
+
+    async def test_live_snapshot_identifies_cancellation_actor_without_exposing_history(self):
+        rows = [
+            {"status": "cancelled", "history": [{"status": "cancelled", "actor_type": "customer"}]},
+            {"status": "cancelled", "history": [{"status": "cancelled", "actor": "Staff"}]},
+            {"status": "cancelled", "cancelled_by": "customer"},
+            {"status": "cancelled"},
+        ]
+        cursor = SimpleNamespace(to_list=AsyncMock(return_value=rows))
+        cursor.sort = lambda *args: cursor
+        cursor.limit = lambda *args: cursor
+        self.db.service_requests = SimpleNamespace(find=lambda *args: cursor, aggregate=lambda *args: SimpleNamespace(to_list=AsyncMock(return_value=[])))
+        with patch.object(h, "authorize", AsyncMock(return_value=self.store)):
+            result = await h.service_snapshot(str(self.store["_id"]), {}, "order", live=True)
+        self.assertEqual([row["cancelled_by"] for row in result["items"]], ["customer", "operator", "customer", "operator"])
+        self.assertTrue(all("history" not in row for row in result["items"]))
 
     async def test_live_stream_requires_service_visibility(self):
         perms = {"perms": {"orders": {"view": False}, "room_bookings": {"view": False}}}

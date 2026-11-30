@@ -29,7 +29,8 @@ export function useServiceAlarm(storeId, enabled, operatorId = "operator") {
   scopeRef.current = scope;
   const alertsRef = useRef(alerts);
   alertsRef.current = alerts;
-  const tone = alerts.some((a) => a.status === "cancelled") ? "cancelled" : alerts.length ? "placed" : null;
+  const audibleAlerts = alerts.filter((a) => !a.silenced);
+  const tone = audibleAlerts.some((a) => a.status === "cancelled") ? "cancelled" : audibleAlerts.length ? "placed" : null;
   toneRef.current = tone;
   const stopTracks = useCallback(() => { Object.values(tracks.current || {}).forEach((audio) => { audio.pause(); audio.currentTime = 0; }); }, []);
   const sync = useCallback(() => {
@@ -81,7 +82,7 @@ export function useServiceAlarm(storeId, enabled, operatorId = "operator") {
     if (read(preferenceKey) === "enabled") activate();
     const recover = (event) => {
       // New operators explicitly opt in. A saved preference may recover on the next trusted interaction.
-      if (!event.isTrusted || read(preferenceKey) !== "enabled" || event.target?.closest?.('[data-testid="enable-service-sound"], [data-testid="disable-service-sound"], [data-testid="stop-service-sound"]')) return;
+      if (!event.isTrusted || read(preferenceKey) !== "enabled" || event.target?.closest?.('[data-testid="enable-service-sound"], [data-testid="disable-service-sound"], [data-testid="stop-service-sound"], [data-testid="silence-service-sound"]')) return;
       if (!ready.current) activate();
     };
     document.addEventListener("pointerdown", recover, true);
@@ -159,11 +160,20 @@ export function useServiceAlarm(storeId, enabled, operatorId = "operator") {
     return mutateAlerts(() => {
     const ack = new Set(read(ackKey, []));
     const existing = read(pendingKey, scopeRef.current === scope ? alertsRef.current : []);
-    const merged = [...new Map([...existing, ...items].filter((a) => !ack.has(eventKey(a))).map((a) => [eventKey(a), a])).values()];
+    const merged = [...new Map([...items, ...existing].filter((a) => !ack.has(eventKey(a))).map((a) => [eventKey(a), a])).values()];
     write(pendingKey, merged);
     if (scopeRef.current === scope) { setPending({ scope, items: merged }); broadcast(); }
     });
   }, [scope, pendingKey, ackKey, broadcast, mutateAlerts]);
+  const silence = useCallback(() => {
+    stopTracks();
+    return mutateAlerts(() => {
+      const current = read(pendingKey, scopeRef.current === scope ? alertsRef.current : []);
+      const items = current.map((a) => ({ ...a, silenced: true }));
+      write(pendingKey, items);
+      if (scopeRef.current === scope) { setPending({ scope, items }); broadcast(); }
+    });
+  }, [scope, pendingKey, stopTracks, broadcast, mutateAlerts]);
   const stop = useCallback(() => {
     stopTracks();
     return mutateAlerts(() => {
@@ -176,5 +186,5 @@ export function useServiceAlarm(storeId, enabled, operatorId = "operator") {
   const disableSound = useCallback(() => {
     ready.current = false; write(preferenceKey, "disabled"); setPreferenceEnabled(false); stopTracks(); setSoundEnabled(false); setBlocked(false); broadcast();
   }, [preferenceKey, stopTracks, broadcast]);
-  return { alerts, soundEnabled, blocked, enabling, enableSound, disableSound, enqueue, stop };
+  return { alerts, soundEnabled, blocked, enabling, enableSound, disableSound, enqueue, stop, silence };
 }

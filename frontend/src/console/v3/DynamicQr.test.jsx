@@ -1,6 +1,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { DynamicQr } from "./Setup";
+jest.mock("@/console/ServiceDesk", () => ({ ServiceTeamForm: () => null }));
 let mockCrud;
 jest.mock("@/lib/api", () => ({ PUBLIC_ORIGIN: "http://localhost:3000", API_BASE: "http://localhost:8000/api", api: {}, get: jest.fn() }));
 jest.mock("@/console/v3/kitv3", () => ({ Guard: ({ children }) => children({ can: () => true }), Crud: (props) => { mockCrud = props; return props.extraRow({ code: "STABLE123", label: "Table 4", template: "minimal" }); } }));

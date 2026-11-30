@@ -48,6 +48,21 @@ test("muting one tab synchronizes without clearing unacknowledged alerts", async
   expect(engines.first.soundEnabled).toBe(false); expect(engines.first.alerts).toHaveLength(1);
 });
 
+test("silencing current alerts syncs across tabs, survives duplicate events, and allows the next alert to ring", async () => {
+  await mount("first"); await mount("second");
+  await act(async () => engines.first.enableSound());
+  await act(async () => engines.first.enqueue([alert()]));
+  await act(async () => engines.second.silence());
+  expect(engines.first.alerts[0].silenced).toBe(true);
+  expect(engines.second.alerts).toHaveLength(1);
+  const calls = tracks[0].play.mock.calls.length;
+  await act(async () => engines.first.enqueue([alert()]));
+  expect(engines.first.alerts[0].silenced).toBe(true);
+  expect(tracks[0].play.mock.calls.length).toBe(calls);
+  await act(async () => engines.first.enqueue([{ ...alert(), id: "new-request" }]));
+  expect(tracks[0].play.mock.calls.length).toBeGreaterThan(calls);
+});
+
 test("operator preferences and pending alerts are isolated", async () => {
   await mount("first", "operator-a"); await act(async () => engines.first.enableSound()); await act(async () => engines.first.enqueue([alert()]));
   await mount("second", "operator-b");
