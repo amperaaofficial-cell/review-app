@@ -1,3 +1,4 @@
+import PasswordResetButton from "./PasswordResetButton";
 import { TableWrap, useTablePage } from "./TablePagination";
 import { useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -76,6 +77,7 @@ function Directory({ storeId, global = false }) {
         <p>{contact.phone} · {contact.email}</p><p className="hint">{contact.notes}</p>
         {global && <button className="btn-outline" disabled={busy} onClick={access}>{contact.active === false ? "Reactivate" : "Deactivate"} store access</button>}
         {global && contact.customer_id && <AccountActions customerId={contact.customer_id} onChanged={refresh} />}
+        {contact.customer_id && (global || perms.can("customers", "edit")) && <PasswordResetButton endpoint={`/stores/${global ? contact.store_id : storeId}/customer-contacts/${contact.id}/password`} name={contact.name || contact.email} />}
         <h3 className="font-bold">Orders and bookings</h3>
         {(detail.data?.pages || []).flatMap((p) => p.items).map((r) => <div key={r.id} className="border rounded-lg p-3 text-sm"><b>{r.number}</b> · {r.status}<p>{r.table || r.items[0]?.name}</p><p>{fmtDateTime(r.created_at)}</p>{r.check_in && <p>{r.check_in} → {r.check_out}</p>}<p>{money(r, r.total)} · Paid {money(r, r.paid_amount || 0)}</p></div>)}
         {detail.hasNextPage && <button className="btn-outline" onClick={() => detail.fetchNextPage()}>Load 20 More</button>}

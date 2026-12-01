@@ -1,3 +1,4 @@
+import PasswordResetButton from "@/console/PasswordResetButton";
 import { usePagedTableQuery } from "@/console/TablePagination";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -333,15 +334,7 @@ function Owners({ store }) {
                     Last login {fmtDate(o.last_login_at)}
                   </td>
                   <td className="text-right whitespace-nowrap">
-                    <button
-                      className="btn-outline btn-sm"
-                      onClick={() =>
-                        setF({ email: o.email, name: o.name, password: "" })
-                      }
-                      data-testid={`owner-reset-${o.email}`}
-                    >
-                      <KeyRound /> Reset
-                    </button>
+                    <PasswordResetButton endpoint={`/super/stores/${store.id}/owners/${o.id}/password`} name={o.name || o.email} />
                     <button
                       className="btn-icon"
                       onClick={() =>

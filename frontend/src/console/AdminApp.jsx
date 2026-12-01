@@ -17,7 +17,6 @@ import {
   Ticket,
   Megaphone,
   CalendarCheck,
-  Award,
   LayoutTemplate,
   CreditCard,
   BadgeCheck,
@@ -47,7 +46,6 @@ import {
   Offers,
   Campaigns,
   Bookings,
-  Loyalty,
 } from "@/console/v3/Engage";
 import {
   AiSettings,
@@ -112,19 +110,11 @@ const V3 = [
   ],
   [
     "offers",
-    "Offers",
+    "Offers & points",
     Ticket,
     "offers",
     Offers,
-    "Create offers and validate redemption codes.",
-  ],
-  [
-    "loyalty",
-    "Points & customers",
-    Award,
-    "points",
-    Loyalty,
-    "Verified visits, points, tiers and customers.",
+    "Manage offers, customer claims, redemptions and automatic point rewards.",
   ],
   [
     "campaigns",
@@ -390,6 +380,7 @@ function Inner() {
         <Loading rows={8} />
       ) : (
         <Routes>
+          <Route path="loyalty" element={<Navigate to="/admin/offers" replace />} />
           <Route
             index
             element={

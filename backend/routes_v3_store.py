@@ -181,6 +181,7 @@ async def update_feedback(store_id: str, tid: str, body: FbUpdate, request: Requ
 # ---------- offers ----------
 
 class OfferIn(BaseModel):
+    points_on_claim: int = Field(default=0, ge=0, le=100000)
     title: str = Field(min_length=2, max_length=100)
     description: Optional[str] = Field(default="", max_length=600)
     translations: dict = Field(default_factory=dict)
@@ -249,7 +250,32 @@ async def redeem_offer(store_id: str, body: RedeemIn, request: Request, user: di
     if not r:
         raise HTTPException(404, "Code is invalid, expired or already redeemed")
     await audit(user, "offer.redeem", "offer_redemption", r["_id"], store["_id"], {"code": r["code"]}, request)
-    return ser(r)
+    customer = await db.users.find_one({"_id": r["customer_id"]}, {"name": 1, "email": 1, "phone": 1})
+    return {**ser(r), "customer": ser(customer or {})}
+
+
+@router.get("/offers/claims")
+async def offer_claims(store_id: str, page: int = 1, size: int = 20, user: dict = Depends(staff)):
+    store = await authorize(store_id, user, "offers")
+    if page < 1 or size < 1 or size > 100:
+        raise HTTPException(422, "Invalid pagination")
+    claims, total = await table_find(db.offer_redemptions, {"store_id": store["_id"]}, [("created_at", -1), ("_id", -1)], page, size)
+    ids = [r["customer_id"] for r in claims]
+    users = {u["_id"]: u for u in await db.users.find({"_id": {"$in": ids}}, {"name": 1, "email": 1, "phone": 1}).to_list(size)}
+    accounts = {a["customer_id"]: a for a in await db.loyalty_accounts.find({"store_id": store["_id"], "customer_id": {"$in": ids}}).to_list(size)}
+    rows = [{**r, "customer": users.get(r["customer_id"], {}), "balance": accounts.get(r["customer_id"], {}).get("points", 0)} for r in claims]
+    return {"items": ser(rows), "total": total}
+
+
+@router.get("/offers/accounts")
+async def offer_customer_balances(store_id: str, page: int = 1, size: int = 20, user: dict = Depends(staff)):
+    store = await authorize(store_id, user, "offers")
+    if page < 1 or size < 1 or size > 100:
+        raise HTTPException(422, "Invalid pagination")
+    accounts, total = await table_find(db.loyalty_accounts, {"store_id": store["_id"]}, [("updated_at", -1), ("_id", -1)], page, size)
+    ids = [a["customer_id"] for a in accounts]
+    users = {u["_id"]: u for u in await db.users.find({"_id": {"$in": ids}}, {"name": 1, "email": 1, "phone": 1}).to_list(size)}
+    return {"items": ser([{**a, "customer": users.get(a["customer_id"], {})} for a in accounts]), "total": total}
 
 
 # ---------- loyalty points ----------

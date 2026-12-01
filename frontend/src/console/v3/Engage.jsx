@@ -1,9 +1,9 @@
-import { useTablePage, usePagedTableQuery } from "@/console/TablePagination";
+import { usePagedTableQuery } from "@/console/TablePagination";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Send, Play, Pause, Eye, Download } from "lucide-react";
 import { toast } from "sonner";
-import { api, get, fmtDateTime, API_BASE, uid } from "@/lib/api";
+import { api, get, fmtDateTime, API_BASE } from "@/lib/api";
 import { Badge, TableWrap, Empty } from "@/console/kit";
 import { Crud, Guard, run, dt, toIso } from "@/console/v3/kitv3";
 
@@ -223,10 +223,12 @@ export function FeedbackInbox({ storeId }) {
 }
 
 function RedeemBox({ storeId, disabled }) {
+  const qc = useQueryClient();
+  const [receipt, setReceipt] = useState(null);
   const [code, setCode] = useState("");
   return (
     <div
-      className="card p-4 flex gap-2 items-end"
+      className="card p-4 flex flex-wrap gap-2 items-end"
       data-testid="offer-redeem-box"
     >
       <label className="flex-1">
@@ -246,12 +248,16 @@ function RedeemBox({ storeId, disabled }) {
             () => api.post(`/stores/${storeId}/offers/redeem`, { code }),
             "Offer redeemed",
           );
-          if (r) setCode("");
+          if (r) { setCode(""); setReceipt(r.data); qc.invalidateQueries({queryKey:["offer-claims",storeId]}); qc.invalidateQueries({queryKey:["offers",storeId]}); }
         }}
         data-testid="offer-redeem-btn"
       >
         Redeem
       </button>
+      {receipt && <div role="status" className="w-full rounded-xl bg-emerald-50 p-4 text-sm text-emerald-950">
+        <p className="font-semibold">{receipt.title} redeemed</p><p>{receipt.customer?.name} / {receipt.customer?.email} / {receipt.customer?.phone}</p>
+        <p>Code {receipt.code} / {receipt.points_awarded || 0} points awarded on claim</p>
+      </div>}
     </div>
   );
 }
@@ -281,6 +287,7 @@ export function Offers({ storeId }) {
                 def: "percent",
               },
               { k: "value", l: "Value", type: "number", def: 10 },
+              { k: "points_on_claim", l: "Points awarded when claimed", type: "number", def: 0 },
               {
                 k: "eligibility",
                 l: "Who can claim",
@@ -307,6 +314,7 @@ export function Offers({ storeId }) {
               description: x.description || "",
               kind: x.kind,
               value: Number(x.value || 0),
+              points_on_claim: Number(x.points_on_claim || 0),
               eligibility: x.eligibility,
               customer_emails: String(
                 x.emails || (x.customer_emails || []).join(","),
@@ -329,6 +337,7 @@ export function Offers({ storeId }) {
               { k: "title", l: "Offer" },
               { k: "kind", l: "Type", r: (r) => `${r.kind} ${r.value}` },
               { k: "eligibility", l: "Eligibility" },
+              { k: "points_on_claim", l: "Points per claim", r: r => r.points_on_claim || 0 },
               { k: "claimed", l: "Claimed" },
               { k: "redeemed", l: "Redeemed" },
               {
@@ -338,6 +347,8 @@ export function Offers({ storeId }) {
               },
             ]}
           />
+          <OfferClaimHistory storeId={storeId} />
+          <OfferCustomerBalances storeId={storeId} />
         </div>
       )}
     </Guard>
@@ -576,204 +587,25 @@ export function Bookings({ storeId }) {
   );
 }
 
-export function Loyalty({ storeId }) {
-  const qc = useQueryClient();
-  const paging = useTablePage(storeId);
-  const q = useQuery({
-    queryKey: ["loyalty", storeId, paging.page, paging.size],
-    queryFn: () => get(`/stores/${storeId}/loyalty`, { page: paging.page, size: paging.size }),
-  });
-  const [f, setF] = useState({ customer_email: "", kind: "visit", amount: "" });
-  const [cfg, setCfg] = useState(null);
-  const c = cfg || q.data?.config;
-  const award = async (e) => {
-    e.preventDefault();
-    const r = await run(
-      () =>
-        api.post(`/stores/${storeId}/loyalty/award`, {
-          ...f,
-          amount: Number(f.amount || 0),
-          idempotency_key: uid(),
-        }),
-      null,
-    );
-    if (r) {
-      toast.success(`+${r.data.points_added} points`);
-      qc.invalidateQueries({ queryKey: ["loyalty", storeId] });
-    }
-  };
-  return (
-    <Guard storeId={storeId} module="points">
-      {(p) => (
-        <div className="space-y-4" data-testid="loyalty-admin">
-          <form
-            onSubmit={award}
-            className="card p-4 grid sm:grid-cols-4 gap-2 items-end"
-          >
-            <label className="sm:col-span-2">
-              <span className="lbl">Customer email</span>
-              <input
-                className="inp"
-                type="email"
-                required
-                value={f.customer_email}
-                onChange={(e) => setF({ ...f, customer_email: e.target.value })}
-                data-testid="award-email"
-              />
-            </label>
-            <label>
-              <span className="lbl">Verified</span>
-              <select
-                className="inp"
-                value={f.kind}
-                onChange={(e) => setF({ ...f, kind: e.target.value })}
-                data-testid="award-kind"
-              >
-                <option value="visit">Visit</option>
-                <option value="purchase">Purchase (amount)</option>
-                <option value="adjust">Adjust points</option>
-              </select>
-            </label>
-            <label>
-              <span className="lbl">Amount / points</span>
-              <input
-                className="inp"
-                type="number"
-                value={f.amount}
-                onChange={(e) => setF({ ...f, amount: e.target.value })}
-                data-testid="award-amount"
-              />
-            </label>
-            <button
-              className="btn-primary sm:col-span-4"
-              disabled={!p.can("points", "manage")}
-              data-testid="award-btn"
-            >
-              Record verified transaction
-            </button>
-          </form>
-          {c && (
-            <div className="card p-4 grid sm:grid-cols-3 gap-3">
-              {[
-                ["points_per_visit", "Points per visit"],
-                ["points_per_100", "Points per ₹100"],
-                ["birthday_points", "Birthday points"],
-              ].map(([k, l]) => (
-                <label key={k}>
-                  <span className="lbl">{l}</span>
-                  <input
-                    className="inp"
-                    type="number"
-                    value={c[k]}
-                    onChange={(e) =>
-                      setCfg({ ...c, [k]: Number(e.target.value) })
-                    }
-                    data-testid={`loyalty-cfg-${k}`}
-                  />
-                </label>
-              ))}
-              <label className="sm:col-span-3">
-                <span className="lbl">Tiers (name:min points, …)</span>
-                <input
-                  className="inp"
-                  value={(c.tiers || [])
-                    .map((t) => `${t.name}:${t.min}`)
-                    .join(", ")}
-                  onChange={(e) =>
-                    setCfg({
-                      ...c,
-                      tiers: e.target.value
-                        .split(",")
-                        .map((x) => {
-                          const [n, m] = x.split(":");
-                          return {
-                            name: (n || "").trim(),
-                            min: Number(m || 0),
-                          };
-                        })
-                        .filter((x) => x.name),
-                    })
-                  }
-                  data-testid="loyalty-cfg-tiers"
-                />
-              </label>
-              <label className="sm:col-span-3">
-                <span className="lbl">Milestones (visits:bonus, …)</span>
-                <input
-                  className="inp"
-                  value={(c.milestones || [])
-                    .map((t) => `${t.visits}:${t.points}`)
-                    .join(", ")}
-                  onChange={(e) =>
-                    setCfg({
-                      ...c,
-                      milestones: e.target.value
-                        .split(",")
-                        .map((x) => {
-                          const [v, pt] = x.split(":");
-                          return {
-                            visits: Number(v || 0),
-                            points: Number(pt || 0),
-                          };
-                        })
-                        .filter((x) => x.visits),
-                    })
-                  }
-                  data-testid="loyalty-cfg-milestones"
-                />
-              </label>
-              <button
-                className="btn-outline"
-                disabled={!p.can("points", "configure")}
-                onClick={() =>
-                  run(() =>
-                    api.put(`/stores/${storeId}/loyalty/config`, {
-                      points_enabled: true,
-                      ...c,
-                    }),
-                  )
-                }
-                data-testid="loyalty-cfg-save"
-              >
-                Save rules
-              </button>
-            </div>
-          )}
-          <TableWrap pagination={{ ...paging, total: q.data?.total, busy: q.isFetching }}>
-            <table className="tbl">
-              <thead>
-                <tr>
-                  <th>Customer</th>
-                  <th>Points</th>
-                  <th>Visits</th>
-                  <th>Level</th>
-                  <th>Last visit</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(q.data?.accounts || []).map((a) => (
-                  <tr key={a.id}>
-                    <td>
-                      {a.name} <span className="text-[#64748B]">{a.email}</span>
-                    </td>
-                    <td>{a.points}</td>
-                    <td>{a.visits || 0}</td>
-                    <td>{a.tier || "—"}</td>
-                    <td>{fmtDateTime(a.last_visit_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableWrap>
-          <a
-            className="btn-outline btn-sm"
-            href={`${API_BASE}/stores/${storeId}/customers?export=1`}
-            data-testid="customers-export"
-          >
-            <Download /> Export customers CSV
-          </a>
-        </div>
-      )}
-    </Guard>
-  );
+function OfferClaimHistory({ storeId }) {
+  const history = usePagedTableQuery({queryKey:["offer-claims",storeId], url:`/stores/${storeId}/offers/claims`});
+  return <section className="card space-y-3 p-4" data-testid="offer-claim-history">
+    <h2 className="font-bold">Customer claims, redemptions and points</h2>
+    {history.isError && <p role="alert">Unable to load claim history.</p>}
+    <TableWrap pagination={history.paging}><table className="tbl"><thead><tr>{["Customer","Offer","Code","Status","Claimed","Redeemed","Points awarded","Customer balance"].map(h=><th key={h}>{h}</th>)}</tr></thead>
+      <tbody>{(history.data || []).map(row=><tr key={row.id}><td><strong>{row.customer?.name || "Customer unavailable"}</strong><div>{row.customer?.email}</div><div>{row.customer?.phone}</div></td>
+        <td>{row.title}</td><td className="font-mono">{row.code}</td><td>{row.status === "issued" && new Date(row.expires_at) < new Date() ? "Expired" : row.status === "issued" ? "Claimed" : row.status}</td>
+        <td>{fmtDateTime(row.created_at)}</td><td>{row.redeemed_at ? fmtDateTime(row.redeemed_at) : "Pending"}</td><td>{row.points_awarded || 0}</td><td>{row.balance || 0}</td></tr>)}</tbody>
+    </table>{!history.isLoading && !history.data?.length && <p className="p-4 text-sm text-slate-500">No customer claims yet.</p>}</TableWrap>
+  </section>;
+}
+
+
+function OfferCustomerBalances({storeId}) {
+  const balances = usePagedTableQuery({queryKey:["offer-balances",storeId], url:`/stores/${storeId}/offers/accounts`});
+  return <section className="card p-4 space-y-3"><h2 className="font-bold">Customer point balances</h2>
+    <TableWrap pagination={balances.paging}><table className="tbl"><thead><tr><th>Customer</th><th>Contact</th><th>Points balance</th><th>Total points earned</th></tr></thead>
+    <tbody>{(balances.data || []).map(row=><tr key={row.id}><td>{row.customer?.name || "Customer unavailable"}</td><td>{row.customer?.email}<div>{row.customer?.phone}</div></td><td>{row.points || 0}</td><td>{row.lifetime_points || 0}</td></tr>)}</tbody></table>
+    {!balances.isLoading && !balances.data?.length && <p className="p-4 text-sm text-slate-500">No point balances yet.</p>}</TableWrap>
+  </section>;
 }

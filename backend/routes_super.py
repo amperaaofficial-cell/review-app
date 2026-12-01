@@ -1,3 +1,4 @@
+from admin_passwords import PasswordResetIn, reset_password
 from store_codes import insert_store_with_code, store_conflict_message
 from table_pagination import table_find, table_result, table_window
 from uuid import UUID
@@ -725,3 +726,11 @@ async def put_s(body: SettingsIn, request: Request, user: dict = Depends(sa)):
     await db.settings.update_one({"_id": "global"}, {"$set": {**body.model_dump(), "updated_at": now()}}, upsert=True)
     await audit(user, "settings.update", "settings", "global", meta=body.model_dump(), request=request)
     return {"ok": True}
+
+
+@router.post("/stores/{store_id}/owners/{uid}/password")
+async def reset_owner_password(store_id: str, uid: str, body: PasswordResetIn, request: Request, user: dict = Depends(sa)):
+    sid = oid(store_id)
+    if not await db.store_memberships.find_one({"store_id": sid, "user_id": oid(uid)}):
+        raise HTTPException(404, "Store administrator not found")
+    return await reset_password(db, {"_id": oid(uid), "role": "store_admin"}, body, user, request, sid)

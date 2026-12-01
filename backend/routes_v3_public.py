@@ -1,5 +1,6 @@
 from qr_routing import effective_qr_kind, qr_path, legacy_frontend_origin
 from review_library_topics import library_topics
+from offer_points import credit_claim
 import logging
 import asyncio
 import os
@@ -50,7 +51,7 @@ async def v3_payload(store: dict, out: dict):
         t = now()
         offers = await db.offers.find({"store_id": store["_id"], "active": True, "$and": [
             {"$or": [{"starts_at": None}, {"starts_at": {"$lte": t}}]}, {"$or": [{"ends_at": None}, {"ends_at": {"$gte": t}}]}]},
-            {"customer_emails": 0}).to_list(50)
+            {"customer_emails": 0, "claim_revision": 0}).to_list(50)
         out["offers"] = ser(offers)
     lc = store.get("loyalty_config") or {}
     if feat(store, "points"):
@@ -288,18 +289,37 @@ async def claim_offer(slug: str, offer_id: str, request: Request, user: dict = D
             raise HTTPException(403, "This offer is available in your birthday month (add your birthday in your account)")
     if el == "specific" and user["email"] not in (o.get("customer_emails") or []):
         raise HTTPException(403, "This offer is not available for your account")
-    mine = await db.offer_redemptions.count_documents({"offer_id": o["_id"], "customer_id": user["_id"]})
-    open_ = await db.offer_redemptions.find_one({"offer_id": o["_id"], "customer_id": user["_id"], "status": "issued", "expires_at": {"$gt": t}})
-    if open_:
-        return ser(open_)
-    if mine >= o.get("per_customer_limit", 1):
-        raise HTTPException(409, "You've already used this offer")
-    if o.get("max_redemptions") and await db.offer_redemptions.count_documents({"offer_id": o["_id"]}) >= o["max_redemptions"]:
-        raise HTTPException(409, "This offer has been fully claimed")
-    exp = min(aware(o["ends_at"]), t + timedelta(days=7)) if o.get("ends_at") else t + timedelta(days=7)
-    doc = {"offer_id": o["_id"], "store_id": store["_id"], "customer_id": user["_id"], "code": rand_code(6), "status": "issued",
-           "title": o["title"], "expires_at": exp, "created_at": t}
-    doc["_id"] = (await db.offer_redemptions.insert_one(doc)).inserted_id
+    async def issue(session):
+        locked = await db.offers.find_one_and_update(
+            {"_id": o["_id"], "store_id": store["_id"], "active": True},
+            {"$inc": {"claim_revision": 1}}, return_document=ReturnDocument.AFTER, session=session)
+        if not locked:
+            raise HTTPException(404, "This offer is not available")
+        await db.store_customers.update_one(
+            {"store_id": store["_id"], "customer_id": user["_id"]},
+            {"$set": {"updated_at": t, "last_activity_at": t}, "$setOnInsert": {
+                "identity_key": f"account:{user['_id']}", "name": user.get("name") or user["email"],
+                "email": user["email"], "normalized_email": user["email"].lower(),
+                "phone": user.get("phone") or "", "normalized_phone": "".join(c for c in (user.get("phone") or "") if c.isdigit()),
+                "source": "offer_claim", "active": True, "version": 1, "created_at": t}}, upsert=True, session=session)
+        mine = await db.offer_redemptions.count_documents({"offer_id": locked["_id"], "customer_id": user["_id"]}, session=session)
+        open_ = await db.offer_redemptions.find_one({"offer_id": locked["_id"], "customer_id": user["_id"], "status": "issued", "expires_at": {"$gt": t}}, session=session)
+        if open_:
+            await credit_claim(db, store, open_, session)
+            return open_
+        if mine >= locked.get("per_customer_limit", 1):
+            raise HTTPException(409, "You've already used this offer")
+        if locked.get("max_redemptions") and await db.offer_redemptions.count_documents({"offer_id": locked["_id"]}, session=session) >= locked["max_redemptions"]:
+            raise HTTPException(409, "This offer has been fully claimed")
+        exp = min(aware(locked["ends_at"]), t + timedelta(days=7)) if locked.get("ends_at") else t + timedelta(days=7)
+        doc = {"offer_id": locked["_id"], "store_id": store["_id"], "customer_id": user["_id"], "code": rand_code(6), "status": "issued",
+               "title": locked["title"], "points_awarded": locked.get("points_on_claim", 0), "expires_at": exp, "created_at": t}
+        doc["_id"] = (await db.offer_redemptions.insert_one(doc, session=session)).inserted_id
+        await credit_claim(db, store, doc, session)
+        return doc
+
+    async with await db.client.start_session() as session:
+        doc = await session.with_transaction(issue)
     await record(store, "offer_claim", "offer", meta={"offer_id": offer_id})
     return ser(doc)
 

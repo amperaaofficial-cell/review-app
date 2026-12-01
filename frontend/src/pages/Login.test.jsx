@@ -1,0 +1,20 @@
+import React,{act} from "react";
+import {createRoot} from "react-dom/client";
+import Login from "./Login";
+import {api} from "@/lib/api";
+const mockNavigate=jest.fn();
+jest.mock("react-router-dom",()=>({useNavigate:()=>mockNavigate,useSearchParams:()=>[new URLSearchParams()]}));
+jest.mock("@/lib/api",()=>({api:{post:jest.fn()},errMsg:e=>e.message}));
+let container,root;
+beforeEach(async()=>{global.IS_REACT_ACT_ENVIRONMENT=true;jest.clearAllMocks();container=document.createElement("div");document.body.append(container);root=createRoot(container);await act(async()=>root.render(<Login/>));});
+afterEach(async()=>{await act(async()=>root.unmount());container.remove();});
+test.each([["store_admin","/admin"],["super_admin","/super"]])("email and password sign-in routes %s correctly",async(role,path)=>{
+ expect(container.textContent).not.toContain("Google");
+ for(const [id,value] of [["email","admin@example.test"],["password","secure-password"]]){
+  const input=container.querySelector(`#${id}`);await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,value);input.dispatchEvent(new Event("input",{bubbles:true}));});
+ }
+ api.post.mockResolvedValue({data:{role}});
+ await act(async()=>container.querySelector("form").dispatchEvent(new Event("submit",{bubbles:true,cancelable:true})));
+ expect(api.post).toHaveBeenCalledWith("/auth/login",{email:"admin@example.test",password:"secure-password"});
+ expect(mockNavigate).toHaveBeenCalledWith(path);
+});
