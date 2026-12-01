@@ -9,6 +9,7 @@ import {
   Sparkles,
   MapPin,
 } from "lucide-react";
+import { Dialog, DialogTrigger, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { CatalogServiceAction } from "@/storefront/Hospitality";
 import { tr } from "@/storefront/i18n";
 import { getRecent, money } from "@/storefront/hooks";
@@ -282,13 +283,18 @@ export function HomeView(ctx) {
         <section key="gallery">
           <div className="mx-4 flex gap-2 overflow-x-auto no-scrollbar snap-x">
             {store.gallery.map((g, i) => (
-              <img
-                key={i}
-                src={g}
-                alt=""
-                loading="lazy"
-                className="h-36 w-56 rounded-[16px] object-cover snap-start shrink-0"
-              />
+              <Dialog key={i}>
+                <DialogTrigger asChild>
+                  <button type="button" aria-label={`View ${store.name} photo ${i + 1}`}
+                    data-testid={`gallery-photo-${i}`} className="h-36 w-56 rounded-[16px] overflow-hidden snap-start shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)]">
+                    <img src={g} alt={`${store.name} photo ${i + 1}`} loading="lazy" className="h-full w-full object-cover" />
+                  </button>
+                </DialogTrigger>
+                <DialogContent className="w-[calc(100%-2rem)] max-w-4xl p-3 pt-10" aria-describedby={undefined} data-testid="gallery-viewer">
+                  <DialogTitle className="sr-only">{store.name} photo {i + 1}</DialogTitle>
+                  <img src={g} alt={`${store.name} photo ${i + 1}`} className="max-h-[75vh] w-full object-contain" />
+                </DialogContent>
+              </Dialog>
             ))}
           </div>
         </section>

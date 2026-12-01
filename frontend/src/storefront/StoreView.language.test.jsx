@@ -1,7 +1,7 @@
 ﻿import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { StoreView } from "./StoreView";
+import { StoreView, navFor } from "./StoreView";
 import { api } from "@/lib/api";
 import { useReviewDictation } from "./useReviewDictation";
 
@@ -156,4 +156,29 @@ test("storefront pages and item details open at the top without smooth scrolling
   await render("info");
   expect(node("store-view-info")).not.toBeNull();
   expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0, left: 0, behavior: "instant" });
+});
+
+
+test("storefront attribution uses powered-by wording and gallery photos open and close", async () => {
+  await render("", {...store, gallery:["https://example.test/clinic.jpg"], home_sections:[{key:"gallery",visible:true}]});
+  expect(node("amperaa-attribution").textContent.trim()).toBe("Powered by Amperaa Technology and Brand Solutions");
+  await click("gallery-photo-0");
+  const viewer=document.querySelector('[data-testid="gallery-viewer"]');
+  expect(viewer).not.toBeNull();
+  expect(viewer.querySelector("img").getAttribute("src")).toBe("https://example.test/clinic.jpg");
+  await act(async()=>viewer.querySelector("button").click());
+  expect(document.querySelector('[data-testid="gallery-viewer"]')).toBeNull();
+});
+
+
+test.each([
+ [{reviews:true}, ["home","review"]],
+ [{reviews:true,menu_catalog:true}, ["home","review","explore"]],
+ [{reviews:true,menu_catalog:true,customer_auth:true}, ["home","review","explore","account"]],
+ [{reviews:true,menu_catalog:true,offers:true}, ["home","review","explore","rewards"]],
+ [{reviews:true,menu_catalog:true,offers:true,customer_auth:true}, ["home","explore","review","rewards","account"]],
+ [{menu_catalog:true,customer_auth:true}, ["home","explore","account"]],
+])("Review position follows the global tab-count rule", (features, expected)=>{
+ const tabs=navFor({features,nav_order:["review","account","home"]},key=>key);
+ expect(tabs.map(tab=>tab.key)).toEqual(expected);
 });
