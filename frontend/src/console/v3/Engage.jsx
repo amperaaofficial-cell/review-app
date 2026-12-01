@@ -538,7 +538,7 @@ export function Bookings({ storeId }) {
               <tbody>
                 {q.data.map((b) => (
                   <tr key={b.id}>
-                    <td>{fmtDateTime(b.preferred_at)}</td>
+                    <td>{String(b.preferred_at).slice(0, 10)}</td>
                     <td>
                       {b.service}
                       <p className="text-[11px] text-[#64748B]">{b.notes}</p>

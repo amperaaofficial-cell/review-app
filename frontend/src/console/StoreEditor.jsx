@@ -411,7 +411,7 @@ export default function StoreEditor({ storeId, mode = "super" }) {
             disabled={!can("edit_profile")} onChange={(value) => set("booking_whatsapp_enabled", value)}
             testid="store-booking-whatsapp-enabled" />
           <p className="text-xs text-[#64748B]">Uses the store WhatsApp number with country code. When disabled, requests are booked in the application.</p>
-          <Field label="WhatsApp appointment message" hint="Placeholders: {store}, {name}, {phone}, {service}, {datetime}, {notes}. Booking details are included automatically.">
+          <Field label="WhatsApp appointment message" hint="Placeholders: {store}, {name}, {phone}, {service}, {date}, {notes}. Booking details are included automatically.">
             <textarea className="inp" rows={7} maxLength={2000} disabled={!can("edit_profile")}
               value={f.booking_whatsapp_message ?? DEFAULT_APPOINTMENT_MESSAGE}
               onChange={(e) => set("booking_whatsapp_message", e.target.value)} data-testid="store-booking-whatsapp-message" />

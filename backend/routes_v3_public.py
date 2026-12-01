@@ -5,7 +5,8 @@ import asyncio
 import os
 import secrets
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date, time, timezone
+from zoneinfo import ZoneInfo
 from typing import Optional, List
 from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File
 from fastapi.concurrency import run_in_threadpool
@@ -459,7 +460,7 @@ async def notif_read(user: dict = Depends(current_user)):
 
 class BookingIn(BaseModel):
     service: str = Field(min_length=2, max_length=120)
-    preferred_at: datetime
+    preferred_at: date | datetime
     name: str = Field(min_length=1, max_length=80)
     phone: str = Field(min_length=6, max_length=30)
     notes: Optional[str] = Field(default="", max_length=500)
@@ -471,10 +472,16 @@ async def book(slug: str, body: BookingIn, request: Request):
     store = await live_store(slug)
     if not feat(store, "bookings"):
         raise HTTPException(403, "Bookings are not enabled")
-    if aware(body.preferred_at) < now():
-        raise HTTPException(422, "Choose a future date and time")
+    if isinstance(body.preferred_at, datetime):
+        if aware(body.preferred_at) < now():
+            raise HTTPException(422, "Choose a future date")
+    else:
+        if body.preferred_at < now().astimezone(ZoneInfo(store.get("timezone") or "Asia/Kolkata")).date():
+            raise HTTPException(422, "Choose today or a future date")
     user = await optional_user(request)
     doc = {**body.model_dump(), "store_id": store["_id"], "customer_id": user["_id"] if user else None, "status": "requested", "created_at": now()}
+    if not isinstance(body.preferred_at, datetime):
+        doc["preferred_at"] = datetime.combine(body.preferred_at, time.min, tzinfo=timezone.utc)
     doc["_id"] = (await db.bookings.insert_one(doc)).inserted_id
     return ser(doc)
 
