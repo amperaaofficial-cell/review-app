@@ -10,6 +10,9 @@ beforeEach(async()=>{global.IS_REACT_ACT_ENVIRONMENT=true;jest.clearAllMocks();c
 afterEach(async()=>{await act(async()=>root.unmount());container.remove();});
 test.each([["store_admin","/admin"],["super_admin","/super"]])("email and password sign-in routes %s correctly",async(role,path)=>{
  expect(container.textContent).not.toContain("Google");
+ expect(container.querySelector("h2").textContent.trim()).toBe("Sign in to console");
+ expect(container.querySelector("form").className).toContain("max-w-sm");
+ expect(container.textContent).toContain("Engagement console for every business you run.");
  for(const [id,value] of [["email","admin@example.test"],["password","secure-password"]]){
   const input=container.querySelector(`#${id}`);await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,value);input.dispatchEvent(new Event("input",{bubbles:true}));});
  }
