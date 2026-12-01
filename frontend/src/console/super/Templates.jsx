@@ -226,7 +226,7 @@ function ImportCsv({ stores, onDone }) {
     const fd = new FormData();
     fd.append("file", file);
     fd.append("dry_run", dry ? "true" : "false");
-    fd.append("is_global", global ? "true" : "false");
+    fd.append("is_global", global && !sids.length ? "true" : "false");
     fd.append("store_ids", sids.join(","));
     setBusy(true);
     try {
@@ -286,14 +286,20 @@ function ImportCsv({ stores, onDone }) {
       <Toggle
         label="Add as shared central templates"
         checked={global}
-        onChange={setGlobal}
+        onChange={(value) => {
+          setGlobal(value);
+          if (value) setSids([]);
+        }}
         testid="csv-global-toggle"
       />
-      <Field label="Also assign to stores (optional)">
+      <Field label="Assign to stores (optional)" hint="Selecting stores makes these reviews available only to explicitly assigned stores.">
         <StoreMulti
           stores={stores}
           value={sids}
-          onChange={setSids}
+          onChange={(value) => {
+            setSids(value);
+            if (value.length) setGlobal(false);
+          }}
           testid="csv-stores"
         />
       </Field>
@@ -483,7 +489,7 @@ export default function Templates() {
     queryKey: ["store-template-removal-preview", modal?.storeId],
     queryFn: () =>
       get(`/super/stores/${modal.storeId}/templates/delete-all-preview`),
-    enabled: modal?.type === "store-delete",
+    enabled: modal?.type === "store-delete" && !!modal?.storeId,
     staleTime: 0,
   });
   const setF = (k, v) => {
@@ -551,6 +557,7 @@ export default function Templates() {
     if (
       deleting ||
       !modal?.storeId ||
+      storeRemoval.data?.store_id !== modal.storeId ||
       !storeRemoval.data?.total ||
       storeRemoval.isError ||
       storeRemoval.isFetching
@@ -617,6 +624,14 @@ export default function Templates() {
               data-testid="bulk-delete-templates-btn"
             >
               <Trash2 /> Bulk delete{sel.length ? ` (${sel.length})` : ""}
+            </button>
+            <button
+              className="btn-danger"
+              disabled={deleting}
+              onClick={() => setModal({ type: "store-delete", storeId: "", storeName: "" })}
+              data-testid="delete-store-reviews-btn"
+            >
+              <Trash2 /> Delete store review
             </button>
             <button
               className="btn-primary"
@@ -902,11 +917,32 @@ export default function Templates() {
         onClose={() => {
           if (!deleting) setModal(null);
         }}
-        title={`Delete all reviews from ${modal?.storeName || "this store"}?`}
+        title={modal?.storeName ? `Delete all reviews from ${modal.storeName}?` : "Delete store review"}
         desc="This includes inherited global reviews and every page, rating and language, regardless of other filters. Hard-delete reviews belonging to one store or in active cooldown in all their stores. Otherwise remove them only from this store, preserving other stores' access. Usage and cooldown history are kept."
         testid="delete-all-store-reviews-modal"
       >
-        {storeRemoval.isError ? (
+        <Field label="Store">
+          <select
+            className="inp"
+            aria-label="Store to delete reviews from"
+            data-testid="delete-store-select"
+            value={modal?.storeId || ""}
+            disabled={deleting}
+            onChange={(e) => setModal({
+              type: "store-delete",
+              storeId: e.target.value,
+              storeName: storeName(e.target.value) || "",
+            })}
+          >
+            <option value="">Select a store</option>
+            {stores.map((store) => <option key={store.id} value={store.id}>
+              {store.store_code ? `${store.store_code} · ` : ""}{store.name}
+            </option>)}
+          </select>
+        </Field>
+        {!modal?.storeId ? (
+          <p className="text-sm">Select a store to preview all its reviews before deleting.</p>
+        ) : storeRemoval.isError ? (
           <p role="alert" className="text-sm text-red-700">
             {errMsg(storeRemoval.error)}{" "}
             <button
@@ -941,6 +977,8 @@ export default function Templates() {
             className="btn-danger"
             disabled={
               deleting ||
+              !modal?.storeId ||
+              storeRemoval.data?.store_id !== modal?.storeId ||
               storeRemoval.isFetching ||
               storeRemoval.isError ||
               !storeRemoval.data?.total
