@@ -1,5 +1,7 @@
 from store_codes import insert_store_with_code, store_conflict_message
 from table_pagination import table_find, table_result, table_window
+from uuid import UUID
+import json
 import csv
 import io
 import re
@@ -425,6 +427,11 @@ async def remove_all_store_templates(store_id: str, request: Request, user: dict
     return result
 
 
+CSV_MAX_BYTES = 10 * 1024 * 1024
+CSV_PART_BYTES = 3 * 1024 * 1024
+CSV_MAX_ROWS = 25_000
+
+
 def parse_csv(raw: bytes):
     try:
         text = raw.decode("utf-8-sig")
@@ -454,17 +461,36 @@ def parse_csv(raw: bytes):
         tags = [t for t in (r.get("tags", "").replace("|", ";").split(";")) if t.strip()]
         rows.append({"line": i, "rating": rating, "text": txt, "language": (r.get("language") or "en").lower()[:10],
                      "tags": tags, "industry": r.get("industry", ""), "error": err})
-        if len(rows) > 5000:
-            raise HTTPException(422, "Maximum 5000 rows per import")
+        if len(rows) > CSV_MAX_ROWS:
+            raise HTTPException(422, "Maximum 25,000 rows per import")
     return rows
 
 
 @router.post("/templates/import")
 async def import_csv(request: Request, file: UploadFile = File(...), dry_run: bool = Form(True),
-                     is_global: bool = Form(True), store_ids: str = Form(""), user: dict = Depends(sa)):
-    raw = await file.read()
-    if len(raw) > 2 * 1024 * 1024:
-        raise HTTPException(413, "CSV must be under 2 MB")
+                     is_global: bool = Form(True), store_ids: str = Form(""), upload_id: Optional[UUID] = Form(None),
+                     part: int = Form(0, ge=0, le=3), parts: int = Form(1, ge=1, le=4), user: dict = Depends(sa)):
+    limit = CSV_PART_BYTES if upload_id else CSV_MAX_BYTES
+    raw = await file.read(limit + 1)
+    if len(raw) > limit:
+        raise HTTPException(413, "CSV exceeds the upload size limit (10 MB per file)")
+    if upload_id:
+        if part >= parts or (part < parts - 1 and len(raw) != CSV_PART_BYTES):
+            raise HTTPException(422, "Invalid CSV upload part")
+        if part * CSV_PART_BYTES + len(raw) > CSV_MAX_BYTES:
+            raise HTTPException(413, "Maximum CSV file size is 10 MB")
+        prefix = f"{user['_id']}:{upload_id}:"
+        chunks = db.csv_import_parts
+        if part < parts - 1:
+            await chunks.create_index("expires_at", expireAfterSeconds=0)
+            await chunks.replace_one({"_id": prefix + str(part)}, {"data": raw, "expires_at": now() + timedelta(hours=1)}, upsert=True)
+            return {"received": part}
+        keys = [prefix + str(i) for i in range(part)]
+        saved = await chunks.find({"_id": {"$in": keys}}).sort("_id", 1).to_list(4)
+        if len(saved) != part:
+            raise HTTPException(422, "Incomplete CSV upload. Please upload the file again.")
+        raw = b"".join(chunk["data"] for chunk in saved) + raw
+        await chunks.delete_many({"_id": {"$in": keys}})
     rows = parse_csv(raw)
     sids = [oid(s) for s in store_ids.split(",") if s.strip()]
     seen, hashes = set(), []
@@ -486,7 +512,15 @@ async def import_csv(request: Request, file: UploadFile = File(...), dry_run: bo
             r["status"], r["error"] = "duplicate", "Already in library (linked to same cooldown identity)"
     summary = {s: sum(1 for r in rows if r["status"] == s) for s in ("new", "duplicate", "invalid")}
     if dry_run:
-        return {"summary": summary, "rows": [{k: v for k, v in r.items() if k != "hash"} for r in rows[:1000]]}
+        preview = []
+        preview_bytes = 0
+        for row in rows[:1000]:
+            item = {k: v for k, v in row.items() if k != "hash"}
+            preview_bytes += len(json.dumps(item).encode())
+            if preview_bytes > CSV_PART_BYTES:
+                break
+            preview.append(item)
+        return {"summary": summary, "rows": preview}
     docs = [tmpl_doc(r["text"], r["rating"], r["language"], r["industry"], r["tags"], "csv", user, is_global and not sids, sids)
             for r in rows if r["status"] == "new"]
     created = 0

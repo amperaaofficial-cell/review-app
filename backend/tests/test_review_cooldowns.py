@@ -119,6 +119,31 @@ class ReviewCooldownTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.suggest(store=1, topics=['targeted']))['remaining'], 1)
             self.assertEqual((await self.suggest(store=2, topics=['targeted']))['remaining'], 0)
 
+    async def test_large_csv_limits_and_chunked_import(self):
+        import routes_super as routes
+        self.app.include_router(routes.router)
+        header = b'rating,text\n'
+        prefix = b'5,Review '
+        rows = 25_000
+        width, extra = divmod(routes.CSV_MAX_BYTES - len(header), rows)
+        raw = header + b''.join((prefix + str(i).encode()).ljust(width - 1 + (i < extra), b'x') + b'\n' for i in range(rows))
+        self.assertEqual(len(raw), routes.CSV_MAX_BYTES)
+        async def post(content, **fields):
+            return await self.http.post('/api/super/templates/import', headers=self.auth(),
+                files={'file': ('large.csv', content, 'text/csv')}, data=fields)
+        with patch.object(routes, 'db', self.db):
+            self.assertEqual((await post(raw + b'x')).status_code, 413)
+            self.assertEqual((await post(header + b'5,Valid review text\n' * (rows + 1))).status_code, 422)
+            for dry in ['true', 'false']:
+                upload = str(uuid4())
+                for part, start in enumerate(range(0, len(raw), routes.CSV_PART_BYTES)):
+                    response = await post(raw[start:start + routes.CSV_PART_BYTES], upload_id=upload,
+                                          part=str(part), parts='4', dry_run=dry)
+                    self.assertEqual(response.status_code, 200, response.text[:500])
+                result = response.json()
+                self.assertEqual(result['summary']['new'] if dry == 'true' else result['created'], rows)
+                self.assertEqual(await self.db.csv_import_parts.count_documents({}), 0)
+
     async def test_csv_store_assignment_overrides_shared_flag_for_new_and_duplicate_rows(self):
         import routes_super
         self.app.include_router(routes_super.router)
