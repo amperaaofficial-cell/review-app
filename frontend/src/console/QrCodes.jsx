@@ -17,13 +17,14 @@ function save(href, name) {
 function QrCard({ title, desc, url, store, kind }) {
   const canvasRef = useRef();
   const svgRef = useRef();
-  const [logo, setLogo] = useState(!!store.logo_url);
+  const logoUrl = store.slug === "amperaa" ? `${PUBLIC_ORIGIN}/images/amperaa-qr-logo.jpeg` : store.logo_url;
+  const [logo, setLogo] = useState(!!logoUrl);
   const img =
-    logo && store.logo_url
+    logo && logoUrl
       ? {
-          src: store.logo_url,
-          height: 22,
-          width: 22,
+          src: logoUrl,
+          height: store.slug === "amperaa" ? 40 : 22,
+          width: store.slug === "amperaa" ? 40 : 22,
           excavate: true,
           crossOrigin: "anonymous",
         }
@@ -92,7 +93,7 @@ function QrCard({ title, desc, url, store, kind }) {
       >
         {url}
       </p>
-      {store.logo_url && (
+      {logoUrl && (
         <Toggle
           label="Include business logo"
           checked={logo}
@@ -131,7 +132,7 @@ export default function QrCodes({ store, isSuper }) {
   if (!store) return null;
   if (!store.features?.qr_codes && !isSuper)
     return <FeatureOff feature="qr_codes" />;
-  const engage = `${PUBLIC_ORIGIN}/s/${store.slug}?src=qr`;
+  const review = `${PUBLIC_ORIGIN}/s/${store.slug}/review?src=qr`;
   const google = `${PUBLIC_ORIGIN}/api/public/go/${store.slug}`;
   return (
     <div className="space-y-6">
@@ -142,10 +143,10 @@ export default function QrCodes({ store, isSuper }) {
       </div>
       <div className="grid md:grid-cols-2 gap-4">
         <QrCard
-          kind="engage"
-          title="Business engagement QR"
-          desc="Opens your branded page with reviews, menu and stamps. Scans are tracked as QR visits."
-          url={engage}
+          kind="review"
+          title="Review tab QR"
+          desc="Opens the review tab directly. Scans are tracked as QR visits."
+          url={review}
           store={store}
         />
         {store.features?.reviews && store.google_review_url ? (
