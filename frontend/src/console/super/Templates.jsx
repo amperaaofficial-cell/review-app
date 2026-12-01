@@ -224,13 +224,25 @@ function ImportCsv({ stores, onDone }) {
   const [busy, setBusy] = useState(false);
   const send = async (dry) => {
     const fd = new FormData();
-    fd.append("file", file);
+    if (file.size > 10 * 1024 * 1024) return toast.error("Maximum CSV file size is 10 MB");
     fd.append("dry_run", dry ? "true" : "false");
     fd.append("is_global", global && !sids.length ? "true" : "false");
     fd.append("store_ids", sids.join(","));
     setBusy(true);
     try {
-      const { data } = await api.post("/super/templates/import", fd);
+      // Keep each request small enough for the production function gateway.
+      const partSize = 3 * 1024 * 1024;
+      const parts = Math.max(1, Math.ceil(file.size / partSize));
+      if (parts > 1) {
+        fd.set("upload_id", crypto.randomUUID());
+        fd.set("parts", String(parts));
+      }
+      let data;
+      for (let part = 0; part < parts; part++) {
+        fd.set("file", parts === 1 ? file : file.slice(part * partSize, (part + 1) * partSize), file.name);
+        fd.set("part", String(part));
+        ({ data } = await api.post("/super/templates/import", fd));
+      }
       if (dry) setPreview(data);
       else {
         setResult(data);
@@ -270,7 +282,7 @@ function ImportCsv({ stores, onDone }) {
     <div className="space-y-4" data-testid="csv-import">
       <Field
         label="CSV file"
-        hint="Columns: rating,text,language,tags,industry · UTF-8 · tags separated by ;"
+        hint="Up to 10 MB and 25,000 data rows. Columns: rating,text,language,tags,industry · UTF-8 · tags separated by ;"
       >
         <input
           type="file"
