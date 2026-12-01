@@ -16,7 +16,7 @@ from review_topic_normalization import normalize_topic, normalized_topic_express
 router = APIRouter(prefix="/api/public")
 NO_REVIEWS_MESSAGE = "No reviews available in this language for your selected topics. Try selecting different topics or another language."
 
-PUBLIC_FIELDS = ["name", "slug", "industry", "description", "welcome_message", "email", "phone", "whatsapp",
+PUBLIC_FIELDS = ["primary_action", "primary_action_label", "primary_action_message", "booking_whatsapp_enabled", "booking_whatsapp_message", "name", "slug", "industry", "description", "welcome_message", "email", "phone", "whatsapp",
                  "website", "address", "maps_url", "hours", "google_review_url", "logo_url", "favicon_url",
                  "cover_url", "gallery", "primary_color", "secondary_color", "default_language", "catalog_label", "currency", "enabled_languages", "show_amperaa_branding"]
 EVENT_TYPES = {"page_view", "qr_visit", "rating_select", "regenerate", "google_open", "own_review_open",

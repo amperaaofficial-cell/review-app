@@ -1,3 +1,4 @@
+import { appointmentWhatsAppUrl } from "@/storefront/appointmentWhatsApp";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ImagePlus, Send, RotateCcw } from "lucide-react";
@@ -256,6 +257,11 @@ export function BookingView({ store, t, preview }) {
   const submit = async (e) => {
     e.preventDefault();
     if (preview) return toast("Preview only");
+    const whatsapp = appointmentWhatsAppUrl(store, f);
+    if (whatsapp) {
+      window.location.assign(whatsapp);
+      return;
+    }
     try {
       await api.post(`/public/stores/${store.slug}/bookings`, {
         ...f,

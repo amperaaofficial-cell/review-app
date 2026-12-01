@@ -2,6 +2,8 @@ import {
   Gift,
   Star,
   CalendarCheck,
+  Phone,
+  MessageCircle,
   MessageSquareHeart,
   ChevronRight,
   Sparkles,
@@ -10,6 +12,8 @@ import {
 import { CatalogServiceAction } from "@/storefront/Hospitality";
 import { tr } from "@/storefront/i18n";
 import { getRecent, money } from "@/storefront/hooks";
+
+import { primaryAction } from "@/storefront/primaryAction";
 
 const coverOf = (it) => it.images?.[0]?.url || it.image_url;
 
@@ -61,7 +65,10 @@ function Rail({ items, ...p }) {
   );
 }
 
-function Hero({ store, t, go }) {
+function Hero({ store, t, go, preview }) {
+  const action = primaryAction(store, t("bookTitle"));
+  const ActionIcon = action.action === "call" ? Phone : action.action === "message" ? MessageCircle : CalendarCheck;
+  const openAction = () => { if (action.href) { if (!preview) window.location.assign(action.href); } else go("book"); };
   return (
     <section className="px-4" data-testid="home-hero">
       <div
@@ -93,6 +100,11 @@ function Hero({ store, t, go }) {
               {store.welcome_message}
             </p>
           )}
+          {action.enabled && (
+            <button onClick={openAction} className="appointment-highlight mt-3 mr-2 btn h-10 bg-[var(--brand)] text-white rounded-full px-4" data-testid="hero-booking-btn">
+              <ActionIcon /> {action.label}
+            </button>
+          )}
           {store.features?.reviews && (
             <button
               onClick={() => go("review")}
@@ -109,12 +121,12 @@ function Hero({ store, t, go }) {
   );
 }
 
-function Cta({ icon: Icon, title, desc, onClick, testid }) {
+function Cta({ icon: Icon, title, desc, onClick, testid, highlighted = false }) {
   return (
     <button
       onClick={onClick}
       data-testid={testid}
-      className="mx-4 w-[calc(100%-2rem)] flex items-center gap-3 p-4 rounded-[18px] bg-white border border-[#E6ECF5] text-left hover:border-[var(--brand)] transition-colors"
+      className={`mx-4 w-[calc(100%-2rem)] flex items-center gap-3 p-4 rounded-[18px] border text-left transition-colors ${highlighted ? "appointment-highlight bg-[var(--brand)] text-white border-[var(--brand)] shadow-md" : "bg-white border-[#E6ECF5] hover:border-[var(--brand)]"}`}
     >
       <span className="h-11 w-11 rounded-[14px] grid place-items-center bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)] shrink-0">
         <Icon size={20} />
@@ -122,12 +134,12 @@ function Cta({ icon: Icon, title, desc, onClick, testid }) {
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-bold">{title}</span>
         {desc && (
-          <span className="block text-xs text-[#64748B] line-clamp-2">
+          <span className={`block text-xs line-clamp-2 ${highlighted ? "text-white/90" : "text-[#64748B]"}`}>
             {desc}
           </span>
         )}
       </span>
-      <ChevronRight size={18} className="text-[#94A3B8]" />
+      <ChevronRight size={18} className={highlighted ? "text-white" : "text-[#94A3B8]"} />
     </button>
   );
 }
@@ -135,12 +147,17 @@ function Cta({ icon: Icon, title, desc, onClick, testid }) {
 export function HomeView(ctx) {
   const { store, t, lang, go } = ctx;
   const f = store.features || {};
+  const action = primaryAction(store, t("bookTitle"));
+  const ActionIcon = action.action === "call" ? Phone : action.action === "message" ? MessageCircle : CalendarCheck;
+  const openAction = () => { if (action.href) { if (!ctx.preview) window.location.assign(action.href); } else go("book"); };
   const items = store.menu?.items || [];
   const featured = items.filter((i) => i.featured || i.bestseller);
   const recent = getRecent(store.slug)
     .map((id) => items.find((i) => i.id === id))
     .filter(Boolean);
-  const sections = store.home_sections || [];
+  const configured = store.home_sections || [];
+  const sections = ["booking", "review_cta"].map(key => configured.find(section => section.key === key) || { key, visible: true })
+    .concat(configured.filter(section => !["booking", "review_cta"].includes(section.key)));
   const render = {
     offers: () =>
       f.offers &&
@@ -250,12 +267,13 @@ export function HomeView(ctx) {
         />
       ),
     booking: () =>
-      f.bookings && (
+      action.enabled && (
         <Cta
           key="booking"
-          icon={CalendarCheck}
-          title={t("bookTitle")}
-          onClick={() => go("book")}
+          icon={ActionIcon}
+          title={action.label}
+          onClick={openAction}
+          highlighted
           testid="home-booking-cta"
         />
       ),
