@@ -23,13 +23,13 @@ function QrCard({ title, desc, url, store, kind }) {
     logo && logoUrl
       ? {
           src: logoUrl,
-          height: store.slug === "amperaa" ? 40 : 22,
-          width: store.slug === "amperaa" ? 40 : 22,
+          height: 44,
+          width: 44,
           excavate: true,
           crossOrigin: "anonymous",
         }
       : undefined;
-  const imgBig = img ? { ...img, height: 200, width: 200 } : undefined;
+  const imgBig = img ? { ...img, height: Math.round(img.height * 1024 / 200), width: Math.round(img.width * 1024 / 200) } : undefined;
   const png = () => {
     try {
       save(
