@@ -1,3 +1,4 @@
+import { DEFAULT_APPOINTMENT_MESSAGE } from "@/storefront/appointmentWhatsApp";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
@@ -43,6 +44,11 @@ const GROUPS = {
     "email",
     "phone",
     "whatsapp",
+    "booking_whatsapp_enabled",
+    "booking_whatsapp_message",
+    "primary_action",
+    "primary_action_label",
+    "primary_action_message",
     "website",
     "address",
     "maps_url",
@@ -377,6 +383,38 @@ export default function StoreEditor({ storeId, mode = "super" }) {
               placeholder="https://g.page/r/…/review"
               data-testid="store-google-url-input"
             />
+          </Field>
+        </Section>
+
+        <Section title="Main action button">
+          <Field label="Button action">
+            <select className="inp" value={f.primary_action || "appointment"} disabled={!can("edit_profile")}
+              onChange={(e) => set("primary_action", e.target.value)} data-testid="store-primary-action">
+              <option value="appointment">Request an appointment</option>
+              <option value="call">Call now</option>
+              <option value="message">Send message on WhatsApp</option>
+            </select>
+          </Field>
+          <Field label="Button label" hint="Leave blank to use the default label for the selected action.">
+            <input className="inp" maxLength={100} value={f.primary_action_label || ""} disabled={!can("edit_profile")}
+              onChange={(e) => set("primary_action_label", e.target.value)} data-testid="store-primary-action-label" />
+          </Field>
+          <p className="text-xs text-[#64748B]">Calls use the store Phone number. Messages use its WhatsApp number, including country code.</p>
+          {(f.primary_action === "message") && <Field label="Prefilled WhatsApp message">
+            <textarea className="inp" rows={3} maxLength={2000} value={f.primary_action_message || ""} disabled={!can("edit_profile")}
+              onChange={(e) => set("primary_action_message", e.target.value)} data-testid="store-primary-action-message" />
+          </Field>}
+        </Section>
+
+        <Section title="Appointment booking">
+          <Toggle label="Book appointments through WhatsApp" checked={!!f.booking_whatsapp_enabled}
+            disabled={!can("edit_profile")} onChange={(value) => set("booking_whatsapp_enabled", value)}
+            testid="store-booking-whatsapp-enabled" />
+          <p className="text-xs text-[#64748B]">Uses the store WhatsApp number with country code. When disabled, requests are booked in the application.</p>
+          <Field label="WhatsApp appointment message" hint="Placeholders: {store}, {name}, {phone}, {service}, {datetime}, {notes}. Booking details are included automatically.">
+            <textarea className="inp" rows={7} maxLength={2000} disabled={!can("edit_profile")}
+              value={f.booking_whatsapp_message ?? DEFAULT_APPOINTMENT_MESSAGE}
+              onChange={(e) => set("booking_whatsapp_message", e.target.value)} data-testid="store-booking-whatsapp-message" />
           </Field>
         </Section>
 

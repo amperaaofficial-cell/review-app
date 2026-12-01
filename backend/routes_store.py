@@ -17,7 +17,7 @@ router = APIRouter(prefix="/api/stores/{store_id}")
 staff = require_roles("super_admin", "store_admin")
 
 PROFILE = ["name", "description", "welcome_message", "email", "phone", "whatsapp", "website", "address",
-           "maps_url", "hours", "google_review_url"]
+           "maps_url", "hours", "google_review_url", "booking_whatsapp_enabled", "booking_whatsapp_message", "primary_action", "primary_action_label", "primary_action_message"]
 BRANDING = ["logo_url", "favicon_url", "cover_url", "gallery", "primary_color", "secondary_color"]
 SOCIAL = ["social_links"]
 SUPER_ONLY = ["store_code", "slug", "industry", "features", "owner_permissions", "status", "start_date", "expiry_date",
@@ -42,6 +42,11 @@ class StoreIn(BaseModel):
     email: Optional[str] = Field(default=None, max_length=120)
     phone: Optional[str] = Field(default=None, max_length=30)
     whatsapp: Optional[str] = Field(default=None, max_length=30)
+    primary_action: Optional[str] = Field(default=None, pattern="^(appointment|call|message)$")
+    primary_action_label: Optional[str] = Field(default=None, max_length=100)
+    primary_action_message: Optional[str] = Field(default=None, max_length=2000)
+    booking_whatsapp_enabled: Optional[bool] = None
+    booking_whatsapp_message: Optional[str] = Field(default=None, max_length=2000)
     website: Optional[str] = Field(default=None, max_length=300)
     address: Optional[str] = Field(default=None, max_length=300)
     maps_url: Optional[str] = Field(default=None, max_length=600)
@@ -129,6 +134,16 @@ def clean_store_update(body: StoreIn, user: dict, store: Optional[dict]) -> dict
             require_feature(store, "social_links")
     if store is not None and "store_code" in data and data["store_code"] is None:
         raise HTTPException(422, "Store code cannot be cleared")
+    if data.get("booking_whatsapp_enabled", (store or {}).get("booking_whatsapp_enabled")):
+        number = re.sub(r"\D", "", data.get("whatsapp", (store or {}).get("whatsapp")) or "")
+        if not 7 <= len(number) <= 15:
+            raise HTTPException(422, "Enter a WhatsApp number with country code before enabling appointment booking")
+    action = data.get("primary_action", (store or {}).get("primary_action"))
+    if action in ("call", "message"):
+        field = "phone" if action == "call" else "whatsapp"
+        number = re.sub(r"\D", "", data.get(field, (store or {}).get(field)) or "")
+        if not 7 <= len(number) <= 15:
+            raise HTTPException(422, f"Enter a valid {field} number for this button action")
     return data
 
 

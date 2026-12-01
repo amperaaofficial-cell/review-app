@@ -187,3 +187,21 @@ body:has(.storefront-cart) [data-testid="store-view"] main { padding-bottom: cal
 .table-page-current { border-color: currentColor; font-weight: 700; }
 .table-page-size { width: auto; min-width: 6.5rem; padding-top: .375rem; padding-bottom: .375rem; }
 @media (max-width: 639px) { .table-viewport { height: 55vh; min-height: 16rem; } .table-pager { padding: .75rem; } }
+
+.appointment-highlight { position: relative; overflow: hidden; isolation: isolate; }
+@media (prefers-reduced-motion: no-preference) {
+  .appointment-highlight::before {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(90deg, transparent 20%, #ffffff20 40%, #ffffff88 50%, #ffffff20 60%, transparent 80%);
+    animation: appointment-shine 6s ease-in-out infinite;
+  }
+}
+
+@keyframes appointment-shine {
+  0%, 12% { transform: translateX(-110%); }
+  80%, 100% { transform: translateX(110%); }
+}
