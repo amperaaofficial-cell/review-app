@@ -8,9 +8,15 @@ test("WhatsApp links include all booking details and the configured message",()=
   const url = new URL(appointmentWhatsAppUrl({name:"Clinic",booking_whatsapp_enabled:true,whatsapp:"+91 98765 43210",booking_whatsapp_message:"Hi {store}, appointment for {name}"}, details));
   expect(url.pathname).toBe("/919876543210");
   const message = url.searchParams.get("text");
-  for(const value of ["Clinic",...Object.values({...details,preferred_at:details.preferred_at.replace("T"," ")})]) expect(message).toContain(value);
+  for(const value of ["Clinic",...Object.values({...details,preferred_at:details.preferred_at.slice(0,10)})]) expect(message).toContain(value);
   expect(message).not.toContain("{store}");
 });
 test("default template includes appointment placeholders",()=>{
   expect(DEFAULT_APPOINTMENT_MESSAGE).toContain("{service}");
+});
+
+test("legacy datetime placeholders contain only the selected date",()=>{
+ const url=new URL(appointmentWhatsAppUrl({name:"Clinic",booking_whatsapp_enabled:true,whatsapp:"+919876543210",booking_whatsapp_message:"Preferred date and time: {datetime}"},details));
+ expect(url.searchParams.get("text")).toContain("Preferred date: 2026-12-05");
+ expect(url.searchParams.get("text")).not.toContain("10:30");
 });

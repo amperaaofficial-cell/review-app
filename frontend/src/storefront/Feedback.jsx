@@ -265,7 +265,7 @@ export function BookingView({ store, t, preview }) {
     try {
       await api.post(`/public/stores/${store.slug}/bookings`, {
         ...f,
-        preferred_at: new Date(f.preferred_at).toISOString(),
+        preferred_at: f.preferred_at,
       });
       setDone(true);
       mine.refetch();
@@ -298,9 +298,9 @@ export function BookingView({ store, t, preview }) {
             data-testid="booking-service"
           />
           <label className="block text-xs text-[#64748B]">
-            {t("when")}
+            Preferred date
             <input
-              type="datetime-local"
+              type="date"
               className="inp h-11 rounded-full mt-1"
               required
               value={f.preferred_at}
@@ -352,7 +352,7 @@ export function BookingView({ store, t, preview }) {
               data-testid={`my-booking-${b.id}`}
             >
               <span>
-                {b.service} · {fmtDateTime(b.preferred_at)}
+                {b.service} · {String(b.preferred_at).slice(0, 10)}
               </span>
               <span className="badge bg-[#EEF2F8]">{b.status}</span>
             </div>
