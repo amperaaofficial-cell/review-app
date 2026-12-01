@@ -37,19 +37,19 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 grid lg:grid-cols-[1fr_1fr]">
-      <div className="hidden lg:flex flex-col justify-between p-12 xl:p-20 bg-slate-950 text-white">
-        <div className="flex items-center gap-2 font-extrabold text-white">
+    <div className="min-h-screen app-bg grid lg:grid-cols-[1.1fr_1fr]">
+      <div className="hidden lg:flex flex-col justify-between p-12 border-r border-[#DFE7F2]">
+        <div className="flex items-center gap-2 font-extrabold text-[#0F172A]">
           <span className="h-8 w-8 rounded-[4px] bg-[#2563EB] grid place-items-center text-white text-sm">
             A
           </span>{" "}
           Amperaa Review
         </div>
-        <div className="max-w-lg fade-up">
-          <h1 className="text-4xl xl:text-5xl font-extrabold tracking-tight text-white leading-[1.15]">
-            Your business, connected.
+        <div className="max-w-md fade-up">
+          <h1 className="text-4xl xl:text-5xl font-extrabold tracking-tight text-[#0F172A] leading-[1.1]">
+            Engagement console for every business you run.
           </h1>
-          <p className="mt-6 text-lg leading-relaxed text-slate-300">
+          <p className="mt-4 text-[#64748B]">
             Branded customer pages, honest review assistance, QR codes, catalogs
             and loyalty — managed from one secure place.
           </p>
@@ -61,7 +61,7 @@ export default function Login() {
       <div className="flex items-center justify-center p-4 sm:p-8">
         <form
           onSubmit={handleSubmit(onSubmit)}
-          className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-7 sm:p-10 shadow-xl shadow-slate-200/60 fade-up"
+          className="w-full max-w-sm card glass p-6 sm:p-8 fade-up"
           data-testid="login-form"
           noValidate
         >
@@ -73,7 +73,7 @@ export default function Login() {
           </div>
           <ShieldCheck className="text-[#2563EB]" size={22} />
           <h2 className="text-xl font-bold mt-3 text-[#0F172A]">
-            Welcome back
+            Sign in to console
           </h2>
           <p className="text-sm text-[#64748B] mt-1">
             Use your Super Admin or store owner account.
@@ -90,7 +90,7 @@ export default function Login() {
                 />
                 <input
                   id="email"
-                  className="inp h-12 pl-9 rounded-xl"
+                  className="inp h-10 pl-9"
                   autoComplete="email"
                   {...register("email")}
                   data-testid="login-email-input"
@@ -114,7 +114,7 @@ export default function Login() {
                 <input
                   id="password"
                   type="password"
-                  className="inp h-12 pl-9 rounded-xl"
+                  className="inp h-10 pl-9"
                   autoComplete="current-password"
                   {...register("password")}
                   data-testid="login-password-input"
@@ -135,7 +135,7 @@ export default function Login() {
               </p>
             )}
             <button
-              className="btn-primary w-full h-12 rounded-xl"
+              className="btn-primary w-full h-10"
               disabled={isSubmitting}
               data-testid="login-submit-button"
             >
