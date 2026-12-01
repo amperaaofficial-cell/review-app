@@ -1,0 +1,31 @@
+import React,{act} from "react";
+import {createRoot} from "react-dom/client";
+import PasswordResetButton from "./PasswordResetButton";
+import {api} from "@/lib/api";
+import {toast} from "sonner";
+jest.mock("@/lib/api",()=>({api:{post:jest.fn()},errMsg:e=>e.message}));
+jest.mock("sonner",()=>({toast:{success:jest.fn(),error:jest.fn()}}));
+jest.mock("@/console/kit",()=>({Modal:({open,children})=>open?<div role="dialog">{children}</div>:null}));
+let container,root;
+beforeEach(async()=>{global.IS_REACT_ACT_ENVIRONMENT=true;jest.clearAllMocks();container=document.createElement("div");document.body.append(container);root=createRoot(container);await act(async()=>root.render(<PasswordResetButton endpoint="/stores/s/customer-contacts/c/password" name="Customer A"/>));});
+afterEach(async()=>{await act(async()=>root.unmount());container.remove();});
+const click=async e=>act(async()=>e.click());
+const enter=async(input,value)=>act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,value);input.dispatchEvent(new Event("input",{bubbles:true}));});
+test("passwords must match before the scoped reset request is sent",async()=>{
+ await click(container.querySelector("button"));
+ const inputs=container.querySelectorAll("input");
+ await enter(inputs[0],"secure-password");await enter(inputs[1],"different-password");
+ await act(async()=>container.querySelector("form").dispatchEvent(new Event("submit",{bubbles:true,cancelable:true})));
+ expect(api.post).not.toHaveBeenCalled();expect(toast.error).toHaveBeenCalledWith("Passwords do not match");
+ await enter(inputs[1],"secure-password");api.post.mockResolvedValue({data:{ok:true}});
+ await act(async()=>container.querySelector("form").dispatchEvent(new Event("submit",{bubbles:true,cancelable:true})));
+ expect(api.post).toHaveBeenCalledWith("/stores/s/customer-contacts/c/password",{password:"secure-password"});
+ expect(container.querySelector('[role="dialog"]')).toBeNull();
+ await click(container.querySelector("button"));
+ expect(container.querySelector("input").value).toBe("");
+});
+test("cancel clears the entered password",async()=>{
+ await click(container.querySelector("button"));await enter(container.querySelector("input"),"secure-password");
+ await click([...container.querySelectorAll("button")].find(b=>b.textContent==="Cancel"));
+ expect(api.post).not.toHaveBeenCalled();await click(container.querySelector("button"));expect(container.querySelector("input").value).toBe("");
+});

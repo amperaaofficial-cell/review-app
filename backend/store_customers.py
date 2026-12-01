@@ -1,3 +1,4 @@
+from admin_passwords import PasswordResetIn, reset_password
 """Store contact profiles. Identity links use accounts or private visits, never an unverified phone."""
 import re
 from datetime import date, datetime, time, timedelta, timezone
@@ -267,3 +268,15 @@ async def account_action(uid: str, body: AccountActionIn, request: Request, user
         raise HTTPException(409, "Account changed or is no longer eligible for this action")
     await audit(user, f"account.{body.action}", "user", uid, meta={"reason": body.reason, "history_contact_redacted": body.anonymize_history, "retained": "Historical financial, booking and audit records"}, request=request)
     return {"ok": True}
+
+
+@router.post("/stores/{store_id}/customer-contacts/{cid}/password")
+async def reset_customer_password(store_id: str, cid: str, body: PasswordResetIn, request: Request,
+                                  user: dict = Depends(current_user)):
+    if user.get("role") not in ("store_admin", "super_admin"):
+        raise HTTPException(403, "Administrator access required")
+    store = await authorize(store_id, user, "customers", "edit")
+    contact = await db.store_customers.find_one({"_id": oid(cid), "store_id": store["_id"], "active": {"$ne": False}})
+    if not contact or not contact.get("customer_id"):
+        raise HTTPException(404, "This contact has no linked customer account")
+    return await reset_password(db, {"_id": contact["customer_id"], "role": "customer", "anonymized_at": None, "deleted_at": None}, body, user, request, store["_id"])

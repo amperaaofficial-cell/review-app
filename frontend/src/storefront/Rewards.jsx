@@ -107,7 +107,7 @@ function Offers({ store, t, lang, me }) {
       const { data } = await api.post(
         `/public/stores/${store.slug}/offers/${o.id}/claim`,
       );
-      toast.success(`${t("showStaff")}: ${data.code}`);
+      toast.success(`${t("showStaff")}: ${data.code}${data.points_awarded ? ` / ${data.points_awarded} points credited` : ""}`);
       qc.invalidateQueries({ queryKey: ["loyalty-me", store.slug] });
     } catch (e) {
       toast.error(errMsg(e));
@@ -139,6 +139,7 @@ function Offers({ store, t, lang, me }) {
             <p className="text-xs text-[#64748B] line-clamp-2">
               {tr(o, "description", lang)}
             </p>
+            {o.points_on_claim > 0 && <p className="mt-1 text-xs font-semibold text-[var(--brand)]">Earn {o.points_on_claim} points when claimed</p>}
             {o.ends_at && (
               <p className="text-[11px] text-[#94A3B8] mt-1">
                 {t("validUntil")} {fmtDate(o.ends_at)}
@@ -214,7 +215,7 @@ export default function RewardsView({ store, t, lang, preview }) {
   const customer = me.data?.role === "customer";
   return (
     <section className="px-4 space-y-5" data-testid="rewards-section">
-      {f.points &&
+      {(f.points || f.offers) &&
         !preview &&
         (customer ? (
           <Points store={store} t={t} />

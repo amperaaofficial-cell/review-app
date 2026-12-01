@@ -14,7 +14,6 @@ import {
   Offers,
   Campaigns,
   Bookings,
-  Loyalty,
 } from "@/console/v3/Engage";
 import {
   AiSettings,
@@ -245,7 +244,6 @@ const TABS = [
   "feedback",
   "offers",
   "campaigns",
-  "loyalty",
   "bookings",
   "qr",
   "homepage",
@@ -293,7 +291,6 @@ export function StoreControl() {
     feedback: FeedbackInbox,
     offers: Offers,
     campaigns: Campaigns,
-    loyalty: Loyalty,
     bookings: Bookings,
     qr: DynamicQr,
     homepage: HomepageBuilder,
