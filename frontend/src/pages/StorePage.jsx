@@ -4,23 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Store } from "lucide-react";
 import { get, api, sessionId, API_BASE } from "@/lib/api";
 import { StoreView } from "@/storefront/StoreView";
-
-function Skeleton() {
-  return (
-    <div className="max-w-md mx-auto" data-testid="store-loading">
-      <div className="skel h-40 rounded-none" />
-      <div className="px-4 -mt-8 flex gap-3 items-end">
-        <div className="skel h-20 w-20 border-4 border-white" />
-        <div className="skel h-6 w-40" />
-      </div>
-      <div className="px-4 mt-6 space-y-3">
-        <div className="skel h-32" />
-        <div className="skel h-12" />
-        <div className="skel h-12" />
-      </div>
-    </div>
-  );
-}
+import StoreSkeleton from "@/storefront/StoreSkeleton";
 
 export default function StorePage({ byHost }) {
   const params = useParams();
@@ -88,7 +72,7 @@ export default function StorePage({ byHost }) {
     }
   }, [store, sp, track]);
 
-  if ((byHost && hostQ.isLoading) || q.isLoading) return <Skeleton />;
+  if ((byHost && hostQ.isLoading) || q.isLoading) return <StoreSkeleton />;
   if (!store) {
     return (
       <div

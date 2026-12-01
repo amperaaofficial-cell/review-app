@@ -8,6 +8,7 @@ import { AuthForm } from "@/storefront/StampSection";
 import { makeT } from "@/storefront/i18n";
 import { money, useMe } from "@/storefront/hooks";
 import { RequestTracker, TrackingPanel, QuantityControl } from "@/storefront/ServiceTracking";
+import StoreSkeleton from "@/storefront/StoreSkeleton";
 
 const authT = makeT("en");
 const ServiceContext = createContext(null);
@@ -31,7 +32,7 @@ export function ServiceProvider(props) {
   if (scope.identity !== identity) {
     setScope({ identity, revision: scope.revision + (scope.identity === "guest" ? 0 : 1) });
   }
-  if (me.isLoading && !props.preview) return <div className="mx-4 skel h-20" />;
+  if (me.isLoading && !props.preview) return <StoreSkeleton />;
   return <VisitServiceProvider key={`${props.store.slug}:${scope.revision}`} {...props} profile={profile} refreshProfile={me.refetch} />;
 }
 

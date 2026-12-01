@@ -19,15 +19,16 @@ def library_store_scope(store):
     return {**template_scope(store), "language": {"$in": enabled_languages(store)}}
 
 
-def recipient_lookup(as_of):
+def recipient_lookup(as_of, *, include_disabled_languages=False):
     """Reverse template scope; count stores and those with a usable cooldown state."""
     enabled = {"$cond": [{"$gt": [{"$size": {"$ifNull": ["$enabled_languages", []]}}, 0]},
                            "$enabled_languages", [{"$ifNull": ["$default_language", "en"]}]]}
+    language_match = [] if include_disabled_languages else [{"$in": ["$$language", enabled]}]
     return {"$lookup": {"from": "stores", "let": {"tid": "$_id", "assigned": {"$ifNull": ["$store_ids", []]},
         "excluded": {"$ifNull": ["$excluded_store_ids", []]}, "global": {"$ifNull": ["$is_global", False]},
         "industry": {"$ifNull": ["$industry", ""]}, "language": "$language"}, "pipeline": [
             {"$match": {"$expr": {"$and": [
-                {"$not": [{"$in": ["$_id", "$$excluded"]}]}, {"$in": ["$$language", enabled]},
+                {"$not": [{"$in": ["$_id", "$$excluded"]}]}, *language_match,
                 {"$or": [{"$in": ["$_id", "$$assigned"]}, {"$and": [
                     {"$eq": ["$$global", True]}, {"$in": ["$$industry", ["", "$industry"]]}]}]}]}}},
             {"$lookup": {"from": "review_cooldowns", "let": {"sid": "$_id"}, "pipeline": [

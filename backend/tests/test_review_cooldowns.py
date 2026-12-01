@@ -90,22 +90,202 @@ class ReviewCooldownTests(unittest.IsolatedAsyncioTestCase):
         return await self.operation({'action': 'apply', 'scope': 'bulk', 'store_ids': [str(self.stores[s]['_id']) for s in (stores or [0])],
                                      'template_ids': [str(t['_id']) for t in (templates or [self.t])]})
 
-    async def test_strict_topic_combinations_normalization_and_untagged(self):
+    async def test_bulk_assign_limits_shared_templates_to_explicit_stores(self):
+        import routes_super
+        self.app.include_router(routes_super.router)
+        target = await self.template(['targeted'])
+        other = await self.template(['unselected'])
+        sid, second = self.stores[0]['_id'], self.stores[1]['_id']
+        with patch.object(routes_super, 'db', self.db):
+            response = await self.http.post('/api/super/templates/assign', headers=self.auth(),
+                json={'template_ids': [str(target['_id'])], 'store_ids': [str(sid)]})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()['matched'], 1)
+            self.assertEqual((await self.suggest(topics=['targeted']))['remaining'], 1)
+            for store in [1, 2]:
+                self.assertEqual((await self.suggest(store=store, topics=['targeted']))['remaining'], 0)
+            self.assertFalse((await self.db.review_templates.find_one({'_id': target['_id']}))['is_global'])
+            self.assertTrue((await self.db.review_templates.find_one({'_id': other['_id']}))['is_global'])
+            response = await self.http.post('/api/super/templates/assign', headers=self.auth(),
+                json={'filter': {'tag': 'targeted'}, 'store_ids': [str(second)]})
+            self.assertEqual(response.status_code, 200, response.text)
+            for store in [0, 1]:
+                self.assertEqual((await self.suggest(store=store, topics=['targeted']))['remaining'], 1)
+            self.assertEqual((await self.suggest(store=2, topics=['targeted']))['remaining'], 0)
+            response = await self.http.post('/api/super/templates/assign', headers=self.auth(),
+                json={'template_ids': [str(target['_id'])], 'store_ids': [str(sid)], 'action': 'unassign'})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual((await self.suggest(topics=['targeted']))['remaining'], 0)
+            self.assertEqual((await self.suggest(store=1, topics=['targeted']))['remaining'], 1)
+            self.assertEqual((await self.suggest(store=2, topics=['targeted']))['remaining'], 0)
+
+    async def test_csv_store_assignment_overrides_shared_flag_for_new_and_duplicate_rows(self):
+        import routes_super
+        self.app.include_router(routes_super.router)
+        sid, second = self.stores[0]['_id'], self.stores[1]['_id']
+        raw = b'rating,text,language,tags,industry\n5,Store targeted CSV review fixture,en,targeted,salon\n'
+        with patch.object(routes_super, 'db', self.db):
+            async def upload(**data):
+                response = await self.http.post('/api/super/templates/import', headers=self.auth(),
+                    files={'file': ('reviews.csv', raw, 'text/csv')}, data={'dry_run': 'false', 'is_global': 'true', **data})
+                self.assertEqual(response.status_code, 200, response.text)
+                return response.json()
+            # A shared import with no store selection still serves the industry.
+            self.assertEqual((await upload())['created'], 1)
+            for store in [0, 1, 2]:
+                self.assertEqual((await self.suggest(store=store, topics=['targeted']))['remaining'], 1)
+            original = await self.db.review_templates.find_one({'tags': 'targeted'})
+            # Assign the existing CSV identity, retaining its text and cooldown identity.
+            self.assertEqual((await upload(store_ids=str(sid)))['created'], 0)
+            updated = await self.db.review_templates.find_one({'_id': original['_id']})
+            self.assertFalse(updated['is_global'])
+            self.assertEqual(updated['text'], original['text'])
+            self.assertEqual(updated['store_ids'], [sid])
+            self.assertEqual((await self.suggest(topics=['targeted']))['remaining'], 1)
+            self.assertEqual((await self.suggest(store=1, topics=['targeted']))['remaining'], 0)
+            self.assertEqual((await self.suggest(store=2, topics=['targeted']))['remaining'], 0)
+            await upload(store_ids=str(second))
+            self.assertEqual(set((await self.db.review_templates.find_one({'_id': original['_id']}))['store_ids']), {sid, second})
+            fresh = raw.replace(b'Store targeted CSV review fixture', b'New store targeted CSV review fixture').replace(b',targeted,', b',fresh,')
+            response = await self.http.post('/api/super/templates/import', headers=self.auth(),
+                files={'file': ('fresh.csv', fresh, 'text/csv')},
+                data={'dry_run': 'false', 'is_global': 'true', 'store_ids': str(sid)})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()['created'], 1)
+            self.assertEqual((await self.suggest(topics=['fresh']))['remaining'], 1)
+            for store in [1, 2]:
+                self.assertEqual((await self.suggest(store=store, topics=['fresh']))['remaining'], 0)
+
+    async def test_web_development_normalization_all_ratings_and_languages(self):
+        for rating in range(1, 6):
+            english = [await self.template([tag], rating=rating, industry='technology',
+                is_global=False, store_ids=[self.stores[0]['_id']])
+                for tag in ['web development', 'web_development', 'WEB-DEVELOPMENT']]
+            hindi = await self.template(['Web development'], rating=rating, language='hi',
+                industry='technology', is_global=False, store_ids=[self.stores[0]['_id']])
+            for selected in ['Web development', 'web_development', 'WEB-DEVELOPMENT']:
+                data = await self.suggest(rating=rating, topics=[selected])
+                self.assertEqual(data['remaining'], 3)
+                self.assertEqual({i['id'] for i in data['items']}, {str(t['_id']) for t in english})
+                self.assertEqual(set(data), {'items', 'remaining', 'cycled', 'exhausted', 'message'})
+                self.assertTrue(all(i['rating'] == rating for i in data['items']))
+                for item in data['items']:
+                    original = next(t for t in english if str(t['_id']) == item['id'])
+                    self.assertEqual((item['text'], item['tags']), (original['text'], original['tags']))
+            data = await self.suggest(rating=rating, language='hi', topics=['WEB-DEVELOPMENT'])
+            self.assertEqual([i['id'] for i in data['items']], [str(hindi['_id'])])
+        await self.template(['branding'])
+        data = await self.suggest(topics=['WEB-DEVELOPMENT', 'branding', 'missing'])
+        self.assertEqual(data['remaining'], 4)  # OR, with the three English 5-star reviews.
+        self.assertLessEqual(len(data['items']), 3)
+
+    async def test_normalized_tags_preserve_scope_cooldown_and_regeneration(self):
+        eligible = await self.template(['WEB-DEVELOPMENT'])
+        inactive = await self.template(['web development'], active=False)
+        excluded = await self.template(['web development'], excluded_store_ids=[self.stores[0]['_id']])
+        other_store = await self.template(['web development'], is_global=False, store_ids=[self.stores[1]['_id']])
+        other_industry = await self.template(['web development'], industry='technology')
+        blocked = await self.template(['web development'])
+        await self.apply(templates=[blocked])
+        for tags in [None, '', 'web development', 123, {}, [None, '', 123, {}, []]]:
+            await self.template(tags)
+        data = await self.suggest(topics=['web_development'])
+        self.assertEqual([i['id'] for i in data['items']], [str(eligible['_id'])])
+        regenerated = await self.suggest(topics=['Web development'], regenerate=True, exclude_ids=[str(eligible['_id'])])
+        self.assertTrue(regenerated['cycled'])
+        self.assertEqual([i['id'] for i in regenerated['items']], [str(eligible['_id'])])
+        missing = await self.suggest(topics=['missing'], exclude_ids=[str(eligible['_id'])])
+        self.assertEqual(missing['items'], [])
+        self.assertEqual(missing['message'], public.NO_REVIEWS_MESSAGE)
+        for template in [eligible, inactive, excluded, other_store, other_industry, blocked]:
+            self.assertEqual((await self.db.review_templates.find_one({'_id': template['_id']}))['tags'], template['tags'])
+
+    async def test_library_topic_keys_share_normalization_and_keep_labels(self):
+        from review_library_topics import library_topics
+        sid = self.stores[0]['_id']
+        for rating, tag in [(3, 'web development'), (5, 'WEB-DEVELOPMENT'), (4, 'web_development')]:
+            await self.template([tag], rating=rating, is_global=False, store_ids=[sid])
+        await self.template([None, '', {}, 123])
+        configured = [{'key': ' Web-Development ', 'labels': {'en': 'Web development'}, 'ratings': [3, 5]}]
+        result = await library_topics(self.db, self.stores[0], configured)
+        web = [t for t in result if t['key'] == 'web_development']
+        self.assertEqual(len(web), 1)
+        self.assertEqual(web[0]['ratings'], [3, 5])
+        self.assertEqual(web[0]['labels'], configured[0]['labels'])
+        self.assertEqual(configured[0]['key'], ' Web-Development ')
+        body = {'rating': 3, 'language': 'en', 'session_id': 'normalized-preview',
+                'topics': ['WEB-DEVELOPMENT'], 'store_id': str(sid), 'industry': 'salon'}
+        response = await self.http.post('/api/public/review-preview', headers=self.auth(), json=body)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()['remaining'], 1)
+
+    async def test_any_topic_match_normalization_and_untagged(self):
         staff = await self.template(['staff'])
-        both = await self.template(['haircut','staff'])
+        both = await self.template(['haircut','staff','care'])
         styling = await self.template(['styling'])
         normalized = await self.template([' HairCut '])
-        await self.template(['haircut','cleanliness'])
-        await self.template(['staff','waiting_time'])
+        haircut_extra = await self.template(['haircut','cleanliness'])
+        staff_extra = await self.template(['staff','waiting_time'])
         await self.template([])
-        for topics, expected in [(['haircut'], {self.t['_id'], normalized['_id']}), (['staff'], {staff['_id']}),
-                                 (['haircut','staff'], {self.t['_id'], normalized['_id'], staff['_id'], both['_id']}),
-                                 (['haircut','staff','styling'], {self.t['_id'], normalized['_id'], staff['_id'], both['_id'], styling['_id']})]:
+        for topics, expected in [(['haircut'], {self.t['_id'], normalized['_id'], both['_id'], haircut_extra['_id']}),
+                                 (['staff'], {staff['_id'], both['_id'], staff_extra['_id']}),
+                                 (['haircut','staff'], {self.t['_id'], normalized['_id'], staff['_id'], both['_id'], haircut_extra['_id'], staff_extra['_id']}),
+                                 (['haircut','staff','styling'], {self.t['_id'], normalized['_id'], staff['_id'], both['_id'], styling['_id'], haircut_extra['_id'], staff_extra['_id']}),
+                                 (['missing','styling'], {styling['_id']})]:
             data = await self.suggest(topics=topics)
             self.assertEqual(data['remaining'], len(expected))
             self.assertLessEqual(len(data['items']), 3)
             self.assertTrue({ObjectId(t['id']) for t in data['items']} <= expected)
-        self.assertEqual((await self.suggest(topics=[' HAIRCUT ']))['remaining'], 2)
+        self.assertEqual((await self.suggest(topics=[' HAIRCUT ']))['remaining'], 4)
+        self.assertEqual((await self.suggest(topics=[]))['remaining'], 8)
+
+    async def test_preview_matches_one_of_many_tags_without_changing_star_or_language(self):
+        matching = await self.template(['haircut', 'staff', 'care'])
+        await self.template(['staff'], rating=4)
+        await self.template(['staff'], language='hi')
+        body = {'rating': 5, 'language': 'en', 'session_id': 'any-tag-preview', 'topics': ['staff', 'missing'],
+                'store_id': str(self.stores[0]['_id']), 'industry': 'salon'}
+        response = await self.http.post('/api/public/review-preview', headers=self.auth(), json=body)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual([i['id'] for i in response.json()['items']], [str(matching['_id'])])
+
+    async def test_csv_five_tag_review_matches_each_single_tag_and_four_tag_selection(self):
+        import routes_super
+        raw = b'rating,text,language,tags,industry\n5,CSV matching regression fixture,en,staff;communication;service;complaint;average,cafe\n'
+        row = routes_super.parse_csv(raw)[0]
+        self.assertIsNone(row['error'])
+        matching = await self.template(row['tags'], text=row['text'], rating=row['rating'],
+            industry=row['industry'], is_global=False, store_ids=[self.stores[0]['_id']])
+        for tags in [[tag] for tag in row['tags']] + [row['tags'][:4], ['staff', 'missing']]:
+            result = await self.suggest(topics=tags)
+            self.assertEqual([item['id'] for item in result['items']], [str(matching['_id'])])
+        self.assertEqual((await self.suggest(topics=['staff'], rating=4))['items'], [])
+
+    async def test_store_and_preview_chips_follow_imported_library_tags(self):
+        import routes_v3_public
+        sid = self.stores[0]['_id']
+        await self.db.review_templates.update_one({'_id': self.t['_id']}, {'$set': {'active': False}})
+        keys = ['staff', 'communication', 'service', 'complaint', 'average']
+        review = await self.template(keys, industry='cafe', is_global=False, store_ids=[sid])
+        await self.template(['other-store-tag'], is_global=False, store_ids=[self.stores[1]['_id']])
+        await self.db.review_topics.insert_many([
+            {'key': 'staff', 'active': True, 'store_ids': [sid], 'labels': {'en': 'Clinic team'}, 'ratings': [1, 2, 3, 4, 5]},
+            {'key': 'waiting_time', 'active': True, 'store_ids': [sid], 'labels': {'en': 'Waiting time'}},
+        ])
+        with patch.object(routes_v3_public, 'db', self.db):
+            response = await self.http.get('/api/public/stores/store-0')
+        self.assertEqual(response.status_code, 200, response.text)
+        topics = response.json()['topics']
+        self.assertEqual({t['key'] for t in topics}, set(keys))
+        self.assertEqual(next(t for t in topics if t['key'] == 'staff')['labels']['en'], 'Clinic team')
+        self.assertTrue(all(t['ratings'] == [5] for t in topics))
+        for key in keys:
+            result = await self.suggest(topics=[key])
+            self.assertEqual([item['id'] for item in result['items']], [str(review['_id'])])
+        preview = await self.http.get('/api/public/review-preview/topics', headers=self.auth(self.owner),
+            params={'store_id': str(sid)})
+        self.assertEqual({t['key'] for t in preview.json()}, set(keys))
+        self.assertIsNotNone(await self.db.review_topics.find_one({'key': 'waiting_time'}))
 
     async def test_rating_language_scope_and_empty(self):
         await self.template(['haircut'], rating=4)
@@ -322,18 +502,22 @@ class ReviewCooldownTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_review_language_switch_uses_only_exact_csv_language_and_tag_keys(self):
         texts={'en': self.t['text'], 'hi': 'बहुत अच्छा हेयरकट और अनुभव।', 'gu': 'ખૂબ સારો હેરકટ અને અનુભવ.'}
+        expected = {lang: {text} for lang, text in texts.items()}
         for lang in ['hi','gu']:
             await self.template(['haircut'],language=lang,text=texts[lang])
-            await self.template(['haircut','staff'],language=lang)
+            multi = await self.template(['haircut','staff'],language=lang)
+            expected[lang].add(multi['text'])
             await self.template(['haircut'],language=lang,rating=4)
         await self.template(['staff'],language='en')
         for lang in ['gu','hi','en']:
             result=await self.suggest(language=lang,topics=['haircut'])
-            self.assertEqual([i['text'] for i in result['items']],[texts[lang]])
-            regenerated=await self.suggest(language=lang,topics=['haircut'],regenerate=True,exclude_ids=[result['items'][0]['id']])
+            self.assertEqual({i['text'] for i in result['items']}, expected[lang])
+            self.assertTrue(all(i['rating'] == 5 and 'haircut' in i['tags'] for i in result['items']))
+            regenerated=await self.suggest(language=lang,topics=['haircut'],regenerate=True,exclude_ids=[i['id'] for i in result['items']])
             self.assertTrue(regenerated['cycled'])
-            self.assertEqual([i['text'] for i in regenerated['items']],[texts[lang]])
-        empty=await self.suggest(language='gu',topics=['staff'])
+            self.assertEqual({i['text'] for i in regenerated['items']}, expected[lang])
+        self.assertEqual((await self.suggest(language='gu',topics=['staff']))['remaining'], 1)
+        empty=await self.suggest(language='gu',topics=['waiting_time'])
         self.assertEqual(empty['items'],[])
         self.assertEqual(empty['message'],'No reviews available in this language for your selected topics. Try selecting different topics or another language.')
 

@@ -266,14 +266,19 @@ class ReviewAnalyticsTests(unittest.IsolatedAsyncioTestCase):
                     {'$set':{'cooldown_status':'active','cooldown_expires_at':self.ts+timedelta(days=10)}})
             response=await self.http.get(path,headers=self.auth())
             self.assertEqual(response.json(),{'count':1,'threshold_percentage':40})
-            # Zero inventory also needs replenishing; no paging/status/search exclusions.
+            # Active stores with zero inventory also count; suspended stores do not.
             await self.db.stores.update_one({'_id':self.stores[3]['_id']},{'$set':{'enabled_languages':['gu']}})
             await self.db.stores.insert_many([{'name':f'Empty alert {i}','industry':'other','status':'suspended','enabled_languages':['gu']} for i in range(8)])
-            self.assertEqual((await self.http.get(path,headers=self.auth())).json()['count'],10)
+            self.assertEqual((await self.http.get(path,headers=self.auth())).json()['count'],2)
+            # Suspending removes a low-review store; reactivation includes it again.
+            await self.db.stores.update_one({'_id':self.stores[0]['_id']},{'$set':{'status':'suspended'}})
+            self.assertEqual((await self.http.get(path,headers=self.auth())).json()['count'],1)
+            await self.db.stores.update_one({'_id':self.stores[0]['_id']},{'$set':{'status':'active'}})
+            self.assertEqual((await self.http.get(path,headers=self.auth())).json()['count'],2)
             # A cooldown expiring restores Alpha above the threshold immediately.
             await self.db.review_cooldowns.update_one({'store_id':self.stores[0]['_id'],'review_template_id':self.hi['_id']},
                 {'$set':{'cooldown_expires_at':self.ts-timedelta(days=1)}})
-            self.assertEqual((await self.http.get(path,headers=self.auth())).json()['count'],9)
+            self.assertEqual((await self.http.get(path,headers=self.auth())).json()['count'],1)
 
     async def test_bulk_template_delete_preserves_history_and_audits_selection(self):
         import routes_super
@@ -349,6 +354,30 @@ class ReviewAnalyticsTests(unittest.IsolatedAsyncioTestCase):
             listing=await self.http.get('/api/super/stores',params={'q':'Alpha'},headers=self.auth())
             self.assertEqual(listing.json()['items'][0]['review_remaining_percentage'],0)
         self.assertEqual(await self.db.review_templates.count_documents(public.template_scope(self.stores[0])),0)
+
+    async def test_store_delete_all_also_removes_disabled_languages(self):
+        import routes_super
+        self.app.include_router(routes_super.router)
+        sid = self.stores[0]['_id']
+        self.stores[0]['enabled_languages'] = ['en']
+        await self.db.stores.update_one({'_id': sid}, {'$set': {'enabled_languages': ['en']}})
+        disabled = await self.template('gu', is_global=False, active=False, store_ids=[sid])
+        expected = await self.db.review_templates.count_documents(public.template_scope(self.stores[0]))
+        other_before = await self.db.review_templates.count_documents(public.template_scope(self.stores[1]))
+        base = '/api/super/stores/' + str(sid) + '/templates/'
+        with patch.object(routes_super, 'db', self.db):
+            preview = await self.http.get(base + 'delete-all-preview', headers=self.auth())
+            self.assertEqual(preview.status_code, 200, preview.text)
+            self.assertEqual(preview.json()['total'], expected)
+            response = await self.http.post(base + 'delete-all', headers=self.auth())
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()['removed'], expected)
+        self.assertEqual(await self.db.review_templates.count_documents(public.template_scope(self.stores[0])), 0)
+        self.assertIsNone(await self.db.review_templates.find_one({'_id': disabled['_id']}))
+        self.assertEqual(await self.db.review_templates.count_documents(public.template_scope(self.stores[1])), other_before)
+        await self.db.stores.update_one({'_id': sid}, {'$set': {'enabled_languages': ['en', 'hi', 'gu']}})
+        self.stores[0]['enabled_languages'] = ['en', 'hi', 'gu']
+        self.assertEqual(await self.db.review_templates.count_documents(public.template_scope(self.stores[0])), 0)
 
     async def test_store_delete_all_permissions_and_store_validation(self):
         import routes_super

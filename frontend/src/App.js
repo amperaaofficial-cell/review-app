@@ -1,7 +1,8 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { Toaster } from "sonner";
 import { isPlatformHost } from "@/lib/api";
+import StoreSkeleton from "@/storefront/StoreSkeleton";
 
 const QrLanding = lazy(() => import("@/pages/QrLanding"));
 const StorePage = lazy(() => import("@/pages/StorePage"));
@@ -13,6 +14,10 @@ const ResetPassword = lazy(() => import("@/pages/Extra").then((m) => ({ default:
 const SharedCollection = lazy(() => import("@/pages/Extra").then((m) => ({ default: m.SharedCollection })));
 
 function Fallback() {
+  const { pathname } = useLocation();
+  if (pathname.startsWith("/s/") || pathname.startsWith("/q/") || (pathname === "/" && !isPlatformHost())) {
+    return <StoreSkeleton />;
+  }
   return (
     <div className="min-h-screen grid place-items-center" data-testid="app-loading">
       <div className="h-6 w-6 rounded-full border-2 border-[#2563EB] border-t-transparent animate-spin" />

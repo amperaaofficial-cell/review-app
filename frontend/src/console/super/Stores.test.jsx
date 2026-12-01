@@ -3,10 +3,10 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReviewRemaining, StoresList } from "./Stores";
-import { get } from "@/lib/api";
+import { get, api } from "@/lib/api";
 
 jest.mock("react-router-dom", () => { global.TextEncoder = require("util").TextEncoder; return jest.requireActual("react-router"); });
-jest.mock("@/lib/api", () => ({ get: jest.fn(), api: {}, fmtDate: () => "—", errMsg: (e) => e.message }));
+jest.mock("@/lib/api", () => ({ get: jest.fn(), api: { patch: jest.fn() }, fmtDate: () => "—", errMsg: (e) => e.message }));
 jest.mock("@/console/StoreEditor", () => () => null);
 jest.mock("@/console/Analytics", () => ({ StoreAnalytics: () => null }));
 jest.mock("@/console/MenuManager", () => () => null);
@@ -20,6 +20,7 @@ beforeEach(() => {
   container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   get.mockReset();
+  api.patch.mockReset();
 });
 afterEach(async () => { await act(async () => root.unmount()); client.clear(); container.remove(); });
 const render = async (children) => {
@@ -48,8 +49,6 @@ test("Stores toggles low-review sorting in place, preserves filters and resets p
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"empty");
     input.dispatchEvent(new Event("input",{bubbles:true}));
   });
-  const select = container.querySelector("select");
-  await act(async () => { select.value="active"; select.dispatchEvent(new Event("change",{bubbles:true})); });
   await act(async () => { await new Promise((resolve) => setTimeout(resolve,20)); });
   await act(async () => container.querySelector('[data-testid="pager-next"]').click());
   expect(get).toHaveBeenLastCalledWith("/super/stores", { q:"empty",status:"active",page:2,size:20,sort:"newest" });
@@ -61,15 +60,16 @@ test("Stores toggles low-review sorting in place, preserves filters and resets p
   await act(async () => toggle.click());
   expect(toggle.getAttribute("aria-pressed")).toBe("false");
   expect(get).toHaveBeenLastCalledWith("/super/stores", { q:"empty",status:"active",page:1,size:20,sort:"newest" });
-  expect(container.querySelector('a[href="/super/templates"]')).not.toBeNull();
+  expect(container.querySelector('a[href="/super/templates"]')).toBeNull();
+  expect(container.querySelector('[data-testid="stores-status-view-toggle"]').textContent).toBe("Suspended stores");
 });
 
 test("regular stores retain newest-first order and offer an in-place low-review button", async () => {
   get.mockResolvedValue({ items:[], total:0 });
   await render(<StoresList />);
-  expect(get).toHaveBeenCalledWith("/super/stores", { q:"",status:"",page:1,size:20,sort:"newest" });
+  expect(get).toHaveBeenCalledWith("/super/stores", { q:"",status:"active",page:1,size:20,sort:"newest" });
   expect(container.querySelector('a[href*="low-review-stores"]')).toBeNull();
-  expect(container.querySelector('button[aria-pressed="false"]').textContent).toBe("Low reviews first");
+  expect(Array.from(container.querySelectorAll("button")).find(button => button.textContent === "Low reviews first").getAttribute("aria-pressed")).toBe("false");
 });
 
 test("Stores displays the four-digit code and accepts it in the existing search", async () => {
@@ -81,5 +81,54 @@ test("Stores displays the four-digit code and accepts it in the existing search"
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "1001");
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  expect(get).toHaveBeenLastCalledWith("/super/stores", { q: "1001", status: "", page: 1, size: 20, sort: "newest" });
+  expect(get).toHaveBeenLastCalledWith("/super/stores", { q: "1001", status: "active", page: 1, size: 20, sort: "newest" });
+});
+
+
+test("active and suspended views stay separate and switching resets pagination", async () => {
+  const stores = [
+    { id:"alpha", name:"Active shop", slug:"alpha", status:"active", review_total:0, review_available:0 },
+    { id:"beta", name:"Suspended shop", slug:"beta", status:"suspended", review_total:0, review_available:0 },
+  ];
+  get.mockImplementation(async (url, params) => ({ items:stores.filter(s => s.status === params.status), total:41 }));
+  await render(<StoresList />);
+  expect(container.querySelector('[data-testid="store-row-alpha"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="store-row-beta"]')).toBeNull();
+  await act(async () => container.querySelector('[data-testid="pager-next"]').click());
+  expect(get).toHaveBeenLastCalledWith("/super/stores", expect.objectContaining({status:"active",page:2}));
+  await act(async () => container.querySelector('[data-testid="stores-status-view-toggle"]').click());
+  await act(async () => { await new Promise(resolve => setTimeout(resolve,20)); });
+  expect(get).toHaveBeenLastCalledWith("/super/stores", expect.objectContaining({status:"suspended",page:1}));
+  expect(container.querySelector('[data-testid="page-title"]').textContent).toBe("Suspended stores");
+  expect(container.querySelector('[data-testid="store-row-alpha"]')).toBeNull();
+  expect(container.querySelector('[data-testid="store-row-beta"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="store-toggle-status-beta"]').textContent).toBe("Activate");
+  await act(async () => container.querySelector('[data-testid="stores-status-view-toggle"]').click());
+  await act(async () => { await new Promise(resolve => setTimeout(resolve,20)); });
+  expect(get).toHaveBeenLastCalledWith("/super/stores", expect.objectContaining({status:"active",page:1}));
+  expect(container.querySelector('[data-testid="store-row-beta"]')).toBeNull();
+});
+
+test("suspending and activating moves a store out of the current status view", async () => {
+  const store = { id:"alpha", name:"Alpha", slug:"alpha", status:"active", review_total:0, review_available:0 };
+  get.mockImplementation(async (url, params) => {
+    const items = store.status === params.status ? [{...store}] : [];
+    return {items,total:items.length};
+  });
+  api.patch.mockImplementation(async (url, body) => { store.status = body.status; return {data:{...store}}; });
+  await render(<StoresList />);
+  await act(async () => container.querySelector('[data-testid="store-toggle-status-alpha"]').click());
+  await act(async () => { await new Promise(resolve => setTimeout(resolve,20)); });
+  expect(api.patch).toHaveBeenLastCalledWith("/stores/alpha",{status:"suspended"});
+  expect(container.querySelector('[data-testid="store-row-alpha"]')).toBeNull();
+  await act(async () => container.querySelector('[data-testid="stores-status-view-toggle"]').click());
+  await act(async () => { await new Promise(resolve => setTimeout(resolve,20)); });
+  expect(container.querySelector('[data-testid="store-toggle-status-alpha"]').textContent).toBe("Activate");
+  await act(async () => container.querySelector('[data-testid="store-toggle-status-alpha"]').click());
+  await act(async () => { await new Promise(resolve => setTimeout(resolve,20)); });
+  expect(api.patch).toHaveBeenLastCalledWith("/stores/alpha",{status:"active"});
+  expect(container.querySelector('[data-testid="store-row-alpha"]')).toBeNull();
+  await act(async () => container.querySelector('[data-testid="stores-status-view-toggle"]').click());
+  await act(async () => { await new Promise(resolve => setTimeout(resolve,20)); });
+  expect(container.querySelector('[data-testid="store-row-alpha"]')).not.toBeNull();
 });

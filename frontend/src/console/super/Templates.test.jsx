@@ -8,12 +8,12 @@ jest.mock("sonner",()=>({toast:{success:jest.fn(),error:jest.fn()}}));
 const mockInvalidate=jest.fn();
 jest.mock("@tanstack/react-query",()=>({
   useQueryClient:()=>({invalidateQueries:mockInvalidate}),
-  useQuery:({queryKey})=>queryKey[0]==="templates" ? {data:{total:2,items:["one","two"].map(id=>({id,text:`Review ${id}`,rating:5,language:"en",tags:[],source:"manual",active:true}))}} : queryKey[0]==="stores-all" ? {data:[{id:"alpha",name:"Alpha"},{id:"beta",name:"Beta"}]} : queryKey[0]==="store-template-removal-preview" ? {data:{total:34,delete_count:32,unassign_count:2}} : {data:[]},
+  useQuery:({queryKey})=>queryKey[0]==="templates" ? {data:{total:2,items:["one","two"].map(id=>({id,text:`Review ${id}`,rating:5,language:"en",tags:[],source:"manual",active:true}))}} : queryKey[0]==="stores-all" ? {data:[{id:"alpha",name:"Alpha"},{id:"beta",name:"Beta"}]} : queryKey[0]==="store-template-removal-preview" ? {data:queryKey[1] ? {store_id:queryKey[1],total:34,delete_count:32,unassign_count:2} : undefined} : {data:[]},
 }));
 jest.mock("@/console/kit",()=>({
   PageHeader:({title,actions})=><div><h1>{title}</h1>{actions}</div>,TableWrap:({children})=><div>{children}</div>,
   Pager:()=>null,Loading:()=>null,Empty:()=>null,Badge:({children,s})=><span>{children||s}</span>,
-  Field:({children})=><div>{children}</div>,Toggle:()=>null,
+  Field:({children})=><div>{children}</div>,Toggle:({checked,onChange,testid})=><input type="checkbox" checked={!!checked} onChange={e=>onChange(e.target.checked)} data-testid={testid}/>,
   Modal:({open,title,desc,children})=>open?<div role="dialog"><h2>{title}</h2><p>{desc}</p>{children}</div>:null,
 }));
 let container,root;
@@ -72,6 +72,27 @@ test("canceling store deletion leaves all reviews unchanged",async()=>{
   await click(Array.from(container.querySelectorAll("button")).find(b=>b.textContent==="Cancel"));
   expect(api.post).not.toHaveBeenCalled();expect(find("filter-store").value).toBe("beta");
 });
+test("bulk toolbar lets admin select a store without filtering or selecting rows",async()=>{
+  await click(find("delete-store-reviews-btn"));
+  expect(find("confirm-delete-all-store-reviews").disabled).toBe(true);
+  expect(api.post).not.toHaveBeenCalled();
+  await act(async()=>{const select=find("delete-store-select");select.value="alpha";select.dispatchEvent(new Event("change",{bubbles:true}));});
+  expect(container.querySelector('[role="dialog"]').textContent).toContain("Alpha");
+  expect(container.querySelector('[role="dialog"]').textContent).toContain("34 store reviews");
+  expect(api.post).not.toHaveBeenCalled();
+  await act(async()=>{const select=find("delete-store-select");select.value="beta";select.dispatchEvent(new Event("change",{bubbles:true}));});
+  api.post.mockResolvedValue({data:{removed:34,deleted:32,unassigned:2}});
+  await click(find("confirm-delete-all-store-reviews"));
+  expect(api.post).toHaveBeenCalledWith("/super/stores/beta/templates/delete-all");
+  expect(find("filter-store").value).toBe("");
+});
+test("clearing the store selection prevents deletion",async()=>{
+  await selectStore("alpha");await click(find("delete-all-store-reviews-btn"));
+  await act(async()=>{const select=find("delete-store-select");select.value="";select.dispatchEvent(new Event("change",{bubbles:true}));});
+  expect(find("confirm-delete-all-store-reviews").disabled).toBe(true);
+  await click(find("confirm-delete-all-store-reviews"));
+  expect(api.post).not.toHaveBeenCalled();
+});
 test("store deletion failures keep confirmation available for retry",async()=>{
   api.post.mockRejectedValue(new Error("Store deletion failed"));await selectStore("alpha");
   await click(find("delete-all-store-reviews-btn"));await click(find("confirm-delete-all-store-reviews"));
@@ -88,4 +109,35 @@ test("unscoped bulk deletion reports protected shared reviews",async()=>{
   api.post.mockResolvedValue({data:{deleted:0,unassigned:0,skipped:2}});
   await click(find("select-all-templates"));await click(find("bulk-delete-templates-btn"));await click(find("confirm-bulk-delete-templates"));
   expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("2 shared reviews protected"));
+});
+
+
+test("CSV selection disables sharing and submits only the chosen store",async()=>{
+  await click(find("import-csv-btn"));
+  expect(find("csv-global-toggle").checked).toBe(true);
+  await click(find("csv-stores").querySelector('input[type="checkbox"]'));
+  expect(find("csv-global-toggle").checked).toBe(false);
+  const input=find("csv-file-input");
+  await act(async()=>{
+    Object.defineProperty(input,"files",{value:[new File(["rating,text\n5,Review"],"reviews.csv",{type:"text/csv"})]});
+    input.dispatchEvent(new Event("change",{bubbles:true}));
+  });
+  api.post.mockResolvedValue({data:{summary:{new:1,duplicate:0,invalid:0},rows:[]}});
+  await click(find("csv-preview-btn"));
+  const preview=api.post.mock.calls[0][1];
+  expect(preview.get("is_global")).toBe("false");
+  expect(preview.get("store_ids")).toBe("alpha");
+  api.post.mockResolvedValue({data:{created:1,skipped:0,invalid:0}});
+  await click(find("csv-import-confirm-btn"));
+  const imported=api.post.mock.calls[1][1];
+  expect(imported.get("is_global")).toBe("false");
+  expect(imported.get("store_ids")).toBe("alpha");
+});
+
+test("switching a CSV import back to shared clears store targeting",async()=>{
+  await click(find("import-csv-btn"));
+  await click(find("csv-stores").querySelector('input[type="checkbox"]'));
+  await click(find("csv-global-toggle"));
+  expect(find("csv-global-toggle").checked).toBe(true);
+  expect(find("csv-stores").querySelector('input[type="checkbox"]').checked).toBe(false);
 });

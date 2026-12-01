@@ -20,7 +20,7 @@ from routes_store import StoreIn, clean_store_update, build_analytics
 
 from review_cooldowns import cooldown_lookup
 from routes_review_analytics import Filters, inventory_lookup
-from review_template_scope import library_store_scope, recipient_lookup
+from review_template_scope import library_store_scope, template_scope, recipient_lookup
 
 router = APIRouter(prefix="/api/super")
 sa = require_roles("super_admin")
@@ -69,8 +69,8 @@ def store_review_inventory():
 
 @router.get("/stores/review-alerts")
 async def store_review_alerts(user: dict = Depends(sa)):
-    # Global count, independent of the store table's filters or current page.
-    rows = await db.stores.aggregate([*store_review_inventory(),
+    # Active-store count, independent of the store table's filters or current page.
+    rows = await db.stores.aggregate([{"$match": {"status": "active"}}, *store_review_inventory(),
         {"$match": {"$expr": {"$lte": [{"$multiply": ["$review_available", 100]},
                                        {"$multiply": ["$review_total", 40]}]}}},
         {"$count": "count"}], allowDiskUse=True).to_list(1)
@@ -360,11 +360,13 @@ async def store_template_removal_scope(store_id):
     store = await db.stores.find_one({"_id": sid})
     if not store:
         raise HTTPException(404, "Store not found")
-    return store, library_store_scope(store)
+    # Removal covers disabled languages too, so enabling one later cannot bring
+    # back reviews the administrator explicitly removed from this store.
+    return store, template_scope(store)
 
 
 def template_removal_plan(match):
-    return [{"$match": match}, {"$sort": {"_id": 1}}, recipient_lookup(now()),
+    return [{"$match": match}, {"$sort": {"_id": 1}}, recipient_lookup(now(), include_disabled_languages=True),
         {"$set": {"hard_delete": {"$or": [
             {"$lte": [{"$ifNull": [{"$arrayElemAt": ["$recipients.stores", 0]}, 0]}, 1]},
             {"$eq": [{"$ifNull": [{"$arrayElemAt": ["$recipients.available_stores", 0]}, 0]}, 0]}]}}}]
@@ -485,7 +487,7 @@ async def import_csv(request: Request, file: UploadFile = File(...), dry_run: bo
     summary = {s: sum(1 for r in rows if r["status"] == s) for s in ("new", "duplicate", "invalid")}
     if dry_run:
         return {"summary": summary, "rows": [{k: v for k, v in r.items() if k != "hash"} for r in rows[:1000]]}
-    docs = [tmpl_doc(r["text"], r["rating"], r["language"], r["industry"], r["tags"], "csv", user, is_global, sids)
+    docs = [tmpl_doc(r["text"], r["rating"], r["language"], r["industry"], r["tags"], "csv", user, is_global and not sids, sids)
             for r in rows if r["status"] == "new"]
     created = 0
     if docs:
@@ -496,7 +498,7 @@ async def import_csv(request: Request, file: UploadFile = File(...), dry_run: bo
     dup_hashes = [r["hash"] for r in rows if r["status"] == "duplicate" and r.get("hash")]
     if sids and dup_hashes:
         await db.review_templates.update_many({"hash": {"$in": dup_hashes}}, {
-            "$addToSet": {"store_ids": {"$each": sids}}, "$pull": {"excluded_store_ids": {"$in": sids}}})
+            "$set": {"is_global": False}, "$addToSet": {"store_ids": {"$each": sids}}, "$pull": {"excluded_store_ids": {"$in": sids}}})
     result = {"created": created, "skipped": summary["duplicate"] + (len(docs) - created), "invalid": summary["invalid"]}
     await audit(user, "template.import", "review_template", meta={**result, "file": file.filename}, request=request)
     return result
@@ -519,7 +521,7 @@ async def assign(body: AssignIn, request: Request, user: dict = Depends(sa)):
         f = tmpl_filter(fl.get("rating"), fl.get("industry"), fl.get("language"), fl.get("tag"))
     else:
         raise HTTPException(422, "Select templates or provide a filter")
-    op = ({"$addToSet": {"store_ids": {"$each": sids}}, "$pull": {"excluded_store_ids": {"$in": sids}}}
+    op = ({"$set": {"is_global": False}, "$addToSet": {"store_ids": {"$each": sids}}, "$pull": {"excluded_store_ids": {"$in": sids}}}
           if body.action == "assign" else {"$pull": {"store_ids": {"$in": sids}}, "$addToSet": {"excluded_store_ids": {"$each": sids}}})
     r = await db.review_templates.update_many(f, op)
     await audit(user, f"template.{body.action}", "review_template", meta={"matched": r.matched_count, "stores": body.store_ids}, request=request)

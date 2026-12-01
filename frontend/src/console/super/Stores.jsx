@@ -101,7 +101,7 @@ export function ReviewRemaining({ store }) {
 export function StoresList() {
   const qc = useQueryClient();
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState("active");
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(20);
   const [lowReviewsFirst, setLowReviewsFirst] = useState(false);
@@ -128,17 +128,26 @@ export function StoresList() {
   return (
     <div>
       <PageHeader
-        title="Stores"
+        title={status === "suspended" ? "Suspended stores" : "Stores"}
         desc={
           lowReviewsFirst
             ? "Lowest remaining percentage first, then fewest available reviews. Empty stores appear first."
-            : "All tenants on the platform."
+            : status === "suspended" ? "Suspended stores on the platform." : "Active stores on the platform."
         }
         actions={
           <>
-            <Link to="/super/templates" className="btn-outline">
-              Review library
-            </Link>
+            <button
+              type="button"
+              className="btn-outline"
+              aria-pressed={status === "suspended"}
+              data-testid="stores-status-view-toggle"
+              onClick={() => {
+                setStatus((value) => value === "active" ? "suspended" : "active");
+                setPage(1);
+              }}
+            >
+              {status === "suspended" ? "Active stores" : "Suspended stores"}
+            </button>
             <Link
               to="/super/stores/new"
               className="btn-primary"
@@ -166,19 +175,6 @@ export function StoresList() {
             data-testid="stores-search"
           />
         </div>
-        <select
-          className="inp w-40"
-          value={status}
-          onChange={(e) => {
-            setStatus(e.target.value);
-            setPage(1);
-          }}
-          data-testid="stores-status-filter"
-        >
-          <option value="">All status</option>
-          <option value="active">Active</option>
-          <option value="suspended">Suspended</option>
-        </select>
         <button
           type="button"
           aria-pressed={lowReviewsFirst}

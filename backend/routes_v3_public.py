@@ -1,4 +1,5 @@
 from qr_routing import effective_qr_kind, qr_path, legacy_frontend_origin
+from review_library_topics import library_topics
 import logging
 import asyncio
 import os
@@ -42,7 +43,8 @@ async def v3_payload(store: dict, out: dict):
     if feat(store, "menu_catalog"):
         out["catalogs"] = ser(await db.catalogs.find({"store_id": store["_id"], "active": True}).sort("sort", 1).to_list(50))
     if feat(store, "reviews"):
-        out["topics"] = ser(await db.review_topics.find(topic_scope(store), {"ai_context": 0, "store_ids": 0}).to_list(100))
+        configured = await db.review_topics.find(topic_scope(store), {"ai_context": 0, "store_ids": 0}).to_list(100)
+        out["topics"] = ser(await library_topics(db, store, configured))
     if feat(store, "offers"):
         t = now()
         offers = await db.offers.find({"store_id": store["_id"], "active": True, "$and": [

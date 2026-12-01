@@ -6,10 +6,11 @@ import { ServiceProvider, ServiceBar, ItemServiceAction, CatalogServiceAction, S
 import { RequestTracker } from "./ServiceTracking";
 
 let mockRefreshProfile;
+let mockMeLoading = false;
 let mockProfile = { id: "customer-a", role: "customer", name: "Guest A", phone: "1234567890", email: "a@example.com" };
 jest.mock("@/storefront/hooks", () => ({
   money: (_, v) => `INR ${v}`,
-  useMe: () => { const [, refresh] = require("react").useReducer((v) => v + 1, 0); return { data: mockProfile, isLoading: false, refetch: async (...args) => { const result = await mockRefreshProfile(...args); refresh(); return result; } }; },
+  useMe: () => { const [, refresh] = require("react").useReducer((v) => v + 1, 0); return { data: mockProfile, isLoading: mockMeLoading, refetch: async (...args) => { const result = await mockRefreshProfile(...args); refresh(); return result; } }; },
   GoogleButton: ({ onDone }) => <button type="button" data-testid="google-login-btn" onClick={async () => { await require("@/lib/api").api.post("/auth/google", { credential: "verified-test-credential" }); await onDone?.(); }}>Sign in with Google</button>,
 }));
 jest.mock("@/lib/api", () => ({ api: { post: jest.fn(), patch: jest.fn() }, get: jest.fn(), errMsg: (e) => e.message, uid: () => Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2), API_BASE: "/api", fmtDateTime: (value) => value || "" }));
@@ -22,6 +23,7 @@ beforeEach(() => {
   Object.defineProperty(global, "crypto", { configurable: true, value: require("crypto").webcrypto });
   global.IS_REACT_ACT_ENVIRONMENT = true;
   sessionStorage.clear(); localStorage.clear(); requests = [];
+  mockMeLoading = false;
   jest.spyOn(HTMLFormElement.prototype, "requestSubmit").mockImplementation(function () { if (this.checkValidity()) this.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
   mockProfile = { id: "customer-a", role: "customer", name: "Guest A", phone: "1234567890", email: "a@example.com" };
   mockRefreshProfile = jest.fn(async () => ({ data: mockProfile }));
@@ -44,6 +46,22 @@ afterEach(async () => { await act(async () => root.unmount()); client.clear(); c
 const render = async (value = store) => { await act(async () => root.render(<QueryClientProvider client={client}><ServiceProvider store={value} qrCode="TABLE1"><ServiceBar /><ItemServiceAction item={item} store={value} /></ServiceProvider></QueryClientProvider>)); await act(async () => new Promise((r) => setTimeout(r, 5))); };
 const button = (text) => Array.from(container.querySelectorAll("button")).find((b) => b.textContent.includes(text));
 const click = async (element) => { expect(element).toBeTruthy(); await act(async () => element.click()); };
+
+test("session loading keeps the centered store skeleton until the customer check finishes", async () => {
+  mockMeLoading = true;
+  await render();
+  const skeleton = container.querySelector('[data-testid="store-loading"]');
+  expect(skeleton).not.toBeNull();
+  expect(skeleton.className).toContain("max-w-md");
+  expect(skeleton.className).toContain("mx-auto");
+  expect(skeleton.getAttribute("role")).toBe("status");
+  expect(skeleton.querySelectorAll(".skel")).toHaveLength(6);
+  expect(button("Add")).toBeUndefined();
+  mockMeLoading = false;
+  await render();
+  expect(container.querySelector('[data-testid="store-loading"]')).toBeNull();
+  expect(button("Add")).toBeTruthy();
+});
 
 test("catalog quantity controls separate variants and remove quantity one without checkout", async () => {
   await render(); await click(button("Add"));
