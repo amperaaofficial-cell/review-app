@@ -36,7 +36,7 @@ function Attribution({ store }) {
       data-testid="amperaa-attribution"
       className="block text-center text-[11px] text-[#64748B] no-underline py-5"
     >
-      Amperaa — Technology And Brand Solutions
+      Powered by Amperaa Technology and Brand Solutions
     </a>
   );
 }
@@ -78,7 +78,7 @@ export function parsePath(path = "") {
 
 export function navFor(store, t) {
   const f = store.features || {};
-  return [
+  const tabs = [
     { key: "home", label: t("home"), icon: Home },
     f.menu_catalog && {
       key: "explore",
@@ -93,6 +93,12 @@ export function navFor(store, t) {
     },
     (f.customer_auth || f.ordering || f.room_bookings) && { key: "account", label: t("account"), icon: UserRound },
   ].filter(Boolean);
+  const reviewIndex = tabs.findIndex(tab => tab.key === "review");
+  if (reviewIndex !== -1) {
+    const [review] = tabs.splice(reviewIndex, 1);
+    tabs.splice(tabs.length === 4 ? 2 : 1, 0, review);
+  }
+  return tabs;
 }
 
 function Header({ store, t, go, track }) {
