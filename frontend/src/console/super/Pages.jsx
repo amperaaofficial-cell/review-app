@@ -1,3 +1,4 @@
+import SearchableSelect from "@/console/SearchableSelect";
 import { useTablePage, usePagedTableQuery } from "@/console/TablePagination";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -316,7 +317,7 @@ export function Usage() {
         title="Review usage & cooldown"
         desc="Every recorded copy event. These are application copy events, not confirmed Google reviews."
         actions={
-          <select
+          <SearchableSelect
             className="inp w-56"
             value={store}
             onChange={(e) => {
@@ -331,7 +332,7 @@ export function Usage() {
                 {s.name}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         }
       />
       <TableWrap>
@@ -831,13 +832,11 @@ export function Settings() {
           >
             {f.storage_provider === "r2"
               ? "Cloudflare R2"
-              : f.storage_provider === "emergent"
-                ? "Built-in storage"
-                : "Not configured"}
+              : "Not configured"}
           </Badge>
         </div>
         <div className="flex justify-between text-sm">
-          <span>Cloudflare R2 (optional, takes priority)</span>
+          <span>Cloudflare R2 image storage</span>
           <Badge s={f.r2_configured ? "active" : "off"}>
             {f.r2_configured ? "Configured" : "Not set"}
           </Badge>

@@ -1,3 +1,4 @@
+from ai_provider import ai_configured, generate_text
 from table_pagination import table_find, table_result, table_window
 import hashlib
 import hmac
@@ -306,7 +307,7 @@ async def ai_overview(page: int = 1, size: int = 20, user: dict = Depends(sa)):
     total = result[0]["total"][0]["n"] if result[0]["total"] else 0
     names = {s["_id"]: s["name"] for s in await db.stores.find({"_id": {"$in": [r["_id"] for r in rows]}}, {"name": 1}).to_list(500)}
     gs = await db.settings.find_one({"_id": "global"}) or {}
-    return {"total": total, "ai_enabled": gs.get("ai_enabled", True), "configured": bool(os.environ.get("EMERGENT_LLM_KEY")), "model": os.environ.get("AI_MODEL"),
+    return {"total": total, "ai_enabled": gs.get("ai_enabled", True), "configured": ai_configured(), "model": os.environ.get("AI_MODEL"),
             "stores": [{"store": names.get(r["_id"], "?"), **{k: r[k] for k in ("n", "tokens", "cost", "copied", "errors")}} for r in rows]}
 
 
@@ -506,12 +507,11 @@ async def gbp_reply(store_id: str, rid: str, body: ReplyIn, request: Request, us
 async def gbp_reply_draft(store_id: str, rid: str, user: dict = Depends(staff)):
     store = await authorize(store_id, user, "business_profile", "manage")
     rv = await db.gbp_reviews.find_one({"store_id": store["_id"], "review_id": rid})
-    if not rv or not os.environ.get("EMERGENT_LLM_KEY"):
+    if not rv or not ai_configured():
         raise HTTPException(404 if not rv else 503, "Review not found" if not rv else "AI is not configured")
-    from emergentintegrations.llm.chat import LlmChat, UserMessage
-    chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=f"gbp-{rid}",
-                   system_message="Draft a short, polite, professional owner reply to a Google review. Do not promise compensation. Output only the reply.").with_model("openai", os.environ["AI_MODEL"])
-    text = await chat.send_message(UserMessage(text=f"Business: {store['name']}\nRating: {rv.get('star_rating')}\nReview: {rv.get('comment') or '(no text)'}"))
+    text = await generate_text(
+        "Draft a short, polite, professional owner reply to a Google review. Do not promise compensation. Output only the reply.",
+        f"Business: {store['name']}\nRating: {rv.get('star_rating')}\nReview: {rv.get('comment') or '(no text)'}")
     await db.ai_usage_events.insert_one({"store_id": store["_id"], "session_id": "gbp", "kind": "gbp_reply", "tokens": len(text or "") // 3,
                                          "cost_usd": 0, "model": os.environ["AI_MODEL"], "ok": True, "copied": False, "created_at": now()})
     return {"text": (text or "").strip()}

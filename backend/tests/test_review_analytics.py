@@ -446,3 +446,51 @@ class ReviewAnalyticsTests(unittest.IsolatedAsyncioTestCase):
         await self.db.review_cooldowns.update_many({'store_id':sid},{'$set':{'cooldown_status':'cleared'}})
         copied=await self.http.post('/api/public/stores/alpha/copy',json={'template_id':str(tid),'session_id':'removed-global-test'})
         self.assertEqual(copied.status_code,404,copied.text)
+
+
+    async def test_rating_inventory_and_cooldown_percentages_are_store_specific(self):
+        sid = str(self.stores[0]['_id'])
+        four = await self.template('en', rating=4)
+        await self.template('en', rating=3, active=False)
+        result = await self.get('/overview', store_id=sid)
+        ratings = {r['rating']: r for r in result['ratings']}
+        self.assertEqual((ratings[5]['total_templates'], ratings[5]['available'], ratings[5]['cooldown']), (5, 4, 1))
+        self.assertEqual(ratings[5]['cooldown_percentage'], 20)
+        self.assertEqual((ratings[4]['total_templates'], ratings[4]['cooldown']), (1, 0))
+        self.assertEqual(ratings[3]['total_templates'], 0)
+        for rating in ratings.values():
+            self.assertEqual(rating['available']+rating['cooldown'], rating['total_templates'])
+        stores = await self.get('/stores', store_id=sid)
+        self.assertEqual(stores['items'][0]['ratings'], result['ratings'])
+        inventory = await self.get('/inventory', store_id=sid, rating=5, availability='cooldown')
+        self.assertEqual(inventory['total'], 1)
+        row = inventory['items'][0]
+        self.assertEqual(row['template_id'], str(self.en['_id']))
+        self.assertEqual(row['text'], self.en['text'])
+        self.assertEqual(row['tags'], ['haircut'])
+        self.assertTrue(row['in_cooldown'])
+        self.assertTrue(row['cooldown_expires_at'])
+        other = await self.get('/inventory', store_id=str(self.stores[1]['_id']), rating=5, availability='available')
+        self.assertIn(str(self.en['_id']), [r['template_id'] for r in other['items']])
+        searched = await self.get('/inventory', store_id=sid, text=four['text'], size=1)
+        self.assertEqual(searched['total'], 1)
+        self.assertEqual(searched['items'][0]['template_id'], str(four['_id']))
+        empty = await self.get('/inventory', store_id=sid, rating=1)
+        self.assertEqual((empty['items'], empty['total']), ([], 0))
+        global_result = await self.get('/overview')
+        self.assertEqual(sum(r['total_templates'] for r in global_result['ratings']), global_result['summary']['total_templates'])
+
+    async def test_inventory_authorization_validation_and_pagination(self):
+        path = '/api/super/review-analytics/inventory'
+        for headers, expected in [({}, 401), (self.auth(self.owner), 403)]:
+            response = await self.http.get(path, headers=headers)
+            self.assertEqual(response.status_code, expected)
+        for params in [{'rating':6}, {'availability':'invalid'}, {'page':0}, {'size':101}, {'store_id':'bad'}]:
+            response = await self.http.get(path, params=params, headers=self.auth())
+            self.assertEqual(response.status_code, 422, response.text)
+        first = await self.get('/inventory', size=2)
+        second = await self.get('/inventory', size=2, page=2)
+        self.assertEqual(first['total'], 13)
+        self.assertEqual(len(second['items']), 2)
+        keys = lambda rows: {(r['store_id'], r['template_id']) for r in rows}
+        self.assertFalse(keys(first['items']) & keys(second['items']))

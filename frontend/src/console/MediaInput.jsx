@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Upload, ImageOff } from "lucide-react";
 import axios from "axios";
 import { toast } from "sonner";
-import { api, get, errMsg, PUBLIC_ORIGIN } from "@/lib/api";
+import { api, get, errMsg } from "@/lib/api";
 
 const TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"];
 
@@ -73,29 +73,18 @@ export function MediaInput({
         img,
         kind === "logo" || kind === "favicon" ? 512 : 1600,
       );
-      if (status.data.provider === "emergent") {
-        const fd = new FormData();
-        fd.append("store_id", storeId);
-        fd.append("kind", kind);
-        fd.append("file", full.blob, "upload.webp");
-        const { data } = await api.post("/media/upload", fd);
-        onChange(
-          `${PUBLIC_ORIGIN}${kind === "menu" ? data.thumb_url : data.url}`,
-        );
-      } else {
-        const thumb = await toWebp(img, 400);
-        const a = await put(storeId, kind, "full", full);
-        const t = await put(storeId, kind, "thumb", thumb);
-        await api.post("/media/confirm", {
-          store_id: storeId,
-          key: a.key,
-          kind,
-          width: full.w,
-          height: full.h,
-          thumb_key: t.key,
-        });
-        onChange(a.public_url);
-      }
+      const thumb = await toWebp(img, 400);
+      const a = await put(storeId, kind, "full", full);
+      const t = await put(storeId, kind, "thumb", thumb);
+      await api.post("/media/confirm", {
+        store_id: storeId,
+        key: a.key,
+        kind,
+        width: full.w,
+        height: full.h,
+        thumb_key: t.key,
+      });
+      onChange(a.public_url);
       toast.success("Image uploaded");
     } catch (err) {
       toast.error(errMsg(err, "Upload failed"));

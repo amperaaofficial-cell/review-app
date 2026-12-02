@@ -1,3 +1,4 @@
+import SearchableSelect from "@/console/SearchableSelect";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, Trash2, Star, Images } from "lucide-react";
@@ -414,7 +415,7 @@ export default function Catalogs({ storeId, store }) {
               <h2 className="text-base font-bold flex-1 flex items-center gap-2">
                 <Images size={18} /> Items & galleries
               </h2>
-              <select
+              <SearchableSelect
                 className="inp h-9 w-auto"
                 value={active || ""}
                 onChange={(e) => setActive(e.target.value || null)}
@@ -426,7 +427,7 @@ export default function Catalogs({ storeId, store }) {
                     {c.name}
                   </option>
                 ))}
-              </select>
+              </SearchableSelect>
               <button
                 className="btn-primary"
                 disabled={!p.can("menu", "create") || !cats.data?.length}

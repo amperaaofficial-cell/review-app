@@ -1,4 +1,5 @@
-﻿import { useEffect, useMemo, useState, Fragment } from "react";
+import SearchableSelect from "@/console/SearchableSelect";
+import { useEffect, useMemo, useState, Fragment } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -424,6 +425,17 @@ function InventoryAndCharts({ data, trend, detail }) {
   );
 }
 
+function RatingBreakdown({ rows = [] }) {
+  return <section className="space-y-3" aria-label="Rating breakdown">
+    <h2 className="font-bold">Review inventory by star rating</h2>
+    <p className="text-xs text-slate-500">Current eligible reviews. Percentages use the total for each rating; cooldowns are independent for every store.</p>
+    <TableWrap><table className="tbl"><thead><tr>{["Rating", "Total reviews", "Available", "In cooldown", "Available %", "Cooldown %"].map((label) => <th key={label}>{label}</th>)}</tr></thead>
+      <tbody>{rows.map((row) => <tr key={row.rating} data-testid={`rating-${row.rating}`}><td className="font-bold">{row.rating} star</td>
+        <td>{number(row.total_templates)}</td><td>{number(row.available)}</td><td>{number(row.cooldown)}</td>
+        <td>{pct(row.availability_percentage)}</td><td>{pct(row.cooldown_percentage)}</td></tr>)}</tbody></table></TableWrap>
+  </section>;
+}
+
 export default function ReviewAnalytics() {
   const { storeId } = useParams();
   const [params, setParams] = useSearchParams();
@@ -432,11 +444,14 @@ export default function ReviewAnalytics() {
   const [search, setSearch] = useState(params.get("q") || "");
   const [expanded, setExpanded] = useState(null);
   const [optionsPage, setOptionsPage] = useState(1);
+  const [optionSearch, setOptionSearch] = useState("");
   const [templateDraft, setTemplateDraft] = useState(
     params.get("history_template") || "",
   );
   const [templateError, setTemplateError] = useState("");
   const detail = !!storeId;
+  const allAnalytics = params.get("view") === "all";
+  const showAnalytics = detail || allAnalytics;
   const f = useMemo(() => {
     const p = new URLSearchParams(queryString);
     return {
@@ -464,6 +479,7 @@ export default function ReviewAnalytics() {
       else next.delete(key);
       next.delete("page");
       next.delete("history_page");
+      next.delete("inventory_page");
       return next;
     });
   };
@@ -501,8 +517,8 @@ export default function ReviewAnalytics() {
     ...QUERY,
   });
   const options = useQuery({
-    queryKey: ["review-analytics", "options", f.q, optionsPage],
-    queryFn: () => get(`${BASE}/options`, { q: f.q, page: optionsPage }),
+    queryKey: ["review-analytics", "options", optionSearch, optionsPage],
+    queryFn: () => get(`${BASE}/options`, { q: optionSearch, page: optionsPage }),
     staleTime: 30000,
   });
   const history = useQuery({
@@ -526,6 +542,19 @@ export default function ReviewAnalytics() {
     enabled: ready,
     ...QUERY,
   });
+  const inventoryPage = Math.max(1, Number(params.get("inventory_page")) || 1);
+  const inventory = useQuery({
+    queryKey: ["review-analytics", "inventory", f, inventoryPage, params.get("inventory_rating"), params.get("inventory_status"), params.get("inventory_text")],
+    queryFn: () => get(`${BASE}/inventory`, { ...f, page: inventoryPage, size: 25,
+      rating: params.get("inventory_rating") || undefined, availability: params.get("inventory_status") || undefined,
+      text: params.get("inventory_text") || undefined }),
+    enabled: ready && showAnalytics, ...QUERY,
+  });
+  const storeLink = (id) => {
+    const next = new URLSearchParams(params);
+    ["q", "store_id", "industry", "status", "page", "history_page", "inventory_page"].forEach((key) => next.delete(key));
+    return `${BASE}/stores/${id}${next.toString() ? `?${next}` : ""}`;
+  };
   const data = overview.data;
   const s = data?.summary;
   const currentStore = data?.comparisons.find((row) => row.id === f.store_id);
@@ -634,7 +663,7 @@ export default function ReviewAnalytics() {
             ? `${currentStore?.name || "Store"} review analytics`
             : "Review Analytics"
         }
-        desc="Actual successful copies, current template availability, and independent store cooldowns."
+        desc="Library review inventory, successful copies, and independent store cooldowns."
         actions={
           <button
             className="btn-ghost"
@@ -646,12 +675,20 @@ export default function ReviewAnalytics() {
           </button>
         }
       />
+      {detail && <Link className="btn-outline inline-flex" to={`${BASE}?view=all`}>All store analytics</Link>}
       {detail && currentStore && (
         <p className="text-sm text-[#64748B]">
           {currentStore.industry || "No industry"} ·{" "}
           <Badge s={currentStore.status} /> · Store ID: {currentStore.id}
         </p>
       )}
+      {!detail && <nav className="flex gap-2" aria-label="Analytics views">
+        <button className={allAnalytics ? "btn-outline" : "btn-primary"} aria-pressed={!allAnalytics} onClick={() => change("view", "")}>Stores overview</button>
+        <button className={allAnalytics ? "btn-primary" : "btn-outline"} aria-pressed={allAnalytics} onClick={() => {
+          setParams((previous) => { const next = new URLSearchParams(previous); next.set("view", "all");
+            ["store_id", "q", "page", "history_page"].forEach((key) => next.delete(key)); return next; });
+        }}>All store analytics</button>
+      </nav>}
       <section
         className="card p-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
         aria-label="Review analytics filters"
@@ -661,30 +698,20 @@ export default function ReviewAnalytics() {
             className="inp"
             aria-label="Search store name"
             value={search}
+            maxLength={120}
             onChange={(e) => setSearch(e.target.value)}
           />
         </Field>
         <Field label="Store">
-          <select
+          <SearchableSelect
             className="inp"
             aria-label="Store"
             value={f.store_id || ""}
             disabled={detail}
+            onSearchChange={(text) => { setOptionSearch(text); setOptionsPage(1); }}
+            loading={options.isFetching}
             onChange={(e) => change("store_id", e.target.value)}
-          >
-            <option value="">All stores</option>
-            {currentOption && (
-              <option value={f.store_id}>
-                {currentStore?.name || f.store_id}
-              </option>
-            )}
-            {storeOptions.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.name}
-              </option>
-            ))}
-          </select>
-          {(options.data?.store_total || 0) > 50 && (
+            footer={(options.data?.store_total || 0) > 50 && (
             <div className="flex gap-2 text-xs mt-1">
               <button
                 disabled={optionsPage === 1}
@@ -701,9 +728,23 @@ export default function ReviewAnalytics() {
               </button>
             </div>
           )}
+          >
+            <option value="">All stores</option>
+            {currentOption && (
+              <option value={f.store_id}>
+                {currentStore?.name || f.store_id}
+              </option>
+            )}
+            {storeOptions.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.name}
+              </option>
+            ))}
+          </SearchableSelect>
+
         </Field>
         <Field label="Language">
-          <select
+          <SearchableSelect
             className="inp"
             aria-label="Language"
             value={f.language || ""}
@@ -715,10 +756,10 @@ export default function ReviewAnalytics() {
                 {label}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </Field>
         <Field label="Industry">
-          <select
+          <SearchableSelect
             className="inp"
             aria-label="Industry"
             value={f.industry || ""}
@@ -728,10 +769,10 @@ export default function ReviewAnalytics() {
             {options.data?.industries.map((value) => (
               <option key={value}>{value}</option>
             ))}
-          </select>
+          </SearchableSelect>
         </Field>
         <Field label="Store status">
-          <select
+          <SearchableSelect
             className="inp"
             aria-label="Store status"
             value={f.status || ""}
@@ -741,10 +782,10 @@ export default function ReviewAnalytics() {
             {options.data?.statuses.map((value) => (
               <option key={value}>{value}</option>
             ))}
-          </select>
+          </SearchableSelect>
         </Field>
         <Field label="Date range">
-          <select
+          <SearchableSelect
             className="inp"
             aria-label="Date range"
             value={f.period}
@@ -757,6 +798,7 @@ export default function ReviewAnalytics() {
                 next.delete("end");
                 next.delete("page");
                 next.delete("history_page");
+      next.delete("inventory_page");
                 return next;
               });
             }}
@@ -766,7 +808,7 @@ export default function ReviewAnalytics() {
             <option value="30">Last 30 days</option>
             <option value="90">Last 90 days</option>
             <option value="custom">Custom range</option>
-          </select>
+          </SearchableSelect>
         </Field>
         {f.period === "custom" && (
           <>
@@ -799,7 +841,146 @@ export default function ReviewAnalytics() {
         </p>
       )}
       {ready && overview.isLoading && <Loading rows={6} />}
-      {data && ready && (
+      {!detail && ready && (
+        <section className="space-y-3">
+          <h2 className="font-bold">Store performance</h2>
+          <p className="text-sm text-slate-500">Search for a store, compare its review inventory, then open its complete analytics.</p>
+          <ErrorNotice query={table} />
+          <div className="flex flex-wrap gap-2">
+            <SearchableSelect
+              className="inp w-auto"
+              aria-label="Sort stores"
+              value={sort}
+              onChange={(e) => change("sort", e.target.value)}
+            >
+              {[
+                ["name", "Store name"],
+                ["total_uses", "Total uses"],
+                ["unique_used", "Unique used"],
+                ["usage_percentage", "Usage percentage"],
+                ["available", "Available reviews"],
+                ["cooldown", "Cooldown count"],
+                ["total_templates", "Eligible templates"],
+              ].map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </SearchableSelect>
+            <SearchableSelect
+              className="inp w-auto"
+              aria-label="Sort direction"
+              value={direction}
+              onChange={(e) => change("direction", e.target.value)}
+            >
+              <option value="desc">Descending</option>
+              <option value="asc">Ascending</option>
+            </SearchableSelect>
+          </div>
+          <TableWrap>
+            {table.isLoading ? (
+              <Loading />
+            ) : !table.data?.items.length ? (
+              <Empty title="No matching stores" />
+            ) : (
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    {[
+                      "Store",
+                      "Status",
+                      "Total templates",
+                      "Available",
+                      "In cooldown",
+                      "Unique used",
+                      "Total uses",
+                      "Usage %",
+                      "Availability %",
+                      "Cooldown %",
+                      "5 star reviews",
+                      "5 star cooldown",
+                      "5 star cooldown %",
+                      "Actions",
+                    ].map((label) => (
+                      <th key={label}>{label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {table.data.items.map((row) => (
+                    <Fragment key={row.id}>
+                      <tr data-testid={`analytics-store-${row.id}`}>
+                        <td>
+                          <Link
+                            className="font-bold text-[#2563EB]"
+                            to={storeLink(row.id)}
+                          >
+                            {row.name}
+                          </Link>
+                        </td>
+                        <td>
+                          <Badge s={row.status} />
+                        </td>
+                        {[
+                          "total_templates",
+                          "available",
+                          "cooldown",
+                          "unique_used",
+                          "total_uses",
+                        ].map((key) => (
+                          <td key={key}>{number(row[key])}</td>
+                        ))}
+                        {[
+                          "usage_percentage",
+                          "availability_percentage",
+                          "cooldown_percentage",
+                        ].map((key) => (
+                          <td key={key}>{pct(row[key])}</td>
+                        ))}
+                        <td>{number(row.ratings?.find((r) => r.rating === 5)?.total_templates)}</td>
+                        <td>{number(row.ratings?.find((r) => r.rating === 5)?.cooldown)}</td>
+                        <td>{pct(row.ratings?.find((r) => r.rating === 5)?.cooldown_percentage)}</td>
+                        <td className="whitespace-nowrap">
+                          <Link
+                            className="btn-ghost"
+                            to={storeLink(row.id)}
+                          >
+                            View Analytics
+                          </Link>
+                          <button
+                            className="btn-ghost"
+                            aria-expanded={expanded === row.id}
+                            onClick={() =>
+                              setExpanded(expanded === row.id ? null : row.id)
+                            }
+                          >
+                            Language breakdown
+                          </button>
+                        </td>
+                      </tr>
+                      {expanded === row.id && (
+                        <tr>
+                          <td colSpan={14}>
+                            <LanguageTable rows={row.languages} />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <Pager
+              page={page}
+              total={table.data?.total}
+              size={size}
+              setSize={(value) => change("size", value)}
+              setPage={(value) => setPage("page", value)}
+            />
+          </TableWrap>
+        </section>
+      )}
+      {data && ready && showAnalytics && (
         <>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {cards.map(([label, value, icon, sub]) => (
@@ -848,142 +1029,36 @@ export default function ReviewAnalytics() {
               </p>
             )}
           </div>
+          <RatingBreakdown rows={data.ratings} />
           <InventoryAndCharts data={data} trend={trend} detail={detail} />
         </>
       )}
-      {!detail && ready && (
-        <section className="space-y-3">
-          <h2 className="font-bold">Store performance</h2>
-          <ErrorNotice query={table} />
-          <div className="flex flex-wrap gap-2">
-            <select
-              className="inp w-auto"
-              aria-label="Sort stores"
-              value={sort}
-              onChange={(e) => change("sort", e.target.value)}
-            >
-              {[
-                ["name", "Store name"],
-                ["total_uses", "Total uses"],
-                ["unique_used", "Unique used"],
-                ["usage_percentage", "Usage percentage"],
-                ["available", "Available reviews"],
-                ["cooldown", "Cooldown count"],
-                ["total_templates", "Eligible templates"],
-              ].map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <select
-              className="inp w-auto"
-              aria-label="Sort direction"
-              value={direction}
-              onChange={(e) => change("direction", e.target.value)}
-            >
-              <option value="desc">Descending</option>
-              <option value="asc">Ascending</option>
-            </select>
-          </div>
-          <TableWrap>
-            {table.isLoading ? (
-              <Loading />
-            ) : !table.data?.items.length ? (
-              <Empty title="No matching stores" />
-            ) : (
-              <table className="tbl">
-                <thead>
-                  <tr>
-                    {[
-                      "Store",
-                      "Status",
-                      "Total templates",
-                      "Available",
-                      "In cooldown",
-                      "Unique used",
-                      "Total uses",
-                      "Usage %",
-                      "Availability %",
-                      "Cooldown %",
-                      "Actions",
-                    ].map((label) => (
-                      <th key={label}>{label}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {table.data.items.map((row) => (
-                    <Fragment key={row.id}>
-                      <tr data-testid={`analytics-store-${row.id}`}>
-                        <td>
-                          <Link
-                            className="font-bold text-[#2563EB]"
-                            to={`/super/review-analytics/stores/${row.id}${queryString ? `?${queryString}` : ""}`}
-                          >
-                            {row.name}
-                          </Link>
-                        </td>
-                        <td>
-                          <Badge s={row.status} />
-                        </td>
-                        {[
-                          "total_templates",
-                          "available",
-                          "cooldown",
-                          "unique_used",
-                          "total_uses",
-                        ].map((key) => (
-                          <td key={key}>{number(row[key])}</td>
-                        ))}
-                        {[
-                          "usage_percentage",
-                          "availability_percentage",
-                          "cooldown_percentage",
-                        ].map((key) => (
-                          <td key={key}>{pct(row[key])}</td>
-                        ))}
-                        <td className="whitespace-nowrap">
-                          <Link
-                            className="btn-ghost"
-                            to={`/super/review-analytics/stores/${row.id}${queryString ? `?${queryString}` : ""}`}
-                          >
-                            View Analytics
-                          </Link>
-                          <button
-                            className="btn-ghost"
-                            aria-expanded={expanded === row.id}
-                            onClick={() =>
-                              setExpanded(expanded === row.id ? null : row.id)
-                            }
-                          >
-                            Language breakdown
-                          </button>
-                        </td>
-                      </tr>
-                      {expanded === row.id && (
-                        <tr>
-                          <td colSpan={11}>
-                            <LanguageTable rows={row.languages} />
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            <Pager
-              page={page}
-              total={table.data?.total}
-              size={size}
-              setSize={(value) => change("size", value)}
-              setPage={(value) => setPage("page", value)}
-            />
-          </TableWrap>
-        </section>
-      )}
-      {ready && (
+      {ready && showAnalytics && <section className="space-y-3" aria-label="Current review inventory">
+        <h2 className="font-bold">Full review inventory</h2>
+        <p className="text-xs text-slate-500">Every currently eligible review, including unused reviews. Date filters apply to usage history below.</p>
+        <div className="card p-3 flex flex-wrap gap-3">
+          <input className="inp sm:max-w-xs" aria-label="Search review text" placeholder="Search review text…" value={params.get("inventory_text") || ""} onChange={(e) => change("inventory_text", e.target.value)} />
+          <SearchableSelect className="inp sm:w-40" aria-label="Inventory rating" value={params.get("inventory_rating") || ""} onChange={(e) => change("inventory_rating", e.target.value)}>
+            <option value="">All ratings</option>{[5,4,3,2,1].map((r) => <option key={r} value={r}>{r} star</option>)}
+          </SearchableSelect>
+          <SearchableSelect className="inp sm:w-48" aria-label="Inventory availability" value={params.get("inventory_status") || ""} onChange={(e) => change("inventory_status", e.target.value)}>
+            <option value="">All availability</option><option value="available">Available</option><option value="cooldown">In cooldown</option>
+          </SearchableSelect>
+        </div>
+        <ErrorNotice query={inventory} />
+        <TableWrap>
+          {inventory.isLoading ? <Loading /> : !inventory.data?.items.length ? <Empty title="No reviews match these filters" /> :
+            <table className="tbl"><thead><tr>{["Store", "Review", "Rating", "Language", "Tags", "Availability", "Cooldown expires", "Template ID"].map((name) => <th key={name}>{name}</th>)}</tr></thead>
+              <tbody>{inventory.data.items.map((row) => <tr key={`${row.store_id}-${row.template_id}`}>
+                <td>{row.store_name}</td><td className="min-w-[280px] max-w-xl whitespace-pre-wrap break-words">{row.text}</td>
+                <td>{row.rating} star</td><td>{LANGS[row.language] || "Unclassified"}</td><td>{row.tags?.join(", ") || "—"}</td>
+                <td><Badge s={row.in_cooldown ? "suspended" : "active"}>{row.in_cooldown ? "In cooldown" : "Available"}</Badge></td>
+                <td>{row.in_cooldown ? when(row.cooldown_expires_at) : "—"}</td><td className="text-xs">{row.template_id}</td>
+              </tr>)}</tbody></table>}
+          <Pager page={inventoryPage} size={25} total={inventory.data?.total} setPage={(value) => setPage("inventory_page", value)} />
+        </TableWrap>
+      </section>}
+      {ready && showAnalytics && (
         <section className="space-y-3">
           <h2 className="font-bold">Review usage history</h2>
           <p className="text-xs text-[#64748B]">
@@ -993,7 +1068,7 @@ export default function ReviewAnalytics() {
           <ErrorNotice query={history} />
           <div className="card p-3 flex flex-wrap gap-3 items-end">
             <Field label="Rating">
-              <select
+              <SearchableSelect
                 className="inp"
                 aria-label="History rating"
                 value={params.get("history_rating") || ""}
@@ -1003,7 +1078,7 @@ export default function ReviewAnalytics() {
                 {[1, 2, 3, 4, 5].map((value) => (
                   <option key={value}>{value}</option>
                 ))}
-              </select>
+              </SearchableSelect>
             </Field>
             <Field label="Review template ID">
               <input
@@ -1029,7 +1104,7 @@ export default function ReviewAnalytics() {
               Apply template filter
             </button>
             <Field label="Usage / current cooldown status">
-              <select
+              <SearchableSelect
                 className="inp"
                 aria-label="History status"
                 value={params.get("history_status") || ""}
@@ -1046,7 +1121,7 @@ export default function ReviewAnalytics() {
                     {label}
                   </option>
                 ))}
-              </select>
+              </SearchableSelect>
             </Field>
             {templateError && (
               <p role="alert" className="text-xs text-red-700">
@@ -1089,7 +1164,7 @@ export default function ReviewAnalytics() {
                         className="min-w-[220px]"
                         title={row.text || "Historical text unavailable"}
                       >
-                        {row.text?.slice(0, 140) ||
+                        {row.text ||
                           "Historical text unavailable"}
                       </td>
                       <td>{row.rating || "Unavailable"}</td>

@@ -14,7 +14,7 @@ jest.mock("recharts", () => {
 const sid = "507f1f77bcf86cd799439011";
 const language = (key, total, available, cooldown, uses, unique) => ({ language: key, total_templates: total, available, cooldown, total_uses: uses, unique_used: unique, usage_percentage: total ? unique/total*100 : 0, availability_percentage: total ? available/total*100 : 0, cooldown_percentage: total ? cooldown/total*100 : 0 });
 const langs = [language("en",2,1,1,2,1),language("hi",1,1,0,1,1),language("gu",0,0,0,0,0),language("unknown",0,0,0,1,1)];
-const row = { id: sid, name: "Alpha", industry: "salon", status: "active", total_templates: 3, available: 2, cooldown: 1, total_uses: 4, unique_used: 3, usage_percentage: 100, availability_percentage: 66.67, cooldown_percentage: 33.33, languages: langs };
+const row = { id: sid, name: "Alpha", industry: "salon", status: "active", total_templates: 3, available: 2, cooldown: 1, total_uses: 4, unique_used: 3, usage_percentage: 100, availability_percentage: 66.67, cooldown_percentage: 33.33, languages: langs, ratings: [{ rating: 5, total_templates: 3, available: 2, cooldown: 1, availability_percentage: 66.67, cooldown_percentage: 33.33 }] };
 let container, root, client, errorPath, empty;
 const text = () => container.textContent;
 const byLabel = (label) => container.querySelector(`[aria-label="${label}"]`);
@@ -34,9 +34,10 @@ function response(path) {
   if (errorPath && path.endsWith(errorPath)) return Promise.reject({ response: { data: { detail: "Analytics unavailable" } } });
   if (path.endsWith("/options")) return Promise.resolve({ stores: [{ id: sid, name: "Alpha" }], store_total: 1, industries: ["salon"], statuses: ["active"] });
   if (path.endsWith("/overview")) return Promise.resolve({ summary: { ...row, total_stores: empty ? 0 : 1, distinct_templates: empty ? 0 : 3, ...(empty ? { total_templates:0,available:0,cooldown:0,total_uses:0,unique_used:0,usage_percentage:0 } : {}) },
-    languages: empty ? langs.map((r) => language(r.language,0,0,0,0,0)) : langs, comparisons: empty ? [] : [row], comparison: null,
+    ratings: empty ? [] : row.ratings, languages: empty ? langs.map((r) => language(r.language,0,0,0,0,0)) : langs, comparisons: empty ? [] : [row], comparison: null,
     quality: { unassigned_store_uses:0,unclassified_language_uses:empty ? 0 : 1 }, range:{ as_of:"2026-11-27T00:00:00Z" } });
   if (path.endsWith("/stores")) return Promise.resolve({ items: empty ? [] : [row], total: empty ? 0 : 1 });
+  if (path.endsWith("/inventory")) return Promise.resolve({ items: empty ? [] : [{store_id:sid,store_name:"Alpha",template_id:sid,text:"Complete unused five star review",rating:5,language:"en",tags:["service"],in_cooldown:false}], total:empty ? 0 : 1 });
   if (path.endsWith("/trends")) return Promise.resolve({ items: empty ? [] : [{ date:"2026-11",total:4,en:2,hi:1,gu:0,unknown:1 }], grain:"month" });
   if (path.endsWith("/usage-history")) return Promise.resolve({ items: empty ? [] : [{ id:"copy-1",store_name:"Alpha",template_id:sid,rating:5,language:"unknown",tags:[],text:null,usage_status:"successful",current_cooldown_status:"cleared",copied_at:"2026-11-27T00:00:00Z" }], total: empty ? 0 : 1 });
   throw new Error("Unexpected API "+path);
@@ -47,7 +48,7 @@ beforeEach(() => {
   container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); client.clear(); container.remove(); });
-const render = async (entry = "/super/review-analytics") => {
+const render = async (entry = "/super/review-analytics?view=all") => {
   await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[entry]}><Location /><Routes><Route path="/super/review-analytics" element={<ReviewAnalytics />} /><Route path="/super/review-analytics/stores/:storeId" element={<ReviewAnalytics />} /></Routes></MemoryRouter></QueryClientProvider>));
   await flush();
 };
@@ -68,14 +69,14 @@ test("language and status filters reach summary, table, trends, and history with
 });
 
 test("store detail navigation keeps filters, shows all language charts, and returns globally", async () => {
-  await render("/super/review-analytics?language=hi");
+  await render("/super/review-analytics?view=all&language=hi");
   await click(button("Language breakdown")); expect(button("Language breakdown").getAttribute("aria-expanded")).toBe("true");
   await click(Array.from(container.querySelectorAll("a")).find((element) => element.textContent === "View Analytics"));
-  expect(container.querySelector('[data-testid="location"]').textContent).toContain(`/stores/${sid}?language=hi`);
+  expect(container.querySelector('[data-testid="location"]').textContent).toContain(`/stores/${sid}?view=all&language=hi`);
   for (const title of ["Alpha review analytics","Language availability","Language cooldown","Language usage percentage","Store review activity by language","Store language breakdown"]) expect(text()).toContain(title);
   expect(get).toHaveBeenCalledWith("/super/review-analytics/overview",expect.objectContaining({ store_id:sid,language:"hi" }));
   await click(Array.from(container.querySelectorAll("a")).find((element) => element.textContent.includes("Back to global analytics")));
-  expect(container.querySelector('[data-testid="location"]').textContent).toBe("/super/review-analytics?language=hi");
+  expect(container.querySelector('[data-testid="location"]').textContent).toBe("/super/review-analytics?view=all&language=hi");
 });
 
 test("custom ranges wait for both dates then reach every analytics query", async () => {
@@ -99,4 +100,32 @@ test("API failures are visible and a retry can recover", async () => {
   errorPath="/overview"; await render(); expect(text()).toContain("Analytics unavailable");
   errorPath=""; await click(button("Retry")); expect(text()).toContain("Active review templates");
   const calls=get.mock.calls.length; await click(button("Refresh")); expect(get.mock.calls.length).toBeGreaterThan(calls);
+});
+
+
+test("opens with searchable store details before opting into all-store analytics", async () => {
+  await render("/super/review-analytics");
+  expect(text()).toContain("Store performance");
+  expect(text()).toContain("5 star cooldown %");
+  expect(text()).not.toContain("Review availability overview");
+  expect(get.mock.calls.some(([path]) => path.endsWith("/inventory"))).toBe(false);
+  await click(button("All store analytics"));
+  expect(text()).toContain("Review inventory by star rating");
+  expect(text()).toContain("Complete unused five star review");
+  await change("Inventory rating", "5");
+  await change("Inventory availability", "cooldown");
+  expect(get).toHaveBeenCalledWith("/super/review-analytics/inventory", expect.objectContaining({rating:"5",availability:"cooldown"}));
+});
+
+test("store dropdown searches the server as characters change without applying a store-name filter", async () => {
+  await render();
+  await click(container.querySelector('button[aria-label="Store"]'));
+  const search = document.querySelector('input[aria-label="Search Store"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(search,"Al");
+    search.dispatchEvent(new Event("input",{bubbles:true}));
+  });
+  await flush();
+  expect(get).toHaveBeenCalledWith("/super/review-analytics/options",{q:"Al",page:1});
+  expect(document.querySelector('[role="option"]').textContent).toContain("All stores");
 });

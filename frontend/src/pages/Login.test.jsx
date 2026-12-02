@@ -21,3 +21,10 @@ test.each([["store_admin","/admin"],["super_admin","/super"]])("email and passwo
  expect(api.post).toHaveBeenCalledWith("/auth/login",{email:"admin@example.test",password:"secure-password"});
  expect(mockNavigate).toHaveBeenCalledWith(path);
 });
+
+
+test("uses the supplied Amperaa logo in desktop and mobile branding", () => {
+ const logos=container.querySelectorAll('img[alt="Amperaa — Technology and Brand Solutions"]');
+ expect(logos).toHaveLength(2);
+ for(const logo of logos) expect(logo.getAttribute("src")).toBe("/amperaa_logo/amperaa-tilt-logo.svg");
+});

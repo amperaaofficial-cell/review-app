@@ -9,7 +9,7 @@ Upgrade in place (React CRA + FastAPI + MongoDB). The existing architecture and 
 | 2 | Google sign-in/sign-up + account linking | NOT STARTED — needs GOOGLE_CLIENT_ID |
 | 3 | Multi-image items, rich product fields, multiple catalogs, deep links, Share Center | NOT STARTED |
 | 4 | EN/HI/GU review library, language pill, per-store languages, CSV language validation | DONE (customer UI strings for Review/Menu/Info translated; Stamps text still English) |
-| 5 | AI review assistance (GPT), topics, budgets | NOT STARTED — needs model choice (Emergent key or OpenAI key) |
+| 5 | AI review assistance (GPT), topics, budgets | NOT STARTED — requires OPENAI_API_KEY and AI_MODEL |
 | 6 | Customer panel redesign | PARTIAL: glass header with language pill + Info icon, Review shortcut after the name, Info removed from bottom nav, attribution footer |
 | 7 | Return Passport, points, tiers, verified visits, favorites | NOT STARTED |
 | 8 | Feedback tickets, offers, notifications, campaigns | NOT STARTED |

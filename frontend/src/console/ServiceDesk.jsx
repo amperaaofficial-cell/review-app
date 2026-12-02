@@ -1,3 +1,4 @@
+import SearchableSelect from "@/console/SearchableSelect";
 import { TableWrap, useTablePage } from "./TablePagination";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -352,7 +353,7 @@ function Desk({ storeId, store, kind, canManage }) {
         {!isRoom && <label><span className="lbl">Table</span><input className="inp" maxLength={80} value={tableFilter} onChange={(e) => setTableFilter(e.target.value)} /></label>}
         <label><span className="lbl">Customer</span><input className="inp" maxLength={80} value={customerFilter} onChange={(e) => setCustomerFilter(e.target.value)} /></label>
         <label className="flex-1 min-w-[180px]"><span className="lbl">Search {isRoom ? "booking, room or guest" : "order, table or customer"}</span><input className="inp" value={search} maxLength={120} onChange={(e) => setSearch(e.target.value)} placeholder="Number, name or phone" /></label>
-        <label><span className="lbl">Status</span><select className="inp capitalize" value={status} onChange={(e) => { setStatus(e.target.value); setSelected(null); }}><option value="all">All statuses</option>{Object.keys(d?.transitions || {}).map((x) => <option key={x} value={x}>{title(x)}</option>)}</select></label>
+        <label><span className="lbl">Status</span><SearchableSelect className="inp capitalize" value={status} onChange={(e) => { setStatus(e.target.value); setSelected(null); }}><option value="all">All statuses</option>{Object.keys(d?.transitions || {}).map((x) => <option key={x} value={x}>{title(x)}</option>)}</SearchableSelect></label>
       </div>
       {isRoom && <p className="text-xs text-slate-600">Status colors: <span className="text-green-800 font-semibold">Green: new booking</span> · <span className="text-blue-700 font-semibold">Blue: confirmed</span> · <span className="text-violet-700 font-semibold">Violet: checked in</span></p>}
       {[["current", q, currentRows], ["history", history, historyRows]].map(([group, query, groupRows]) => <section key={group} data-testid={`service-${group}-${kind}`} className={`card overflow-hidden ${group === "current" ? "service-section-current" : ""}`}>

@@ -1,3 +1,4 @@
+import SearchableSelect from "@/console/SearchableSelect";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -602,6 +603,7 @@ export default function Templates() {
         desc=""
         actions={
           <>
+            <a className="btn-outline" href={flt.store_id ? `/super/review-analytics/stores/${flt.store_id}` : "/super/review-analytics"}>Review analytics</a>
             <button
               className="btn-outline"
               onClick={sample}
@@ -686,7 +688,7 @@ export default function Templates() {
           onChange={(e) => setF("q", e.target.value)}
           data-testid="filter-q"
         />
-        <select
+        <SearchableSelect
           className="inp"
           value={flt.rating}
           onChange={(e) => setF("rating", e.target.value)}
@@ -698,8 +700,8 @@ export default function Templates() {
               {r}★
             </option>
           ))}
-        </select>
-        <select
+        </SearchableSelect>
+        <SearchableSelect
           className="inp"
           value={flt.industry}
           onChange={(e) => setF("industry", e.target.value)}
@@ -711,8 +713,8 @@ export default function Templates() {
               {c.name}
             </option>
           ))}
-        </select>
-        <select
+        </SearchableSelect>
+        <SearchableSelect
           className="inp"
           value={flt.language}
           onChange={(e) => setF("language", e.target.value)}
@@ -722,8 +724,8 @@ export default function Templates() {
           <option value="en">English</option>
           <option value="hi">Hindi</option>
           <option value="gu">Gujarati</option>
-        </select>
-        <select
+        </SearchableSelect>
+        <SearchableSelect
           className="inp"
           value={flt.store_id}
           onChange={(e) => setF("store_id", e.target.value)}
@@ -735,8 +737,8 @@ export default function Templates() {
               {s.name}
             </option>
           ))}
-        </select>
-        <select
+        </SearchableSelect>
+        <SearchableSelect
           className="inp"
           value={flt.usage}
           onChange={(e) => setF("usage", e.target.value)}
@@ -746,7 +748,7 @@ export default function Templates() {
           <option value="available">Available</option>
           <option value="cooldown">In cooldown</option>
           <option value="never">Never used</option>
-        </select>
+        </SearchableSelect>
       </div>
       {flt.store_id && (
         <div className="card p-3 mb-4 flex flex-wrap items-center justify-between gap-3">

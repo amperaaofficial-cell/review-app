@@ -1,3 +1,4 @@
+import SearchableSelect from "@/console/SearchableSelect";
 import PasswordResetButton from "./PasswordResetButton";
 import { TableWrap, useTablePage } from "./TablePagination";
 import { useState } from "react";
@@ -48,9 +49,9 @@ function Directory({ storeId, global = false }) {
   return <div className="space-y-4">
     <div className="card p-4 flex flex-wrap gap-3 items-end">
       <label className="flex-1"><span className="lbl">Search customers</span><input className="inp" maxLength={120} placeholder="Name, phone or email" value={search} onChange={(e) => setSearch(e.target.value)} /></label>
-      {global && <><label><span className="lbl">Store</span><select className="inp" value={sid} onChange={(e) => setSid(e.target.value)}><option value="">All stores</option>{storeList.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label><span className="lbl">Store access</span><select className="inp" value={active} onChange={(e) => setActive(e.target.value)}>{["all", "active", "inactive"].map((s) => <option key={s}>{s}</option>)}</select></label></>}
-      {global && <label><span className="lbl">Account status</span><select className="inp" value={accountStatus} onChange={(e) => setAccountStatus(e.target.value)}>{["all", "active", "inactive", "guest"].map((s) => <option key={s}>{s}</option>)}</select></label>}
-      <label><span className="lbl">Activity</span><select className="inp" value={segment} onChange={(e) => setSegment(e.target.value)}>{[["all", "All customers"], ["recent", "Added in last 30 days"], ["returning", "Returning customers"], ["orders", "With orders"], ["bookings", "With room bookings"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      {global && <><label><span className="lbl">Store</span><SearchableSelect className="inp" value={sid} onChange={(e) => setSid(e.target.value)}><option value="">All stores</option>{storeList.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</SearchableSelect></label><label><span className="lbl">Store access</span><SearchableSelect className="inp" value={active} onChange={(e) => setActive(e.target.value)}>{["all", "active", "inactive"].map((s) => <option key={s}>{s}</option>)}</SearchableSelect></label></>}
+      {global && <label><span className="lbl">Account status</span><SearchableSelect className="inp" value={accountStatus} onChange={(e) => setAccountStatus(e.target.value)}>{["all", "active", "inactive", "guest"].map((s) => <option key={s}>{s}</option>)}</SearchableSelect></label>}
+      <label><span className="lbl">Activity</span><SearchableSelect className="inp" value={segment} onChange={(e) => setSegment(e.target.value)}>{[["all", "All customers"], ["recent", "Added in last 30 days"], ["returning", "Returning customers"], ["orders", "With orders"], ["bookings", "With room bookings"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</SearchableSelect></label>
       {[["start", "Created from (UTC)"], ["end", "Created through (UTC)"]].map(([key, title]) => <label key={key}><span className="lbl">{title}</span><input className="inp" type="date" value={dates[key]} onChange={(e) => setDates({ ...dates, [key]: e.target.value })} /></label>)}
       {!global && perms.can("customers", "create") && <button className="btn-primary" onClick={() => setEdit({ name: "", phone: "", email: "", notes: "" })}>Add Customer</button>}
     </div>

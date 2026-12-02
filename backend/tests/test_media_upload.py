@@ -1,140 +1,79 @@
-# Media upload (Emergent built-in object storage) - upload/validation/serve/delete/status
+"""Isolated R2 media tests; no live uploads or application data changes."""
 import io
 import os
-import uuid
-import pytest
-import requests
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+os.environ.setdefault("MONGO_URL", "mongodb://localhost:27017")
+os.environ.setdefault("DB_NAME", "unused_media_unit_tests")
+from bson import ObjectId
+from fastapi import HTTPException
 from PIL import Image
+import routes_media as media
 
-BASE_URL = os.environ.get("REACT_APP_BACKEND_URL").rstrip("/")
-API = f"{BASE_URL}/api"
-from creds import SA, OWNER
-RUN = uuid.uuid4().hex[:6]
-
-
-def login(email, pw):
-    s = requests.Session()
-    r = s.post(f"{API}/auth/login", json={"email": email, "password": pw})
-    assert r.status_code == 200, r.text
-    return s
+R2 = {"R2_ACCOUNT_ID": "test-account", "R2_ACCESS_KEY_ID": "test-access", "R2_SECRET_ACCESS_KEY": "test-secret",
+      "R2_BUCKET": "test-bucket", "R2_PUBLIC_URL": "https://media.example.test"}
 
 
-def png(w=800, h=600, color=(200, 30, 60)):
-    b = io.BytesIO()
-    Image.new("RGB", (w, h), color).save(b, "PNG")
-    return b.getvalue()
+def png(width=800, height=600):
+    output = io.BytesIO()
+    Image.new("RGB", (width, height), "orange").save(output, "PNG")
+    return output.getvalue()
 
 
-@pytest.fixture(scope="module")
-def sa():
-    return login(*SA)
+class R2MediaTests(unittest.IsolatedAsyncioTestCase):
+    async def test_status_requires_complete_r2_configuration(self):
+        with patch.dict(os.environ, R2):
+            self.assertEqual((await media.status({}))["provider"], "r2")
+        with patch.dict(os.environ, {**R2, "R2_PUBLIC_URL": ""}):
+            self.assertIsNone(media.provider())
+            self.assertFalse((await media.status({}))["configured"])
+            with self.assertRaises(HTTPException) as error:
+                await media.save_image({"_id": ObjectId()}, {"_id": ObjectId()}, png(), "logo")
+            self.assertEqual(error.exception.status_code, 503)
 
+    async def test_upload_saves_full_and_thumbnail_to_r2(self):
+        collection = SimpleNamespace(insert_one=AsyncMock(return_value=SimpleNamespace(inserted_id=ObjectId())))
+        client = MagicMock()
+        store, user = {"_id": ObjectId()}, {"_id": ObjectId()}
+        with patch.dict(os.environ, R2), patch.object(media, "s3", return_value=client), patch.object(media, "db", SimpleNamespace(media=collection)):
+            doc = await media.save_image(store, user, png(1200, 900), "logo", "brand.png")
+        self.assertEqual(doc["provider"], "r2")
+        self.assertEqual((doc["width"], doc["height"]), (512, 384))
+        self.assertTrue(doc["url"].startswith("https://media.example.test/stores/"))
+        self.assertEqual(client.put_object.call_count, 2)
+        for call in client.put_object.call_args_list:
+            self.assertEqual(call.kwargs["ContentType"], "image/webp")
+            self.assertEqual(Image.open(io.BytesIO(call.kwargs["Body"])).format, "WEBP")
+        collection.insert_one.assert_awaited_once()
 
-@pytest.fixture(scope="module")
-def owner():
-    return login(*OWNER)
+    async def test_image_validation_and_limits(self):
+        with patch.dict(os.environ, R2):
+            for raw, status in [(b"not an image", 422), (png(10, 10), 422), (b"x" * (media.MAX_BYTES+1), 413)]:
+                with self.assertRaises(HTTPException) as error:
+                    await media.save_image({"_id": ObjectId()}, {"_id": ObjectId()}, raw, "logo")
+                self.assertEqual(error.exception.status_code, status)
 
+    async def test_failed_thumbnail_upload_removes_only_the_new_full_object(self):
+        client = MagicMock()
+        client.put_object.side_effect = [None, RuntimeError("storage unavailable")]
+        with patch.dict(os.environ, R2), patch.object(media, "s3", return_value=client):
+            with self.assertRaises(HTTPException) as error:
+                media._put_images(ObjectId(), "logo", b"full", b"thumb")
+        self.assertEqual(error.exception.status_code, 503)
+        client.delete_object.assert_called_once()
+        self.assertTrue(client.delete_object.call_args.kwargs["Key"].endswith("-full.webp"))
 
-@pytest.fixture(scope="module")
-def demo_id(owner):
-    return owner.get(f"{API}/auth/me").json()["stores"][0]["id"]
-
-
-@pytest.fixture(scope="module")
-def other_store(sa):
-    r = sa.post(f"{API}/super/stores", json={"name": f"TEST_Media {RUN}", "slug": f"test-media-{RUN}",
-                                              "primary_color": "#E11D48", "google_review_url": "https://example.com/r"})
-    assert r.status_code == 200, r.text
-    s = r.json()
-    yield s
-    sa.patch(f"{API}/stores/{s['id']}", json={"status": "suspended"})
-
-
-def up(sess, store_id, kind, data, name="t.png", ctype="image/png"):
-    return sess.post(f"{API}/media/upload", data={"store_id": store_id, "kind": kind},
-                     files={"file": (name, data, ctype)}, timeout=120)
-
-
-class TestMediaStatus:
-    def test_status_emergent(self, owner):
-        d = owner.get(f"{API}/media/status").json()
-        assert d["configured"] is True and d["provider"] == "emergent"
-        assert d["max_bytes"] == 5 * 1024 * 1024
-
-    def test_status_unauth(self):
-        assert requests.get(f"{API}/media/status").status_code == 401
-
-    def test_super_settings_provider(self, sa):
-        r = sa.get(f"{API}/super/settings")
-        assert r.status_code == 200
-        assert r.json().get("storage_provider") == "emergent"
-
-
-class TestMediaUpload:
-    def test_upload_logo_serve_delete(self, owner, demo_id):
-        r = up(owner, demo_id, "logo", png(1200, 900))
-        assert r.status_code == 200, r.text
-        d = r.json()
-        assert d["url"].startswith(f"/api/media/file/amperaa-review/stores/{demo_id}/logo/")
-        assert d["url"].endswith("-full.webp") and d["thumb_url"].endswith("-thumb.webp")
-        assert d["content_type"] == "image/webp" and max(d["width"], d["height"]) == 512
-        assert "_id" not in d
-        f = requests.get(f"{BASE_URL}{d['url']}")
-        assert f.status_code == 200
-        assert f.headers["content-type"] == "image/webp"
-        # Backend sets 'public, max-age=31536000, immutable' but preview ingress rewrites to no-store
-        print("Cache-Control via ingress:", f.headers.get("cache-control"))
-        im = Image.open(io.BytesIO(f.content))
-        assert im.format == "WEBP" and max(im.size) == 512
-        t = requests.get(f"{BASE_URL}{d['thumb_url']}")
-        assert t.status_code == 200 and max(Image.open(io.BytesIO(t.content)).size) == 400
-        lst = owner.get(f"{API}/media/store/{demo_id}").json()
-        assert any(m["id"] == d["id"] for m in lst)
-        assert owner.delete(f"{API}/media/{d['id']}").status_code == 200
-        assert requests.get(f"{BASE_URL}{d['url']}").status_code == 404
-        assert requests.get(f"{BASE_URL}{d['thumb_url']}").status_code == 404
-        assert not any(m["id"] == d["id"] for m in owner.get(f"{API}/media/store/{demo_id}").json())
-
-    def test_menu_full_1600(self, owner, demo_id):
-        r = up(owner, demo_id, "menu", png(3000, 1500))
-        assert r.status_code == 200, r.text
-        d = r.json()
-        assert d["width"] == 1600 and d["height"] == 800
-        owner.delete(f"{API}/media/{d['id']}")
-
-    def test_reject_non_image(self, owner, demo_id):
-        r = up(owner, demo_id, "logo", b"hello not an image", "x.txt", "text/plain")
-        assert r.status_code == 422
-
-    def test_reject_gif(self, owner, demo_id):
-        b = io.BytesIO()
-        Image.new("RGB", (100, 100)).save(b, "GIF")
-        assert up(owner, demo_id, "logo", b.getvalue(), "x.gif", "image/gif").status_code == 422
-
-    def test_reject_too_small(self, owner, demo_id):
-        assert up(owner, demo_id, "logo", png(10, 10)).status_code == 422
-
-    def test_reject_bad_kind(self, owner, demo_id):
-        assert up(owner, demo_id, "evil", png(100, 100)).status_code == 422
-
-    def test_reject_over_5mb(self, owner, demo_id):
-        big = png(100, 100) + os.urandom(5 * 1024 * 1024 + 10)
-        assert up(owner, demo_id, "logo", big).status_code == 413
-
-    def test_cross_store_403(self, owner, other_store):
-        assert up(owner, other_store["id"], "logo", png(100, 100)).status_code == 403
-
-    def test_cross_store_delete_403(self, sa, owner, other_store):
-        r = up(sa, other_store["id"], "logo", png(100, 100))
-        assert r.status_code == 200, r.text
-        mid = r.json()["id"]
-        assert owner.delete(f"{API}/media/{mid}").status_code == 403
-        assert sa.delete(f"{API}/media/{mid}").status_code == 200
-
-    def test_unauth_401(self, demo_id):
-        r = requests.post(f"{API}/media/upload", data={"store_id": demo_id, "kind": "logo"},
-                          files={"file": ("t.png", png(100, 100), "image/png")})
-        assert r.status_code == 401
-
-    def test_serve_unknown_404(self):
-        assert requests.get(f"{API}/media/file/amperaa-review/stores/x/logo/nope-full.webp").status_code == 404
+    async def test_customer_feedback_upload_uses_r2_image_pipeline(self):
+        import routes_v3_public as public
+        store, user = {"_id": ObjectId(), "features": {"feedback": True}}, {"_id": ObjectId()}
+        file = SimpleNamespace(read=AsyncMock(return_value=png()), filename="feedback.png")
+        save = AsyncMock(return_value={"url": "https://media.example.test/feedback.webp"})
+        with patch.object(public, "live_store", AsyncMock(return_value=store)), patch.object(public, "rate_limit", AsyncMock()), patch.object(media, "save_image", save):
+            result = await public.customer_upload("store", SimpleNamespace(), file, user)
+        self.assertEqual(result["url"], "https://media.example.test/feedback.webp")
+        self.assertEqual(save.call_args.args[3], "feedback")

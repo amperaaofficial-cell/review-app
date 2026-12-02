@@ -1,4 +1,5 @@
-﻿import { useState } from "react";
+import SearchableSelect from "@/console/SearchableSelect";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, get, errMsg, fmtDateTime } from "@/lib/api";
@@ -149,7 +150,7 @@ export default function Cooldowns() {
       />
       <div className="card p-4 grid gap-3 sm:grid-cols-3">
         <Field label="Store">
-          <select
+          <SearchableSelect
             className="inp"
             value={filter.store_id}
             onChange={(e) => setF("store_id", e.target.value)}
@@ -160,7 +161,7 @@ export default function Cooldowns() {
                 {s.name}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </Field>
         <Field label="Search store, review text or template ID">
           <input
@@ -170,7 +171,7 @@ export default function Cooldowns() {
           />
         </Field>
         <Field label="Rating">
-          <select
+          <SearchableSelect
             className="inp"
             value={filter.rating}
             onChange={(e) => setF("rating", e.target.value)}
@@ -179,10 +180,10 @@ export default function Cooldowns() {
             {[1, 2, 3, 4, 5].map((n) => (
               <option key={n}>{n}</option>
             ))}
-          </select>
+          </SearchableSelect>
         </Field>
         <Field label="Status">
-          <select
+          <SearchableSelect
             className="inp"
             value={filter.cooldown_status}
             onChange={(e) => setF("cooldown_status", e.target.value)}
@@ -197,7 +198,7 @@ export default function Cooldowns() {
                 {l}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </Field>
         <Field label="Sort">
           <select
@@ -412,7 +413,7 @@ export default function Cooldowns() {
                   setTemplatePage(1);
                 }}
               />
-              <select
+              <SearchableSelect
                 aria-label="Template availability"
                 className="inp"
                 value={availability}
@@ -424,7 +425,7 @@ export default function Cooldowns() {
                 <option value="">All eligible templates</option>
                 <option value="available">Available</option>
                 <option value="blocked">Blocked by cooldown</option>
-              </select>
+              </SearchableSelect>
             </div>
             {templates.isError && <p role="alert">{errMsg(templates.error)}</p>}
             <TableWrap>

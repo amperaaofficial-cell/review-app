@@ -1,3 +1,4 @@
+import SearchableSelect from "@/console/SearchableSelect";
 import { usePagedTableQuery } from "@/console/TablePagination";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -68,7 +69,7 @@ export function FeedbackInbox({ storeId }) {
         >
           <div className="space-y-2">
             <div className="flex gap-2 flex-wrap">
-              <select
+              <SearchableSelect
                 className="inp h-9 w-auto"
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
@@ -78,7 +79,7 @@ export function FeedbackInbox({ storeId }) {
                 {FB.map((s) => (
                   <option key={s}>{s}</option>
                 ))}
-              </select>
+              </SearchableSelect>
               <button
                 className="btn-outline btn-sm"
                 onClick={exportCsv}
