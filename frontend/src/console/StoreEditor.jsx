@@ -52,6 +52,7 @@ const GROUPS = {
     "website",
     "address",
     "maps_url",
+    "map_embed_url",
     "hours",
     "google_review_url",
   ],
@@ -59,6 +60,7 @@ const GROUPS = {
     "logo_url",
     "favicon_url",
     "cover_url",
+    "information_poster_url",
     "gallery",
     "primary_color",
     "secondary_color",
@@ -80,6 +82,7 @@ const SUPER = [
   "enabled_languages",
   "show_amperaa_branding",
   "timezone",
+  "information_home",
 ];
 const NEW = {
   store_code: "",
@@ -96,6 +99,7 @@ const NEW = {
   default_language: "en",
   enabled_languages: ["en"],
   show_amperaa_branding: true,
+  information_home: false,
   timezone: "Asia/Kolkata",
   catalog_label: "Menu",
   currency: "",
@@ -418,6 +422,14 @@ export default function StoreEditor({ storeId, mode = "super" }) {
           </Field>
         </Section>
 
+        {isSuper && (
+          <Section title="Home page layout">
+            <Toggle label="Information-only Home page" checked={!!f.information_home}
+              onChange={(value) => set("information_home", value)} testid="store-information-home" />
+            <p className="hint">On: Home shows the poster, social links, contact details and map. The review page's info button is hidden. Off: Home shows the full layout, and the info button opens business information. Catalog and other tabs follow the enabled modules.</p>
+          </Section>
+        )}
+
         <Section title="Contact & location">
           <div className="grid sm:grid-cols-2 gap-4">
             {[
@@ -448,6 +460,10 @@ export default function StoreEditor({ storeId, mode = "super" }) {
               data-testid="store-address-input"
             />
           </Field>
+          <Field label="Google Maps embed URL (optional)" hint="For a precise branch pin: Google Maps → Share → Embed a map. Paste the src URL, starting with https://www.google.com/maps/embed. Leave blank to use your Maps link or address.">
+            <input className="inp" value={f.map_embed_url || ""} maxLength={4096} disabled={!can("edit_profile")}
+              onChange={(e) => set("map_embed_url", e.target.value)} data-testid="store-map-embed-input" />
+          </Field>
         </Section>
 
         <Section
@@ -475,6 +491,10 @@ export default function StoreEditor({ storeId, mode = "super" }) {
               onChange={(v) => set("cover_url", v)}
               testid="store-cover-input"
             />
+          </Field>
+          <Field label="Information page poster" hint="Upload a poster image to display above the social links. The full image is shown without cropping or added text. Leave blank to hide this section.">
+            <MediaInput storeId={storeId} kind="information_poster" value={f.information_poster_url}
+              disabled={!can("edit_branding")} onChange={(v) => set("information_poster_url", v)} testid="store-information-poster-input" />
           </Field>
           <Field label="Favicon">
             <MediaInput

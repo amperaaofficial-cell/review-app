@@ -3,10 +3,9 @@ import os
 import uuid
 from typing import Optional
 import boto3
-import httpx
 from botocore.config import Config
 from PIL import Image, UnidentifiedImageError
-from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File, Form, Response
+from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File, Form
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -15,7 +14,7 @@ from core import db, now, ser, oid, require_roles, store_access, require_perm, r
 router = APIRouter(prefix="/api/media")
 staff = require_roles("super_admin", "store_admin")
 MIME = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif", "image/x-icon": "ico"}
-KINDS = {"logo": "edit_branding", "favicon": "edit_branding", "cover": "edit_branding", "gallery": "edit_branding",
+KINDS = {"logo": "edit_branding", "favicon": "edit_branding", "cover": "edit_branding", "information_poster": "edit_branding", "gallery": "edit_branding",
          "menu": "manage_menu"}
 MAX_BYTES = 5 * 1024 * 1024
 
@@ -33,40 +32,11 @@ def s3():
                         region_name="auto", config=Config(signature_version="s3v4"))
 
 
-STORAGE_URL = ((os.environ.get("INTEGRATION_PROXY_URL") or "").strip() or "https://integrations.emergentagent.com").rstrip("/") + "/objstore/api/v1/storage"
-APP_PREFIX = "amperaa-review"
 MAX_SIDE = {"logo": 512, "favicon": 256}
-_storage_key = None
-
-
-def emergent_configured():
-    return bool(os.environ.get("EMERGENT_LLM_KEY"))
 
 
 def provider():
-    return "r2" if r2_configured() else "emergent" if emergent_configured() else None
-
-
-async def _key(force=False):
-    global _storage_key
-    if _storage_key and not force:
-        return _storage_key
-    async with httpx.AsyncClient(timeout=30) as c:
-        r = await c.post(f"{STORAGE_URL}/init", json={"emergent_key": os.environ["EMERGENT_LLM_KEY"]})
-    if r.status_code != 200:
-        raise HTTPException(503, "Media storage is temporarily unavailable")
-    _storage_key = r.json()["storage_key"]
-    return _storage_key
-
-
-async def _storage(method, path, **kw):
-    for attempt in (0, 1):
-        key = await _key(force=attempt == 1)
-        async with httpx.AsyncClient(timeout=120) as c:
-            r = await c.request(method, f"{STORAGE_URL}/objects/{path}", headers={"X-Storage-Key": key, **kw.pop("headers", {})}, **kw)
-        if r.status_code != 404 or method != "GET" or attempt == 1:
-            return r
-    return r
+    return "r2" if r2_configured() else None
 
 
 def _webp(img: Image.Image, side: int) -> tuple[bytes, int, int]:
@@ -97,47 +67,53 @@ async def status(user: dict = Depends(staff)):
     return {"configured": provider() is not None, "provider": provider(), "max_bytes": MAX_BYTES, "types": list(MIME)}
 
 
+def _put_images(store_id, kind, full, thumb):
+    client = s3()
+    base = f"stores/{store_id}/{kind}/{uuid.uuid4().hex}"
+    keys = {"key": f"{base}-full.webp", "thumb_key": f"{base}-thumb.webp"}
+    written = []
+    try:
+        for field, content in (("key", full), ("thumb_key", thumb)):
+            client.put_object(Bucket=os.environ["R2_BUCKET"], Key=keys[field], Body=content,
+                              ContentType="image/webp", CacheControl="public, max-age=31536000, immutable")
+            written.append(keys[field])
+    except Exception:
+        for key in written:
+            try:
+                client.delete_object(Bucket=os.environ["R2_BUCKET"], Key=key)
+            except Exception:
+                pass
+        raise HTTPException(503, "Upload failed. Please try again.")
+    public = os.environ["R2_PUBLIC_URL"].rstrip("/")
+    return {**keys, "url": f"{public}/{keys['key']}", "thumb_url": f"{public}/{keys['thumb_key']}"}
+
+
+async def save_image(store, user, raw, kind, filename=""):
+    if not r2_configured():
+        raise HTTPException(503, "Image storage is not configured")
+    if len(raw) > MAX_BYTES:
+        raise HTTPException(413, "Image must be 5 MB or smaller")
+    (full, width, height), (thumb, _, _) = await run_in_threadpool(_process, raw, kind)
+    paths = await run_in_threadpool(_put_images, store["_id"], kind, full, thumb)
+    doc = {"store_id": store["_id"], "provider": "r2", **paths, "kind": kind,
+           "content_type": "image/webp", "size": len(full), "width": width, "height": height,
+           "original_filename": filename[:200], "is_deleted": False, "uploaded_by": user["_id"], "created_at": now()}
+    doc["_id"] = (await db.media.insert_one(doc)).inserted_id
+    return doc
+
+
 @router.post("/upload")
 async def upload(request: Request, store_id: str = Form(...), kind: str = Form(...), file: UploadFile = File(...),
                  user: dict = Depends(staff)):
-    if provider() != "emergent":
-        raise HTTPException(400, "Direct upload is only used with built-in storage")
     await rate_limit(f"upl:{user['_id']}", 40, 600)
     store = await store_access(store_id, user)
     if kind not in KINDS:
         raise HTTPException(422, "Invalid media kind")
     require_perm(store, user, KINDS[kind])
     await authorize(store_id, user, "menu" if kind == "menu" else "branding", "create")
-    raw = await file.read(MAX_BYTES + 1)
-    if len(raw) > MAX_BYTES:
-        raise HTTPException(413, "Image must be 5 MB or smaller")
-    (full, w, h), (thumb, _, _) = await run_in_threadpool(_process, raw, kind)
-    base = f"{APP_PREFIX}/stores/{store['_id']}/{kind}/{uuid.uuid4().hex}"
-    paths = {}
-    for variant, data in (("full", full), ("thumb", thumb)):
-        r = await _storage("PUT", f"{base}-{variant}.webp", content=data, headers={"Content-Type": "image/webp"})
-        if r.status_code != 200:
-            raise HTTPException(503, "Upload to storage failed. Please try again.")
-        paths[variant] = r.json()["path"]
-    doc = {"store_id": store["_id"], "provider": "emergent", "key": paths["full"], "thumb_key": paths["thumb"],
-           "url": f"/api/media/file/{paths['full']}", "thumb_url": f"/api/media/file/{paths['thumb']}",
-           "kind": kind, "content_type": "image/webp", "size": len(full), "width": w, "height": h,
-           "original_filename": (file.filename or "")[:200], "is_deleted": False, "uploaded_by": user["_id"], "created_at": now()}
-    doc["_id"] = (await db.media.insert_one(doc)).inserted_id
+    doc = await save_image(store, user, await file.read(MAX_BYTES + 1), kind, file.filename or "")
     await audit(user, "media.upload", "media", doc["_id"], store["_id"], {"kind": kind}, request)
     return ser(doc)
-
-
-@router.get("/file/{path:path}")
-async def serve_file(path: str):
-    m = await db.media.find_one({"$or": [{"key": path}, {"thumb_key": path}], "provider": "emergent", "is_deleted": False}, {"_id": 1})
-    if not m:
-        raise HTTPException(404, "File not found")
-    r = await _storage("GET", path)
-    if r.status_code != 200:
-        raise HTTPException(404, "File not found")
-    return Response(content=r.content, media_type="image/webp",
-                    headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 class PresignIn(BaseModel):
@@ -196,7 +172,7 @@ async def confirm(body: ConfirmIn, request: Request, user: dict = Depends(staff)
         client.delete_object(Bucket=os.environ["R2_BUCKET"], Key=body.key)
         raise HTTPException(422, "Uploaded object failed validation and was removed")
     base = os.environ["R2_PUBLIC_URL"].rstrip("/")
-    doc = {"store_id": store["_id"], "key": body.key, "url": f"{base}/{body.key}", "kind": body.kind,
+    doc = {"store_id": store["_id"], "provider": "r2", "key": body.key, "url": f"{base}/{body.key}", "kind": body.kind,
            "thumb_key": body.thumb_key, "thumb_url": f"{base}/{body.thumb_key}" if body.thumb_key else None,
            "content_type": head.get("ContentType"), "size": head["ContentLength"], "width": body.width,
            "height": body.height, "uploaded_by": user["_id"], "created_at": now()}
@@ -219,7 +195,7 @@ async def delete_media(mid: str, request: Request, user: dict = Depends(staff)):
     store = await store_access(str(m["store_id"]), user)
     require_perm(store, user, KINDS.get(m["kind"], "edit_branding"))
     await authorize(str(m["store_id"]), user, "menu" if m["kind"] == "menu" else "branding", "delete")
-    if m.get("provider") == "emergent":
+    if m.get("provider") not in (None, "r2"):
         await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_deleted": True, "deleted_at": now()}})
         await audit(user, "media.delete", "media", mid, store["_id"], request=request)
         return {"ok": True}

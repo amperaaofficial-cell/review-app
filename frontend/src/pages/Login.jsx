@@ -40,10 +40,7 @@ export default function Login() {
     <div className="min-h-screen app-bg grid lg:grid-cols-[1.1fr_1fr]">
       <div className="hidden lg:flex flex-col justify-between p-12 border-r border-[#DFE7F2]">
         <div className="flex items-center gap-2 font-extrabold text-[#0F172A]">
-          <span className="h-8 w-8 rounded-[4px] bg-[#2563EB] grid place-items-center text-white text-sm">
-            A
-          </span>{" "}
-          Amperaa Review
+          <img src="/amperaa_logo/amperaa-tilt-logo.svg" alt="Amperaa — Technology and Brand Solutions" className="h-auto w-72 max-w-full object-contain" />
         </div>
         <div className="max-w-md fade-up">
           <h1 className="text-4xl xl:text-5xl font-extrabold tracking-tight text-[#0F172A] leading-[1.1]">
@@ -55,7 +52,7 @@ export default function Login() {
           </p>
         </div>
         <p className="text-xs text-[#94A3B8]">
-          Store owners and Super Admins sign in here.
+          {/* Store owners and Super Admins sign in here. */}
         </p>
       </div>
       <div className="flex items-center justify-center p-4 sm:p-8">
@@ -66,10 +63,7 @@ export default function Login() {
           noValidate
         >
           <div className="lg:hidden mb-6 flex items-center gap-2 font-extrabold">
-            <span className="h-8 w-8 rounded-[4px] bg-[#2563EB] grid place-items-center text-white text-sm">
-              A
-            </span>{" "}
-            Amperaa Review
+            <img src="/amperaa_logo/amperaa-tilt-logo.svg" alt="Amperaa — Technology and Brand Solutions" width={817} height={173} className="h-auto w-72 max-w-full object-contain" />
           </div>
           <ShieldCheck className="text-[#2563EB]" size={22} />
           <h2 className="text-xl font-bold mt-3 text-[#0F172A]">

@@ -1,3 +1,4 @@
+import SearchableSelect from "@/console/SearchableSelect";
 import { useTablePage } from "./TablePagination";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -35,7 +36,7 @@ export default function StoreReviews({ storeId }) {
       <TableWrap>
         <div className="px-4 py-3 border-b border-[#DFE7F2] flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-bold">Available review suggestions</p>
-          <select
+          <SearchableSelect
             className="inp w-36 h-8"
             value={rating}
             onChange={(e) => {
@@ -50,7 +51,7 @@ export default function StoreReviews({ storeId }) {
                 {r} stars
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
         {d.templates.length === 0 ? (
           <Empty

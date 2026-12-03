@@ -431,17 +431,48 @@ export function Plans() {
 }
 
 export function Topics() {
+  const [storeId, setStoreId] = useState("");
+  const stores = useQuery({
+    queryKey: ["stores-all"],
+    queryFn: () => get("/super/stores/all"),
+  });
   return (
     <div>
       <PageHeader
         title="Review topics"
         desc="Keyword chips in English, Hindi and Gujarati per industry or store, with writing prompts and AI context."
       />
+      <label className="block mb-4">
+        <span className="lbl">Filter by store</span>
+        <select
+          className="inp"
+          value={storeId}
+          onChange={(e) => setStoreId(e.target.value)}
+          data-testid="topics-store-filter"
+        >
+          <option value="">All stores</option>
+          {(stores.data || []).map((store) => (
+            <option key={store.id} value={store.id}>{store.name}</option>
+          ))}
+        </select>
+        <span className="hint">Includes shared topics for the store's industry.</span>
+      </label>
       <Crud
         title="Topics"
         testid="topics"
         qkey={["topics"]}
         url="/super/topics"
+        params={storeId ? { store_id: storeId } : {}}
+        fromRow={(row) => ({
+          ...row,
+          en: row.labels?.en ?? "",
+          hi: row.labels?.hi ?? "",
+          gu: row.labels?.gu ?? "",
+          p_en: row.prompts?.en ?? "",
+          p_hi: row.prompts?.hi ?? "",
+          p_gu: row.prompts?.gu ?? "",
+          ratings_csv: (row.ratings ?? [1, 2, 3, 4, 5]).join(","),
+        })}
         canCreate
         canEdit
         canDelete
@@ -462,24 +493,24 @@ export function Topics() {
           key: x.key,
           industry: x.industry || "",
           labels: {
-            en: x.en || x.labels?.en,
-            hi: x.hi || x.labels?.hi,
-            gu: x.gu || x.labels?.gu,
+            en: x.en ?? "",
+            hi: x.hi ?? "",
+            gu: x.gu ?? "",
           },
           prompts: {
-            en: x.p_en || x.prompts?.en,
-            hi: x.p_hi || x.prompts?.hi,
-            gu: x.p_gu || x.prompts?.gu,
+            en: x.p_en ?? "",
+            hi: x.p_hi ?? "",
+            gu: x.p_gu ?? "",
           },
           ai_context: x.ai_context || "",
           ratings: String(
-            x.ratings_csv || (x.ratings || []).join(",") || "1,2,3,4,5",
+            x.ratings_csv ?? "1,2,3,4,5",
           )
             .split(",")
             .map(Number)
             .filter(Boolean),
           active: !!x.active,
-          store_ids: x.store_ids || [],
+          store_ids: x.store_ids ?? (storeId ? [storeId] : []),
         })}
         columns={[
           { k: "key", l: "Key" },

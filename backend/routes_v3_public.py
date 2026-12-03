@@ -1,6 +1,7 @@
+from ai_provider import ai_configured, generate_text
 from qr_routing import effective_qr_kind, qr_path, legacy_frontend_origin
-from review_library_topics import library_topics
 from offer_points import credit_claim
+from review_topics import topic_scope
 import logging
 import asyncio
 import os
@@ -34,19 +35,14 @@ def customer(user):
     return user
 
 
-def topic_scope(store):
-    return {"active": True, "$or": [{"store_ids": store["_id"]},
-                                    {"store_ids": {"$size": 0}, "industry": {"$in": [None, "", store.get("industry")]}}]}
-
-
 async def v3_payload(store: dict, out: dict):
     out["home_sections"] = store.get("home_sections") or DEFAULT_SECTIONS
-    out["ai_mode"] = (store.get("ai") or {}).get("mode", "manual") if feat(store, "ai_assist") else "manual"
+    out["ai_mode"] = (store.get("ai") or {}).get("mode", "manual") if feat(store, "ai_assist") and ai_configured() else "manual"
     if feat(store, "menu_catalog"):
         out["catalogs"] = ser(await db.catalogs.find({"store_id": store["_id"], "active": True}).sort("sort", 1).to_list(50))
     if feat(store, "reviews"):
         configured = await db.review_topics.find(topic_scope(store), {"ai_context": 0, "store_ids": 0}).to_list(100)
-        out["topics"] = ser(await library_topics(db, store, configured))
+        out["topics"] = ser(configured)
     if feat(store, "offers"):
         t = now()
         offers = await db.offers.find({"store_id": store["_id"], "active": True, "$and": [
@@ -73,7 +69,7 @@ async def ai_guard(store, session_id):
     cfg = store.get("ai") or {}
     if not feat(store, "ai_assist") or cfg.get("mode") not in ("ai", "hybrid"):
         raise HTTPException(403, "AI writing help is not enabled for this store")
-    if not os.environ.get("EMERGENT_LLM_KEY") or not os.environ.get("AI_MODEL"):
+    if not ai_configured():
         raise HTTPException(503, "AI writing help is not configured yet")
     gs = await db.settings.find_one({"_id": "global"}) or {}
     if gs.get("ai_enabled") is False:
@@ -118,12 +114,9 @@ async def ai_draft(slug: str, body: DraftIn, request: Request):
               f"Topics the customer chose: {', '.join((t.get('labels') or {}).get('en', t.get('key', '')) + (' - ' + t['ai_context'] if t.get('ai_context') else '') for t in topics) or 'none'}.\n"
               f"Customer's own words: \"{body.experience.strip()}\"\n"
               f"Write the draft in {LANG_NAMES[body.language]}, {words}, first person.")
-    from emergentintegrations.llm.chat import LlmChat, UserMessage
-    chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=f"draft-{uuid.uuid4().hex}", system_message=system) \
-        .with_model("openai", os.environ["AI_MODEL"])
     ok, text, err = True, "", None
     try:
-        text = (await asyncio.wait_for(chat.send_message(UserMessage(text=prompt)), timeout=30) or "").strip()
+        text = (await asyncio.wait_for(generate_text(system, prompt, int(cfg.get("max_tokens", 350))), timeout=30) or "").strip()
         if not text:
             raise ValueError("empty response")
     except Exception as e:
@@ -240,22 +233,14 @@ async def my_tickets(slug: str, user: dict = Depends(current_user)):
 
 @router.post("/stores/{slug}/upload")
 async def customer_upload(slug: str, request: Request, file: UploadFile = File(...), user: dict = Depends(current_user)):
-    from routes_media import _process, _storage, MAX_BYTES, APP_PREFIX
+    from routes_media import save_image, MAX_BYTES
     await rate_limit(f"cupl:{user['_id']}", 10, 3600)
     store = await live_store(slug)
     if not feat(store, "feedback"):
         raise HTTPException(403, "Feedback is not enabled for this store")
-    raw = await file.read(MAX_BYTES + 1)
-    if len(raw) > MAX_BYTES:
-        raise HTTPException(413, "Image must be 5 MB or smaller")
-    (full, w, h), _ = await run_in_threadpool(_process, raw, "menu")
-    r = await _storage("PUT", f"{APP_PREFIX}/stores/{store['_id']}/feedback/{uuid.uuid4().hex}.webp", content=full, headers={"Content-Type": "image/webp"})
-    if r.status_code != 200:
-        raise HTTPException(503, "Upload failed. Please try again.")
-    path = r.json()["path"]
-    await db.media.insert_one({"store_id": store["_id"], "provider": "emergent", "key": path, "url": f"/api/media/file/{path}", "kind": "feedback",
-                               "size": len(full), "width": w, "height": h, "is_deleted": False, "uploaded_by": user["_id"], "created_at": now()})
-    return {"url": f"/api/media/file/{path}"}
+    doc = await save_image(store, user, await file.read(MAX_BYTES + 1), "feedback", file.filename or "")
+    return {"url": doc["url"]}
+
 
 
 # ---------- offers ----------

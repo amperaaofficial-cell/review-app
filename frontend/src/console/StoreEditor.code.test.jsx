@@ -8,8 +8,8 @@ import { api, get } from "@/lib/api";
 jest.mock("react-router-dom", () => ({ useNavigate: () => jest.fn() }));
 jest.mock("@/lib/api", () => ({ api: { patch: jest.fn(), post: jest.fn() }, get: jest.fn(), errMsg: (e) => e.message }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
-jest.mock("@/console/kit", () => ({ useStore: jest.fn(), Field: ({ label, children }) => <label>{label}{children}</label>, Toggle: () => null, Loading: () => null }));
-jest.mock("@/console/MediaInput", () => ({ MediaInput: () => null }));
+jest.mock("@/console/kit", () => ({ useStore: jest.fn(), Field: ({ label, children }) => <label>{label}{children}</label>, Toggle: ({ checked, onChange, testid }) => <input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} data-testid={testid} />, Loading: () => null }));
+jest.mock("@/console/MediaInput", () => ({ MediaInput: ({ value, onChange, testid }) => <input value={value || ""} onChange={(e) => onChange(e.target.value)} data-testid={testid} /> }));
 jest.mock("@/storefront/StoreView", () => ({ StoreView: () => null }));
 jest.mock("@/storefront/parts", () => ({ SOCIAL_PLATFORMS: [] }));
 let container, root, client;
@@ -41,4 +41,27 @@ test("store admins cannot see or submit the store code field", async () => {
   await act(async () => container.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   expect(api.patch).toHaveBeenCalledTimes(1);
   expect(api.patch.mock.calls[0][1]).not.toHaveProperty("store_code");
+});
+
+test("super admin can save information-only Home, a precise map and an information poster", async () => {
+  await render("super");
+  await act(async () => container.querySelector('[data-testid="store-information-home"]').click());
+  for (const [id, value] of [["store-map-embed-input", "https://www.google.com/maps/embed?pb=branch"], ["store-information-poster-input", "https://example.test/poster.jpg"]]) {
+    await act(async () => {
+      const field = container.querySelector(`[data-testid="${id}"]`);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  await act(async () => container.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(api.patch).toHaveBeenCalledWith("/stores/store-a", expect.objectContaining({
+    information_home: true, map_embed_url: "https://www.google.com/maps/embed?pb=branch", information_poster_url: "https://example.test/poster.jpg",
+  }));
+});
+
+test("the paid layout switch stays under super admin control", async () => {
+  await render("owner");
+  expect(container.querySelector('[data-testid="store-information-home"]')).toBeNull();
+  await act(async () => container.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(api.patch.mock.calls[0][1]).not.toHaveProperty("information_home");
 });

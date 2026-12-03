@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { ReviewFlow } from "./ReviewFlow";
 import { api } from "@/lib/api";
 import { makeT } from "./i18n";
+import { availableReviewTopics } from "./reviewTagLabels";
 jest.mock("@/lib/api", () => ({ api: { post: jest.fn() }, errMsg: (e) => e.message, sessionId: () => "test-session", fmtDate: (d) => d }));
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 jest.mock("@/storefront/useReviewDictation", () => {
@@ -67,4 +68,39 @@ test("selecting any star centers the tags and preserves generation scrolling", a
   } finally {
     Element.prototype.scrollIntoView = original;
   }
+});
+
+test("each selected review centers the Google button without opening Google, while editing stays in place", async () => {
+  const original = Element.prototype.scrollIntoView;
+  const scroll = jest.fn(); Element.prototype.scrollIntoView = scroll;
+  try {
+    api.post.mockResolvedValue({ data: { items: [1, 2, 3].map((n) => ({ id: `review-${n}`, text: `Clinic review ${n}` })), cycled: false } });
+    await act(async () => root.render(<ReviewFlow store={{ ...store, google_review_url: "https://example.test/review" }} />));
+    await click("customer-star-5"); await click("topic-chip-staff"); await click("generate-review-btn"); await finish();
+    for (let i = 0; i < 3; i++) {
+      scroll.mockClear();
+      await click(`select-review-${i}`);
+      const button = container.querySelector('[data-testid="open-google-review-btn"]');
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(scroll.mock.instances[0]).toBe(button);
+      expect(scroll).toHaveBeenLastCalledWith({ behavior: "smooth", block: "center" });
+      expect(button.classList.contains("mx-auto")).toBe(true);
+      expect(button.classList.contains("justify-center")).toBe(true);
+    }
+    scroll.mockClear(); await click("edit-review-2");
+    expect(scroll).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="review-draft-2"]')).not.toBeNull();
+    expect(api.post).toHaveBeenCalledTimes(1);
+  } finally { Element.prototype.scrollIntoView = original; }
+});
+
+test("duplicate care experience chips collapse after filtering by rating and active status", () => {
+  const topics = [
+    { key: "care", labels: { en: "Care experience" }, ratings: [1, 2] },
+    { key: "care_experience", labels: { en: "Care Experience" }, ratings: [4, 5] },
+    { key: "care_duplicate", labels: { en: "Care experience" }, ratings: [4, 5] },
+    { key: "staff", labels: { en: "Staff" }, active: false },
+  ];
+  expect(availableReviewTopics(topics, 5).map((t) => t.key)).toEqual(["care_experience"]);
+  expect(availableReviewTopics(topics, 1).map((t) => t.key)).toEqual(["care"]);
 });

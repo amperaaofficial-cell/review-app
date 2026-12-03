@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 
 import { money } from "@/storefront/hooks";
+import { storeMap } from "@/storefront/storeMap";
 
 function WhatsAppIcon({ size = 18, className }) {
   const mask = `url(${whatsAppLogo}) center / contain no-repeat`;
@@ -51,14 +52,14 @@ export function Hero({ store, t, onInfo, onReview, langPill }) {
     <header className="relative" data-testid="store-hero">
       <div className="absolute top-3 inset-x-3 z-30 flex items-center justify-between gap-2">
         {langPill}
-        <button
+        {onInfo && <button
           onClick={onInfo}
           aria-label={t("storeInfo")}
           data-testid="header-info-btn"
           className="h-10 w-10 shrink-0 grid place-items-center rounded-full bg-white/90 text-[#0F172A] border border-white/70 shadow-[0_2px_10px_rgba(15,23,42,.12)] backdrop-blur-sm hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] focus-visible:ring-offset-2"
         >
           <Info size={18} />
-        </button>
+        </button>}
       </div>
       <div className="h-36 sm:h-44 w-full overflow-hidden bg-[var(--brand)]">
         {store.cover_url ? (
@@ -174,11 +175,23 @@ function Row({ icon: Icon, children, href, onClick, testid }) {
 
 export function InfoSection({ store, track, t }) {
   const f = store.features || {};
+  const map = storeMap(store);
   return (
     <section
       className="px-4 space-y-4 fade-up"
       data-testid="store-info-section"
     >
+      {store.information_poster_url && (
+        <div className="card overflow-hidden bg-white" data-testid="store-information-poster">
+          <img src={store.information_poster_url} alt={`${store.name} information poster`} className="block w-full h-auto" decoding="async" />
+        </div>
+      )}
+      {f.social_links && store.social_links?.length > 0 && (
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B] mb-2">{t("followUs")}</p>
+          <SocialIcons links={store.social_links} onOpen={track} />
+        </div>
+      )}
       {store.description && (
         <p className="text-sm text-[#475569] leading-relaxed">
           {store.description}
@@ -230,9 +243,19 @@ export function InfoSection({ store, track, t }) {
           <p className="py-4 text-sm text-[#64748B]">{t("contactSoon")}</p>
         )}
       </div>
-      {store.maps_url && (
+      {map.src && (
+        <div className="card overflow-hidden bg-white" data-testid="store-location-map" style={{ colorScheme: "light" }}>
+          <div className="px-4 py-3 flex items-center gap-2 text-sm font-bold text-[#0F172A] border-b border-[#EEF2F8]">
+            <MapPin size={17} className="text-[var(--brand)]" /> Location
+          </div>
+          <iframe title={`${store.name || "Store"} location on Google Maps`} src={map.src} loading="lazy"
+            referrerPolicy="strict-origin-when-cross-origin" allowFullScreen
+            className="block w-full h-64 sm:h-80 border-0 bg-[#F4F7FB]" />
+        </div>
+      )}
+      {map.directions && (
         <a
-          href={store.maps_url}
+          href={map.directions}
           target="_blank"
           rel="noopener noreferrer"
           onClick={() => track?.("directions_open")}
@@ -241,14 +264,6 @@ export function InfoSection({ store, track, t }) {
         >
           <Navigation /> {t("directions")}
         </a>
-      )}
-      {f.social_links && store.social_links?.length > 0 && (
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B] mb-2">
-            {t("followUs")}
-          </p>
-          <SocialIcons links={store.social_links} onOpen={track} />
-        </div>
       )}
     </section>
   );

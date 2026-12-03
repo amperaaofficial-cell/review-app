@@ -176,7 +176,7 @@ body:has(.storefront-cart) [data-testid="store-view"] main { padding-bottom: cal
 
 /* Keep table navigation visible while rows scroll inside a bounded viewport. */
 .table-frame { min-width: 0; overflow: hidden; }
-.table-viewport { height: clamp(16rem, 58vh, 38rem); overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.table-viewport { max-height: clamp(16rem, 58vh, 38rem); overflow: auto; overscroll-behavior: auto; scrollbar-gutter: stable; }
 .table-viewport > table { min-width: 100%; }
 .table-viewport thead { position: sticky; top: 0; z-index: 2; }
 .table-viewport thead:not([class*="bg-"]) { background: #F8FAFC; }
@@ -186,7 +186,7 @@ body:has(.storefront-cart) [data-testid="store-view"] main { padding-bottom: cal
 .table-page-button { min-width: 2rem; justify-content: center; }
 .table-page-current { border-color: currentColor; font-weight: 700; }
 .table-page-size { width: auto; min-width: 6.5rem; padding-top: .375rem; padding-bottom: .375rem; }
-@media (max-width: 639px) { .table-viewport { height: 55vh; min-height: 16rem; } .table-pager { padding: .75rem; } }
+@media (max-width: 639px) { .table-viewport { max-height: 55vh; } .table-pager { padding: .75rem; } }
 
 .appointment-highlight { position: relative; overflow: hidden; isolation: isolate; }
 @media (prefers-reduced-motion: no-preference) {

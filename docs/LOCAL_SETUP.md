@@ -59,9 +59,7 @@ subject to the application's existing configuration checks.
 Python dependencies are installed in `backend/.venv`; frontend dependencies are
 in `frontend/node_modules`. Production dependencies are in
 `backend/requirements.txt`; tests and quality tools are in
-`backend/requirements-dev.txt`. The production requirements include the
-documented CloudFront package source for `emergentintegrations==0.2.2`, which
-is not published on PyPI.
+`backend/requirements-dev.txt`. Production packages install from PyPI. Optional AI drafting calls the OpenAI API directly when `OPENAI_API_KEY` and `AI_MODEL` are configured; media uploads use the `R2_*` settings.
 
 To resume the backend installation if necessary:
 

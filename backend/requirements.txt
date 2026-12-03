@@ -1,5 +1,4 @@
 # Runtime dependencies for the FastAPI service.
---find-links https://d33sy5i8bnduwe.cloudfront.net/simple/emergentintegrations/
 fastapi==0.110.1
 pydantic==2.14.1
 email-validator==2.3.0
@@ -18,5 +17,3 @@ requests==2.34.2
 python-multipart==0.0.32
 dnspython==2.9.0
 uvicorn==0.25.0
-emergentintegrations==0.2.2
-litellm @ https://customer-assets.emergentagent.com/internal-asset/library/litellm-1.80.0-py3-none-any.whl

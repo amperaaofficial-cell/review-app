@@ -18,6 +18,37 @@ from store_codes import backfill_store_codes, insert_store_with_code
 from routes_store import StoreIn, clean_store_update
 import routes_store
 import routes_super
+from routes_public import public_payload
+
+
+class InformationPageTests(unittest.IsolatedAsyncioTestCase):
+    async def test_layout_poster_and_map_survive_update_and_public_payload(self):
+        data = {"information_home": True, "information_poster_url": "https://example.test/poster.jpg",
+                "map_embed_url": "https://www.google.com/maps/embed?pb=branch"}
+        cleaned = clean_store_update(StoreIn(**data), {"role": "super_admin"}, {})
+        self.assertEqual(cleaned, data)
+        payload = await public_payload({"_id": ObjectId(), "features": {}, **cleaned})
+        for key, value in data.items():
+            self.assertEqual(payload[key], value)
+
+    def test_layout_is_super_admin_only_and_profile_branding_permissions_still_apply(self):
+        with self.assertRaises(HTTPException) as error:
+            clean_store_update(StoreIn(information_home=True), {"role": "store_admin"}, {})
+        self.assertEqual(error.exception.status_code, 403)
+        for body in [StoreIn(map_embed_url="https://www.google.com/maps/embed?pb=branch"),
+                     StoreIn(information_poster_url="https://example.test/poster.jpg")]:
+            with self.assertRaises(HTTPException) as error:
+                clean_store_update(body, {"role": "store_admin"}, {"owner_permissions": {}})
+            self.assertEqual(error.exception.status_code, 403)
+
+    def test_map_embed_rejects_arbitrary_frames_and_poster_requires_web_url(self):
+        for url in ["http://www.google.com/maps/embed?pb=x", "https://evil.test/maps/embed?pb=x",
+                    "https://www.google.com.evil.test/maps/embed", "javascript:alert(1)", "https://www.google.com/search?q=x"]:
+            with self.subTest(url=url), self.assertRaises(ValidationError):
+                StoreIn(map_embed_url=url)
+        with self.assertRaises(ValidationError):
+            StoreIn(information_poster_url="javascript:alert(1)")
+        self.assertEqual(StoreIn(map_embed_url=None, information_poster_url=None).map_embed_url, None)
 
 
 def conflict(field, value):

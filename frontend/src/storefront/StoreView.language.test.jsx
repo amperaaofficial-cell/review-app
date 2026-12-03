@@ -102,6 +102,36 @@ test("other storefront pages stay English and have no review language selector",
   await click("store-tab-review"); await openLanguages(); expect(node("customer-lang-gu").getAttribute("aria-checked")).toBe("true");
 });
 
+test("information-only Home shows poster, socials, details and a light map while preserving enabled tabs", async () => {
+  const next = { ...store, information_home: true, address: "Clinic, Surat", phone: "+919999999999",
+    information_poster_url: "https://example.test/poster.jpg",
+    maps_url: "https://www.google.com/maps/search/?api=1&query=Clinic+Surat",
+    features: { ...store.features, social_links: true }, social_links: [{ platform: "instagram", url: "https://instagram.com/example" }] };
+  await render("", next);
+  expect(node("home-hero")).toBeNull(); expect(node("item-card-service")).toBeNull();
+  expect(node("service-bar")).toBeNull(); expect(node("header-info-btn")).toBeNull();
+  const poster = node("store-information-poster"), socials = node("store-social-links"), address = node("store-address");
+  expect(poster.querySelector("img").src).toBe(next.information_poster_url);
+  expect(poster.compareDocumentPosition(socials) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(socials.compareDocumentPosition(address) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(node("store-location-map").style.colorScheme).toBe("light");
+  expect(node("store-location-map").querySelector("iframe").src).toContain("q=Clinic+Surat");
+  expect(node("store-directions-btn").href).toBe(next.maps_url);
+  await click("store-tab-review"); expect(node("header-info-btn")).toBeNull();
+  expect(node("customer-star-5")).not.toBeNull();
+  await click("store-tab-explore"); expect(node("item-card-service")).not.toBeNull();
+  await render("", { ...next, information_home: false });
+  await click("store-tab-home");
+  expect(node("home-hero")).not.toBeNull(); expect(node("header-info-btn")).not.toBeNull();
+  await click("header-info-btn"); expect(node("store-info-section")).not.toBeNull();
+});
+
+test("information page hides the poster section when no poster image is uploaded", async () => {
+  await render("info", { ...store, welcome_message: "Welcome to our clinic" });
+  expect(node("store-information-poster")).toBeNull();
+  expect(node("store-info-section").textContent).not.toContain("Welcome to our clinic");
+});
+
 test("review-only language survives refresh while interface remains English and store-specific", async () => {
   await render("review"); await click("customer-lang-hi");
   await act(async () => root.unmount()); root = createRoot(container); await render("review");

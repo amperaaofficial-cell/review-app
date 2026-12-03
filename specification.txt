@@ -6,20 +6,19 @@ AMPERAA REVIEW — HOSTING & SERVER SPECIFICATION
 - Frontend: React (static build after `yarn build`), served by Nginx or a static host/CDN.
 - Backend: Python 3.11 FastAPI (uvicorn/gunicorn), port 8001, stateless (can run several copies).
 - Database: MongoDB 7 (MongoDB Atlas recommended).
-- Image storage: Emergent built-in object storage today; Cloudflare R2 (free 10 GB) later.
+- Image storage: Cloudflare R2, configured through R2_* environment variables.
 - HTTPS (free Let's Encrypt or Cloudflare) and a reverse proxy that sends /api/* to the backend
   and everything else to the frontend build. This same-origin setup keeps login cookies working,
   including on custom domains.
 
-2. EMERGENT HOSTING (WHAT THIS APP USES TODAY)
----------------------------------------------
-- Each deployed Emergent app runs in a Kubernetes container. The preview pod currently has
-  about 2 vCPU and 4–8 GB RAM, shared between frontend, backend and a local MongoDB.
-- Production deployment on Emergent is the simplest option: one click, HTTPS and domain included,
-  billed in Emergent credits. Confirm current resources and pricing with Emergent support.
+2. DEPLOYMENT
+-------------
+The repository includes a Vercel service configuration for the frontend and FastAPI backend.
+Use the configured GitHub remote and verify preview and production builds before release.
+For self-hosting, use the sizing guidance below and route /api/* to FastAPI.
 
-3. RECOMMENDED VPS (SELF-HOSTED, FAST LIKE EMERGENT)
-----------------------------------------------------
+3. SELF-HOSTED SERVER SIZING
+---------------------------
 Minimum (up to about 50 stores and a few thousand visits per day):
   - 2 vCPU, 4 GB RAM, 80 GB NVMe SSD, Ubuntu 24.04 LTS, 1 Gbps network, India or Singapore region
 Recommended (about 50–500 stores, heavy QR traffic):
@@ -53,9 +52,9 @@ Software stack on the VPS:
 
 5. ENVIRONMENT VARIABLES
 ------------------------
-See /app/.env.example. Never commit real secrets. Set them on the server only.
+See docs/SETUP.md and docs/LOCAL_SETUP.md. Never commit real secrets. Set them on the server only.
 
 6. SHARED HOSTING
 -----------------
 Classic cPanel shared hosting (GoDaddy, Hostinger web hosting, etc.) CANNOT run this app
-because it needs a long-running Python process. Use a VPS, Emergent or managed Python hosting.
+because it needs a long-running Python process. Use a VPS or managed Python hosting.

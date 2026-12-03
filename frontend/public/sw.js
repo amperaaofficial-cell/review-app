@@ -1,16 +1,24 @@
-const CACHE = "amperaa-v3";
-self.addEventListener("install", (e) => { self.skipWaiting(); });
-self.addEventListener("activate", (e) => { e.waitUntil(self.clients.claim()); });
-// Network-first for pages and API; cache static assets for offline-friendly repeat visits.
-self.addEventListener("fetch", (e) => {
-  const req = e.request;
-  if (req.method !== "GET") return;
-  const url = new URL(req.url);
-  if (url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/media/file/")) return;
-  const isAsset = /\.(js|css|woff2?|png|webp|jpg|svg)$/.test(url.pathname) || url.pathname.startsWith("/api/media/file/");
-  if (isAsset) {
-    e.respondWith(caches.open(CACHE).then(async (c) => (await c.match(req)) || fetch(req).then((r) => { if (r.ok) c.put(req, r.clone()); return r; })));
-  } else if (req.mode === "navigate") {
-    e.respondWith(fetch(req).catch(() => caches.match("/")));
+const CACHE = "amperaa-static-v4";
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((key) => key.startsWith("amperaa-") && key !== CACHE).map((key) => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+// Cache only this application's static assets. API requests always use the network.
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
+  if (/\.(js|css|woff2?|png|webp|jpe?g|svg)$/.test(url.pathname)) {
+    event.respondWith(caches.open(CACHE).then(async (cache) => {
+      const cached = await cache.match(request);
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response.ok) await cache.put(request, response.clone());
+      return response;
+    }));
   }
 });

@@ -1,3 +1,4 @@
+from ai_provider import ai_configured
 from table_pagination import table_find, table_result
 from qr_routing import effective_qr_kind
 import csv
@@ -115,7 +116,7 @@ async def get_ai(store_id: str, user: dict = Depends(staff)):
     store = await authorize(store_id, user, "ai")
     topics = await db.review_topics.find({"$or": [{"store_ids": store["_id"]}, {"store_ids": {"$size": 0}, "industry": {"$in": [None, "", store.get("industry")]}}]}).to_list(200)
     return {"settings": store.get("ai") or {"mode": "manual"}, "usage": await ai_usage_summary(store["_id"]),
-            "configured": bool(os.environ.get("EMERGENT_LLM_KEY")), "model": os.environ.get("AI_MODEL"), "topics": ser(topics)}
+            "configured": ai_configured(), "model": os.environ.get("AI_MODEL"), "topics": ser(topics)}
 
 
 @router.put("/ai")

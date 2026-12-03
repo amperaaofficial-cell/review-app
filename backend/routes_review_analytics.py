@@ -182,9 +182,13 @@ def inventory_lookup(f):
             {"$lookup": {"from": "review_cooldowns", "let": {"tid": "$_id"}, "pipeline": [
                 {"$match": {"cooldown_status": "active", "cooldown_expires_at": {"$gt": f.as_of},
                     "$expr": {"$and": [{"$eq": ["$store_id", "$$sid"]}, {"$eq": ["$review_template_id", "$$tid"]}]}}},
-                {"$limit": 1}, {"$project": {"_id": 1}}], "as": "cooldown"}},
-            {"$group": {"_id": language_value("$language"), "total_templates": {"$sum": 1},
-                "cooldown": {"$sum": {"$cond": [{"$gt": [{"$size": "$cooldown"}, 0]}, 1, 0]}}}}], "as": "inventory"}}
+                {"$limit": 1}, {"$project": {"_id": 1, "cooldown_expires_at": 1}}], "as": "cooldown"}},
+            {"$group": {"_id": {"language": language_value("$language"), "rating": "$rating"},
+                "total_templates": {"$sum": 1},
+                "cooldown": {"$sum": {"$cond": [{"$gt": [{"$size": "$cooldown"}, 0]}, 1, 0]}}}},
+            {"$group": {"_id": "$_id.language", "total_templates": {"$sum": "$total_templates"},
+                "cooldown": {"$sum": "$cooldown"}, "ratings": {"$push": {
+                    "rating": "$_id.rating", "total_templates": "$total_templates", "cooldown": "$cooldown"}}}}], "as": "inventory"}}
 
 
 def percent(numerator, denominator):
@@ -232,7 +236,19 @@ def language_rows(inventory, usage):
         for lang in LANGUAGES]
 
 
+def rating_rows(inventory):
+    rows = []
+    for rating in range(5, 0, -1):
+        matching = [r for lang in inventory for r in lang.get("ratings", []) if r.get("rating") == rating]
+        total = sum(r["total_templates"] for r in matching)
+        cooldown = sum(r["cooldown"] for r in matching)
+        rows.append({"rating": rating, **decorate_metrics({"total_templates": total,
+            "cooldown": cooldown, "available": total-cooldown})})
+    return rows
+
+
 def decorate_store(row):
+    row["ratings"] = rating_rows(row.get("inventory", []))
     row["languages"] = language_rows(row.pop("inventory", []), row.pop("language_usage", []))
     return ser(row)
 
@@ -279,7 +295,8 @@ async def overview(f: Filters = Depends(filters)):
             "summary": [{"$group": {"_id": None, "total_stores": {"$sum": 1},
                 "total_templates": {"$sum": "$total_templates"}, "cooldown": {"$sum": "$cooldown"}, "available": {"$sum": "$available"}}}],
             "languages": [{"$unwind": "$inventory"}, {"$group": {"_id": "$inventory._id",
-                "total_templates": {"$sum": "$inventory.total_templates"}, "cooldown": {"$sum": "$inventory.cooldown"}}}],
+                "total_templates": {"$sum": "$inventory.total_templates"}, "cooldown": {"$sum": "$inventory.cooldown"},
+                "rating_groups": {"$push": "$inventory.ratings"}}}],
             "comparisons": [{"$sort": {"total_uses": -1, "_id": 1}}, {"$limit": 12}]}}]),
         aggregate(db.review_usage_events, [*event_base(f, True), usage_facets(f)]), distinct_templates(f))
     summary = inventory["summary"][0] if inventory["summary"] else {"total_stores": 0}
@@ -290,10 +307,43 @@ async def overview(f: Filters = Depends(filters)):
     comparison = None if f.since is None else {"total_uses": prior, "unique_used": previous.get("unique_used", 0),
         "change_percentage": round((summary["total_uses"]-prior)/prior*100, 2) if prior else None,
         "change_absolute": summary["total_uses"]-prior}
-    return {"summary": ser(summary), "languages": language_rows(inventory["languages"], history["languages"]),
+    rating_inventory = [{"ratings": [r for group in lang.get("rating_groups", []) for r in group]}
+                        for lang in inventory["languages"]]
+    return {"summary": ser(summary), "ratings": rating_rows(rating_inventory),
+            "languages": language_rows(inventory["languages"], history["languages"]),
             "comparisons": [decorate_store(row) for row in inventory["comparisons"]],
             "comparison": comparison, "quality": ser(history["quality"][0] if history["quality"] else {
                 "unassigned_store_uses": 0, "unclassified_language_uses": 0}), "range": f.metadata()}
+
+
+@router.get("/inventory")
+async def review_inventory(f: Filters = Depends(filters), page: int = Query(1, ge=1),
+                           size: int = Query(25, ge=1, le=100),
+                           rating: Optional[int] = Query(None, ge=1, le=5),
+                           availability: Literal["", "available", "cooldown"] = "",
+                           text: str = Query("", max_length=120)):
+    lookup = inventory_lookup(f)
+    # Reuse exactly the same eligibility and cooldown joins as the summary.
+    pipeline = lookup["$lookup"]["pipeline"]
+    lookup["$lookup"]["pipeline"] = pipeline[:-2]
+    lookup["$lookup"]["pipeline"] += [{"$set": {"in_cooldown": {"$gt": [{"$size": "$cooldown"}, 0]}}}]
+    match = {}
+    if rating is not None:
+        match["inventory.rating"] = rating
+    if availability:
+        match["inventory.in_cooldown"] = availability == "cooldown"
+    if text:
+        match["inventory.text"] = {"$regex": re.escape(text), "$options": "i"}
+    result = await aggregate(db.stores, [{"$match": f.store_match()}, lookup,
+        {"$unwind": "$inventory"}, {"$match": match},
+        {"$sort": {"name": 1, "_id": 1, "inventory.rating": -1, "inventory._id": 1}},
+        {"$facet": {"total": [{"$count": "n"}], "items": [{"$skip": (page-1)*size}, {"$limit": size},
+            {"$project": {"_id": 0, "store_id": "$_id", "store_name": "$name", "template_id": "$inventory._id",
+                "text": "$inventory.text", "rating": "$inventory.rating", "language": "$inventory.language",
+                "tags": "$inventory.tags", "in_cooldown": "$inventory.in_cooldown",
+                "cooldown_expires_at": {"$arrayElemAt": ["$inventory.cooldown.cooldown_expires_at", 0]}}}]}}])
+    return {"items": ser(result["items"]), "total": result["total"][0]["n"] if result["total"] else 0,
+            "page": page, "size": size, "range": f.metadata()}
 
 
 @router.get("/stores")

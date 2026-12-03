@@ -1,3 +1,4 @@
+import SearchableSelect from "@/console/SearchableSelect";
 import { useTablePage } from "./TablePagination";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -370,7 +371,7 @@ export default function MenuManager({ storeId, store }) {
       </div>
       <div className="space-y-4 min-w-0">
         <div className="flex justify-between items-center">
-          <label className="text-sm text-[#64748B]">Category<select className="inp mt-1" aria-label="Menu category" value={category} onChange={(e) => setCategory(e.target.value)}><option value="">All categories</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}<option value="none">Uncategorised</option></select></label>
+          <label className="text-sm text-[#64748B]">Category<SearchableSelect className="inp mt-1" aria-label="Menu category" value={category} onChange={(e) => setCategory(e.target.value)}><option value="">All categories</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}<option value="none">Uncategorised</option></SearchableSelect></label>
           <button
             className="btn-primary"
             onClick={() => setModal({})}

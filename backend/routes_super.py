@@ -715,9 +715,9 @@ class SettingsIn(BaseModel):
 async def get_s(user: dict = Depends(sa)):
     s = await get_settings()
     s.pop("_id", None)
-    s["r2_configured"] = all(os.environ.get(k) for k in ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"))
+    s["r2_configured"] = all(os.environ.get(k) for k in ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "R2_PUBLIC_URL"))
     s["cloudflare_configured"] = cf_ready()
-    s["storage_provider"] = "r2" if s["r2_configured"] else "emergent" if os.environ.get("EMERGENT_LLM_KEY") else None
+    s["storage_provider"] = "r2" if s["r2_configured"] else None
     return ser(s)
 
 

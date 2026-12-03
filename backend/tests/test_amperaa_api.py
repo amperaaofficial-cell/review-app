@@ -288,7 +288,7 @@ class TestDomainsMedia:
 
     def test_media_presign_503_without_r2(self, owner, demo_id):
         # Built-in storage is now configured; R2 presign still 503 without R2 creds (see test_media_upload.py)
-        assert owner.get(f"{API}/media/status").json()["provider"] == "emergent"
+        assert owner.get(f"{API}/media/status").json()["provider"] == "r2"
         r = owner.post(f"{API}/media/presign", json={"store_id": demo_id, "kind": "logo", "content_type": "image/png",
                                                      "size": 1000, "width": 100, "height": 100})
         assert r.status_code == 503
