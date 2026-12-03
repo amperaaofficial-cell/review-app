@@ -5,6 +5,7 @@ import re
 from datetime import timedelta, datetime, date, time as dtime
 from zoneinfo import ZoneInfo
 from typing import Optional, List
+from urllib.parse import urlparse
 from fastapi import APIRouter, Request, Depends, HTTPException
 from pydantic import BaseModel, Field, StrictInt, field_validator
 from pymongo import ReturnDocument
@@ -17,11 +18,11 @@ router = APIRouter(prefix="/api/stores/{store_id}")
 staff = require_roles("super_admin", "store_admin")
 
 PROFILE = ["name", "description", "welcome_message", "email", "phone", "whatsapp", "website", "address",
-           "maps_url", "hours", "google_review_url", "booking_whatsapp_enabled", "booking_whatsapp_message", "primary_action", "primary_action_label", "primary_action_message"]
-BRANDING = ["logo_url", "favicon_url", "cover_url", "gallery", "primary_color", "secondary_color"]
+           "maps_url", "map_embed_url", "hours", "google_review_url", "booking_whatsapp_enabled", "booking_whatsapp_message", "primary_action", "primary_action_label", "primary_action_message"]
+BRANDING = ["logo_url", "favicon_url", "cover_url", "information_poster_url", "gallery", "primary_color", "secondary_color"]
 SOCIAL = ["social_links"]
 SUPER_ONLY = ["store_code", "slug", "industry", "features", "owner_permissions", "status", "start_date", "expiry_date",
-              "default_language", "catalog_label", "currency", "enabled_languages", "show_amperaa_branding", "timezone"]
+              "default_language", "catalog_label", "currency", "enabled_languages", "show_amperaa_branding", "timezone", "information_home"]
 LANGS = {"en", "hi", "gu"}
 URL_RE = re.compile(r"^https?://[^\s]+$")
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -50,11 +51,14 @@ class StoreIn(BaseModel):
     website: Optional[str] = Field(default=None, max_length=300)
     address: Optional[str] = Field(default=None, max_length=300)
     maps_url: Optional[str] = Field(default=None, max_length=600)
+    map_embed_url: Optional[str] = Field(default=None, max_length=4096)
+    information_home: Optional[bool] = None
     hours: Optional[str] = Field(default=None, max_length=300)
     google_review_url: Optional[str] = Field(default=None, max_length=600)
     logo_url: Optional[str] = Field(default=None, max_length=600)
     favicon_url: Optional[str] = Field(default=None, max_length=600)
     cover_url: Optional[str] = Field(default=None, max_length=600)
+    information_poster_url: Optional[str] = Field(default=None, max_length=600)
     gallery: Optional[List[str]] = Field(default=None, max_length=20)
     primary_color: Optional[str] = None
     secondary_color: Optional[str] = None
@@ -71,11 +75,21 @@ class StoreIn(BaseModel):
     show_amperaa_branding: Optional[bool] = None
     timezone: Optional[str] = Field(default=None, max_length=50)
 
-    @field_validator("website", "maps_url", "google_review_url", "logo_url", "favicon_url", "cover_url")
+    @field_validator("website", "maps_url", "google_review_url", "logo_url", "favicon_url", "cover_url", "information_poster_url")
     @classmethod
     def _url(cls, v):
         if v and not URL_RE.match(v):
             raise ValueError("Must be a valid http(s) URL")
+        return v
+
+    @field_validator("map_embed_url")
+    @classmethod
+    def _map_embed(cls, v):
+        if v:
+            parsed = urlparse(v)
+            if (parsed.scheme != "https" or parsed.netloc not in ("www.google.com", "maps.google.com")
+                    or not (parsed.path == "/maps/embed" or parsed.path.startswith("/maps/embed/"))):
+                raise ValueError("Use the https://www.google.com/maps/embed URL from Google Maps Share > Embed a map")
         return v
 
     @field_validator("primary_color", "secondary_color")

@@ -14,7 +14,7 @@ from core import db, now, ser, oid, require_roles, store_access, require_perm, r
 router = APIRouter(prefix="/api/media")
 staff = require_roles("super_admin", "store_admin")
 MIME = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif", "image/x-icon": "ico"}
-KINDS = {"logo": "edit_branding", "favicon": "edit_branding", "cover": "edit_branding", "gallery": "edit_branding",
+KINDS = {"logo": "edit_branding", "favicon": "edit_branding", "cover": "edit_branding", "information_poster": "edit_branding", "gallery": "edit_branding",
          "menu": "manage_menu"}
 MAX_BYTES = 5 * 1024 * 1024
 

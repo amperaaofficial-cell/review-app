@@ -152,14 +152,14 @@ function Header({ store, t, go, track }) {
         >
           <Share2 size={17} />
         </button>
-        <button
+        {!store.information_home && <button
           onClick={() => go("info")}
           aria-label={t("storeInfo")}
           data-testid="header-info-btn"
           className="h-9 w-9 grid place-items-center rounded-full hover:bg-white/80 text-[#334155]"
         >
           <Info size={18} />
-        </button>
+        </button>}
         {(store.features?.customer_auth || store.features?.ordering || store.features?.room_bookings) && (
           <button
             onClick={() => go("account")}
@@ -262,7 +262,7 @@ export function StoreView({
             <Hero
               store={store}
               t={t}
-              onInfo={() => go("info")}
+              onInfo={store.information_home ? undefined : () => go("info")}
               onReview={() => go("review")}
               langPill={
                 <LangPill
@@ -286,14 +286,14 @@ export function StoreView({
           className="max-w-3xl mx-auto pt-4 pb-28 sm:pb-6 space-y-5 page-in"
           data-testid={`store-view-${v}`}
         >
-          {!["review", "rewards", "account"].includes(v) && <ServiceBar
+          {!["review", "rewards", "account"].includes(v) && !(v === "home" && store.information_home) && <ServiceBar
             showOrdering={
               v !== "book" &&
               !(v === "item" && store.menu?.items?.find((item) => item.id === loc.id)?.service_kind === "room")
             }
           />}
           <Suspense fallback={fallback}>
-            {v === "home" && <HomeView {...ctx} />}
+            {v === "home" && (store.information_home ? <InfoSection store={store} track={track} t={t} /> : <HomeView {...ctx} />)}
             {v === "explore" && <ExploreView {...ctx} catalogId={loc.id} />}
             {v === "item" && <ItemView {...ctx} itemId={loc.id} />}
             {v === "review" && <ReviewFlow {...ctx} lang={reviewLang} />}

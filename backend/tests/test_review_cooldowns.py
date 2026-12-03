@@ -225,19 +225,22 @@ class ReviewCooldownTests(unittest.IsolatedAsyncioTestCase):
         for template in [eligible, inactive, excluded, other_store, other_industry, blocked]:
             self.assertEqual((await self.db.review_templates.find_one({'_id': template['_id']}))['tags'], template['tags'])
 
-    async def test_library_topic_keys_share_normalization_and_keep_labels(self):
-        from review_library_topics import library_topics
+    async def test_configured_topic_keys_keep_labels_and_match_normalized_csv_tags(self):
         sid = self.stores[0]['_id']
         for rating, tag in [(3, 'web development'), (5, 'WEB-DEVELOPMENT'), (4, 'web_development')]:
             await self.template([tag], rating=rating, is_global=False, store_ids=[sid])
         await self.template([None, '', {}, 123])
-        configured = [{'key': ' Web-Development ', 'labels': {'en': 'Web development'}, 'ratings': [3, 5]}]
-        result = await library_topics(self.db, self.stores[0], configured)
+        configured = [{'key': 'web_development', 'labels': {'en': 'Web development'}, 'ratings': [3, 5],
+                       'active': True, 'store_ids': [sid]}]
+        await self.db.review_topics.insert_many(configured)
+        response = await self.http.get('/api/public/review-preview/topics', headers=self.auth(), params={'store_id': str(sid)})
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
         web = [t for t in result if t['key'] == 'web_development']
         self.assertEqual(len(web), 1)
         self.assertEqual(web[0]['ratings'], [3, 5])
         self.assertEqual(web[0]['labels'], configured[0]['labels'])
-        self.assertEqual(configured[0]['key'], ' Web-Development ')
+        self.assertEqual(configured[0]['key'], 'web_development')
         body = {'rating': 3, 'language': 'en', 'session_id': 'normalized-preview',
                 'topics': ['WEB-DEVELOPMENT'], 'store_id': str(sid), 'industry': 'salon'}
         response = await self.http.post('/api/public/review-preview', headers=self.auth(), json=body)
@@ -286,7 +289,7 @@ class ReviewCooldownTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([item['id'] for item in result['items']], [str(matching['_id'])])
         self.assertEqual((await self.suggest(topics=['staff'], rating=4))['items'], [])
 
-    async def test_store_and_preview_chips_follow_imported_library_tags(self):
+    async def test_store_and_preview_chips_follow_configured_topics_despite_library_tags(self):
         import routes_v3_public
         sid = self.stores[0]['_id']
         await self.db.review_templates.update_one({'_id': self.t['_id']}, {'$set': {'active': False}})
@@ -301,16 +304,66 @@ class ReviewCooldownTests(unittest.IsolatedAsyncioTestCase):
             response = await self.http.get('/api/public/stores/store-0')
         self.assertEqual(response.status_code, 200, response.text)
         topics = response.json()['topics']
-        self.assertEqual({t['key'] for t in topics}, set(keys))
+        self.assertEqual({t['key'] for t in topics}, {'staff', 'waiting_time'})
         self.assertEqual(next(t for t in topics if t['key'] == 'staff')['labels']['en'], 'Clinic team')
-        self.assertTrue(all(t['ratings'] == [5] for t in topics))
+        self.assertEqual(next(t for t in topics if t['key'] == 'staff')['ratings'], [1, 2, 3, 4, 5])
         for key in keys:
             result = await self.suggest(topics=[key])
             self.assertEqual([item['id'] for item in result['items']], [str(review['_id'])])
         preview = await self.http.get('/api/public/review-preview/topics', headers=self.auth(self.owner),
             params={'store_id': str(sid)})
-        self.assertEqual({t['key'] for t in preview.json()}, set(keys))
+        self.assertEqual({t['key'] for t in preview.json()}, {'staff', 'waiting_time'})
         self.assertIsNotNone(await self.db.review_topics.find_one({'key': 'waiting_time'}))
+
+    async def test_csv_import_cannot_remove_or_create_topic_chips(self):
+        import routes_super
+        sid = self.stores[0]['_id']
+        await self.db.review_topics.insert_many([
+            {'key': 'staff', 'active': True, 'store_ids': [sid], 'labels': {'en': 'Staff'}, 'ratings': [1, 2, 3, 4, 5]},
+            {'key': 'waiting_time', 'active': True, 'store_ids': [sid], 'labels': {'en': 'Waiting time'}, 'ratings': [1, 2, 3, 4, 5]},
+        ])
+        url = '/api/public/review-preview/topics'
+        params = {'store_id': str(sid)}
+        before = await self.http.get(url, headers=self.auth(), params=params)
+        self.app.include_router(routes_super.router)
+        raw = b'rating,text,language,tags,industry\n5,The clinic staff explained my paperwork clearly.,en,staff,clinic\n1,My clinic appointment was delayed.,en,care experience,clinic\n'
+        with patch.object(routes_super, 'db', self.db):
+            imported = await self.http.post('/api/super/templates/import', headers=self.auth(),
+                files={'file': ('clinic.csv', raw, 'text/csv')},
+                data={'dry_run': 'false', 'is_global': 'false', 'store_ids': str(sid)})
+        self.assertEqual(imported.status_code, 200, imported.text)
+        self.assertEqual(await self.db.review_templates.count_documents({'source': 'csv'}), 2)
+        after = await self.http.get(url, headers=self.auth(), params=params)
+        self.assertEqual(before.json(), after.json())
+        self.assertEqual({t['key'] for t in after.json()}, {'staff', 'waiting_time'})
+        await self.db.review_topics.insert_one({'key': 'care_experience', 'active': True, 'store_ids': [sid], 'labels': {'en': 'Care experience'}})
+        added = await self.http.get(url, headers=self.auth(), params=params)
+        self.assertEqual({t['key'] for t in added.json()}, {'staff', 'waiting_time', 'care_experience'})
+
+    async def test_care_label_matches_csv_tag_without_widening_rating_language_or_store_scope(self):
+        import routes_super
+        sid = self.stores[0]['_id']
+        await self.db.review_topics.insert_many([
+            {'key': 'care', 'active': True, 'store_ids': [sid], 'labels': {'en': 'Care experience'}},
+            {'key': 'foreign', 'active': True, 'store_ids': [self.stores[1]['_id']], 'labels': {'en': 'Care experience'}},
+            {'key': 'disabled', 'active': False, 'store_ids': [sid], 'labels': {'en': 'Care experience'}},
+        ])
+        raw = b'rating,text,language,tags,industry\n5,The doctor took time to explain my care clearly.,en,care experience,clinic\n'
+        row = routes_super.parse_csv(raw)[0]
+        matching = await self.template(row['tags'], text=row['text'], industry=row['industry'], is_global=False, store_ids=[sid])
+        await self.template(['care experience'], rating=4)
+        await self.template(['care experience'], language='hi')
+        await self.template(['care experience'], is_global=False, store_ids=[self.stores[1]['_id']])
+        for key in ['care', 'care_experience', 'Care-Experience']:
+            data = await self.suggest(topics=[key])
+            self.assertEqual([item['id'] for item in data['items']], [str(matching['_id'])])
+        for key in ['foreign', 'disabled', 'unrelated']:
+            self.assertEqual((await self.suggest(topics=[key]))['items'], [])
+        response = await self.http.post('/api/public/review-preview', headers=self.auth(), json={
+            'store_id': str(sid), 'rating': 5, 'language': 'en', 'session_id': 'care-label-preview', 'topics': ['care']})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual([item['id'] for item in response.json()['items']], [str(matching['_id'])])
+        self.assertEqual((await self.db.review_templates.find_one({'_id': matching['_id']}))['tags'], ['care experience'])
 
     async def test_rating_language_scope_and_empty(self):
         await self.template(['haircut'], rating=4)

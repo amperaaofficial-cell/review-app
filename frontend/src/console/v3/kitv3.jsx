@@ -64,13 +64,15 @@ export function Crud({
   canEdit,
   canDelete,
   toBody = (x) => x,
+  fromRow = (x) => x,
   extraRow,
   testid,
   empty,
+  params = {},
 }) {
   const qc = useQueryClient();
-  const paging = useTablePage(url);
-  const q = useQuery({ queryKey: [...qkey, paging.page, paging.size], queryFn: () => get(url, { page: paging.page, size: paging.size }) });
+  const paging = useTablePage([url, params]);
+  const q = useQuery({ queryKey: [...qkey, params, paging.page, paging.size], queryFn: () => get(url, { ...params, page: paging.page, size: paging.size }) });
   const [edit, setEdit] = useState(null);
   const rows = Array.isArray(q.data) ? q.data : q.data?.items || [];
   const save = async (e) => {
@@ -129,7 +131,7 @@ export function Crud({
                     <button
                       className="btn-icon"
                       disabled={!canEdit}
-                      onClick={() => setEdit(r)}
+                      onClick={() => setEdit(fromRow(r))}
                       aria-label="Edit"
                       data-testid={`${testid}-edit-${r.id}`}
                     >

@@ -1,7 +1,7 @@
 from ai_provider import ai_configured, generate_text
 from qr_routing import effective_qr_kind, qr_path, legacy_frontend_origin
-from review_library_topics import library_topics
 from offer_points import credit_claim
+from review_topics import topic_scope
 import logging
 import asyncio
 import os
@@ -35,11 +35,6 @@ def customer(user):
     return user
 
 
-def topic_scope(store):
-    return {"active": True, "$or": [{"store_ids": store["_id"]},
-                                    {"store_ids": {"$size": 0}, "industry": {"$in": [None, "", store.get("industry")]}}]}
-
-
 async def v3_payload(store: dict, out: dict):
     out["home_sections"] = store.get("home_sections") or DEFAULT_SECTIONS
     out["ai_mode"] = (store.get("ai") or {}).get("mode", "manual") if feat(store, "ai_assist") and ai_configured() else "manual"
@@ -47,7 +42,7 @@ async def v3_payload(store: dict, out: dict):
         out["catalogs"] = ser(await db.catalogs.find({"store_id": store["_id"], "active": True}).sort("sort", 1).to_list(50))
     if feat(store, "reviews"):
         configured = await db.review_topics.find(topic_scope(store), {"ai_context": 0, "store_ids": 0}).to_list(100)
-        out["topics"] = ser(await library_topics(db, store, configured))
+        out["topics"] = ser(configured)
     if feat(store, "offers"):
         t = now()
         offers = await db.offers.find({"store_id": store["_id"], "active": True, "$and": [

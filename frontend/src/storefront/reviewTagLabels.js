@@ -23,7 +23,19 @@ export const REVIEW_TAG_LABELS = {
   general: { en: "General", hi: "सामान्य", gu: "સામાન્ય" },
 };
 
-export const reviewTopicKey = (topic) => String(topic.key || "").trim().toLowerCase();
+const normalizeTopic = (value) => String(value || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+export const reviewTopicKey = (topic) => normalizeTopic(topic.key);
+
+export function availableReviewTopics(topics, rating) {
+  const seen = new Set();
+  return topics.filter((topic) => {
+    if (topic.active === false || (topic.ratings?.length && !topic.ratings.includes(rating))) return false;
+    const label = normalizeTopic(topic.labels?.en || topic.key);
+    if (seen.has(label)) return false;
+    seen.add(label);
+    return true;
+  });
+}
 
 export function reviewTagLabel(topic, language) {
   const key = reviewTopicKey(topic);

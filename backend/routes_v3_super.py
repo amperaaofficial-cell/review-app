@@ -263,8 +263,15 @@ def topic_doc(b: TopicIn):
 
 
 @router.get("/super/topics")
-async def topics(page: int | None = None, size: int = 20, user: dict = Depends(sa)):
-    rows, total = await table_find(db.review_topics, {}, [("industry", 1), ("key", 1)], page, size, 500)
+async def topics(page: int | None = None, size: int = 20, store_id: Optional[str] = None, user: dict = Depends(sa)):
+    scope = {}
+    if store_id:
+        store = await store_access(store_id, user)
+        scope = {"$or": [
+            {"store_ids": store["_id"]},
+            {"store_ids": {"$size": 0}, "industry": {"$in": [None, "", store.get("industry")]}}
+        ]}
+    rows, total = await table_find(db.review_topics, scope, [("industry", 1), ("key", 1)], page, size, 500)
     return table_result(rows, total, page, size)
 
 

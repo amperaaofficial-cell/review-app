@@ -10,14 +10,14 @@ from core import (db, now, ser, oid, store_is_live, rate_limit, client_ip, get_s
                   current_user, aware, store_access, require_roles)
 from review_cooldowns import cooldown_lookup, claim_cooldown
 from review_template_scope import template_scope
-from review_library_topics import library_topics
 from review_topic_normalization import normalize_topic, normalized_topic_expression
+from review_topics import matching_topic_keys
 
 router = APIRouter(prefix="/api/public")
 NO_REVIEWS_MESSAGE = "No reviews available in this language for your selected topics. Try selecting different topics or another language."
 
 PUBLIC_FIELDS = ["primary_action", "primary_action_label", "primary_action_message", "booking_whatsapp_enabled", "booking_whatsapp_message", "name", "slug", "industry", "description", "welcome_message", "email", "phone", "whatsapp",
-                 "website", "address", "maps_url", "hours", "google_review_url", "logo_url", "favicon_url",
+                 "website", "address", "maps_url", "map_embed_url", "information_home", "information_poster_url", "hours", "google_review_url", "logo_url", "favicon_url",
                  "cover_url", "gallery", "primary_color", "secondary_color", "default_language", "catalog_label", "currency", "enabled_languages", "show_amperaa_branding"]
 EVENT_TYPES = {"page_view", "qr_visit", "rating_select", "regenerate", "google_open", "own_review_open",
                "directions_open", "contact_open", "social_open", "item_view", "catalog_view", "share", "pwa_install", "copy_failed", "topic_select"}
@@ -117,7 +117,7 @@ class SuggestIn(BaseModel):
 async def sample_eligible(store, rating, language, exclude, topics=None):
     match = {"active": True, "rating": rating, "language": language, **template_scope(store)}
     if topics:
-        topics = list({key for topic in topics if (key := normalize_topic(topic))})
+        topics = await matching_topic_keys(db, store, topics)
         match["$expr"] = {"$let": {"vars": {"tags": {"$map": {
             "input": {"$cond": [{"$isArray": "$tags"}, "$tags", []]}, "as": "tag",
             "in": normalized_topic_expression("$$tag")}}}, "in":
@@ -200,8 +200,6 @@ async def preview_topics(industry: str = "", store_id: Optional[str] = None,
     if store["_id"] is not None:
         scope.append({"store_ids": store["_id"]})
     configured = await db.review_topics.find({"active": True, "$or": scope}, {"ai_context": 0, "store_ids": 0}).to_list(100)
-    if store["_id"] is not None:
-        return ser(await library_topics(db, store, configured))
     return ser(configured)
 
 

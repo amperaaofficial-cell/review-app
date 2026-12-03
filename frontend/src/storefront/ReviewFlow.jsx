@@ -14,7 +14,7 @@ import {
 import { toast } from "sonner";
 import { api, errMsg, sessionId, fmtDate } from "@/lib/api";
 import { beginGoogleReview } from "@/storefront/reviewHandoff";
-import { reviewTagLabel, reviewTopicKey } from "@/storefront/reviewTagLabels";
+import { reviewTagLabel, reviewTopicKey, availableReviewTopics } from "@/storefront/reviewTagLabels";
 import { makeT } from "@/storefront/i18n";
 import { useReviewDictation } from "@/storefront/useReviewDictation";
 
@@ -215,6 +215,11 @@ export function ReviewFlow({
   const visibleItems = resultLanguage === lang ? items : [];
   const generation = useRef(0);
   const [sel, setSel] = useState(null);
+  const [selectionRevision, setSelectionRevision] = useState(0);
+  const googleButtonRef = useRef(null);
+  useEffect(() => {
+    if (selectionRevision > 0) googleButtonRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  }, [selectionRevision]);
   const [copied, setCopied] = useState(null);
   const [nextDate, setNextDate] = useState(null);
   const [editor, setEditor] = useState(null);
@@ -274,9 +279,7 @@ export function ReviewFlow({
     [],
   );
   const seenKey = `amp_seen_${store.slug}_${lang}`;
-  const available = (store.topics || []).filter(
-    (x) => !x.ratings?.length || x.ratings.includes(rating),
-  );
+  const available = availableReviewTopics(store.topics || [], rating);
 
   const generate = useCallback(
     async (regenerate = false, preserveDraft = false) => {
@@ -380,7 +383,8 @@ export function ReviewFlow({
     track?.("rating_select", {}, n);
   };
 
-  const select = (item) => {
+  const select = (item, scroll = true) => {
+    if (scroll) setSelectionRevision((revision) => revision + 1);
     setManualCopy(false);
     if (sel === item.id && editor !== "own") return;
     setSel(item.id);
@@ -541,7 +545,7 @@ export function ReviewFlow({
                   draft={draft}
                   onSelect={() => select(it)}
                   onEdit={() => {
-                    select(it);
+                    select(it, false);
                     setEditor("edit");
                   }}
                   onChange={changeDraft}
@@ -633,11 +637,12 @@ export function ReviewFlow({
           (g ? (
             <>
               <button
+                ref={googleButtonRef}
                 type="button"
                 onClick={openGoogle}
                 disabled={!draft.trim() || opening}
                 data-testid="open-google-review-btn"
-                className={`btn h-12 w-full text-[15px] bg-[var(--brand)] text-white hover:opacity-90 disabled:opacity-50 shadow-[0_4px_14px_color-mix(in_srgb,var(--brand)_35%,transparent)] ${originalCopied ? "ring-4 ring-[color-mix(in_srgb,var(--brand)_25%,transparent)]" : ""}`}
+                className={`btn mx-auto flex h-12 w-full max-w-sm justify-center text-[15px] bg-[var(--brand)] text-white hover:opacity-90 disabled:opacity-50 shadow-[0_4px_14px_color-mix(in_srgb,var(--brand)_35%,transparent)] ${originalCopied ? "ring-4 ring-[color-mix(in_srgb,var(--brand)_25%,transparent)]" : ""}`}
               >
                 <ExternalLink /> {t("openGoogle")}
               </button>
