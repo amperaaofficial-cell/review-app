@@ -102,7 +102,8 @@ def test_exact_origins_custom_domains_and_proxy_trust():
 
 
 def test_production_requires_strong_secret_secure_cookies_and_exact_origins():
-    values = {"ENVIRONMENT": "production", "JWT_SECRET": "weak", "CORS_ORIGINS": "https://app.test", "AUTH_COOKIE_SECURE": "true"}
+    values = {"ENVIRONMENT": "production", "JWT_SECRET": "weak", "CORS_ORIGINS": "https://app.test", "AUTH_COOKIE_SECURE": "true",
+              "PUBLIC_APP_ORIGIN": "", "FRONTEND_URL": ""}
     with patch.dict(os.environ, values), pytest.raises(ValueError): policy.validate_security()
     values["JWT_SECRET"] = "unit-test-random-enough-ABCDEFGHIJKLMNOPQRSTUVWXYZ123456789"
     values["CORS_ORIGINS"] = "*"

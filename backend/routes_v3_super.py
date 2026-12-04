@@ -1,5 +1,6 @@
 from mongo_driver import aggregate_cursor, database_session
 from ai_provider import ai_configured, generate_text
+from deployment_config import staging_database
 from table_pagination import table_find, table_result, table_window
 import hashlib
 import hmac
@@ -436,7 +437,8 @@ async def gbp_callback(code: str, state: str):
     t = r.json()
     await db.gbp_connections.update_one({"store_id": oid(st["sid"])}, {"$set": {
         "access_token": t["access_token"], "refresh_token": t.get("refresh_token"), "expires_at": now() + timedelta(seconds=t.get("expires_in", 3600)),
-        "connected_by": oid(st["uid"]), "status": "connected", "connected_at": now()}}, upsert=True)
+        "connected_by": oid(st["uid"]), "status": "connected", "connected_at": now(),
+        "deployment_scope": "staging" if staging_database() else "production"}}, upsert=True)
     return RedirectResponse(f"{st['o']}/admin/google-business?connected=1")
 
 
@@ -444,6 +446,8 @@ async def gbp_token(store_id):
     c = await db.gbp_connections.find_one({"store_id": store_id})
     if not c:
         raise HTTPException(400, "Connect Google Business Profile first")
+    if staging_database() and c.get("deployment_scope") != "staging":
+        raise HTTPException(409, "Reconnect a separate staging Google Business account before using this copied connection")
     if aware(c["expires_at"]) > now() + timedelta(minutes=2):
         return c, c["access_token"]
     cid, cs = gbp_cfg()

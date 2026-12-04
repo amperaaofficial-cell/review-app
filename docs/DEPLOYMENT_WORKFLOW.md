@@ -1,4 +1,49 @@
-# Development, Render staging and Vercel production
+# Development and production on separate Vercel projects
+
+## Active Vercel setup
+
+Both projects use `amperaaofficial-cell/review-app` through the GitHub integration:
+
+| Project | Automatically deployed branch | Application origin | Database |
+| --- | --- | --- | --- |
+| review-app-development | development | https://review-app-development.vercel.app | amperaa_staging on the separate development cluster |
+| review-app | main | https://ai-review-app.amperaa.com | Existing production database |
+
+Merging changes into `development` triggers the development project's deployment.
+Merging the tested development commit into `main` triggers the existing production
+project. Verify CI and the actual staging deployment before authorizing promotion;
+a successful push does not prove a successful deployment. Keep staging's Vercel
+authentication protection enabled because its database contains a production copy.
+Project creation and branch configuration alone do not mean staging is ready.
+
+Staging requires a fresh JWT secret and a MongoDB user with only `readWrite` on
+`amperaa_staging`. Never upload an Atlas Admin credential. Set ENVIRONMENT=production,
+DEPLOYMENT_TARGET=staging, AUTH_COOKIE_SECURE=true, DB_NAME=amperaa_staging and the
+explicit `/amperaa_staging` URI path. Set CORS_ORIGINS, PUBLIC_APP_ORIGIN and
+FRONTEND_URL to the staging HTTPS origin. An empty REACT_APP_BACKEND_URL keeps API
+requests on that same origin. Configure these values for both production and preview
+environments of the development project; Vercel's environment name does not change
+the application's staging target.
+
+Local `backend/.env` may select the staging database with development/local runtime
+settings and localhost origins. Keep it ignored. Integration isolation also applies
+when DB_NAME=amperaa_staging locally: live payments are rejected, recovery email needs
+a test recipient, and copied Google connection tokens are blocked until a separate
+staging OAuth connection is established. Do not copy production provider credentials.
+
+The database copy is a point-in-time snapshot, not continuous replication. Retain
+its encrypted verification receipt and backup privately. TTL definitions are retained
+in the snapshot but are not activated on the copy, preserving expired records.
+See `backend/migrations/README.md` for the additive clone tool.
+
+Before deploying upgraded code to the production project, verify explicit
+ENVIRONMENT=production, DEPLOYMENT_TARGET=production, AUTH_COOKIE_SECURE=true and
+exact HTTPS production origin settings. Preserve its database, provider credentials
+and JWT secret. Deployment does not authorize reset, seeding or maintenance.
+
+The Render Blueprint below is an alternative deployment configuration. It is not
+the active staging target. Historical setup results below describe the earlier
+Render preparation and are not evidence of a live Vercel staging deployment.
 
 ## Branches and production base
 
@@ -38,8 +83,8 @@ local work. Never automatically approve or merge a PR.
 
 | Runtime | ENVIRONMENT | DEPLOYMENT_TARGET | Database |
 | --- | --- | --- | --- |
-| Local development | development | local | Explicit local development/test database |
-| Render staging | production | staging | amperaa_staging, separate restricted credentials |
+| Local development | development | local | Explicit local test database or isolated amperaa_staging |
+| Vercel staging (Render alternative) | production | staging | amperaa_staging, separate restricted credentials |
 | Existing Vercel production | production | production | Keep its existing production URL/name/data |
 
 Only the exact ENVIRONMENT values `development` and `production` are accepted.
@@ -77,7 +122,7 @@ other-database or unauthenticated access. It also requires a replica set/Atlas
 topology for transactions. If a provider restricts privilege introspection, startup
 fails closed; investigate the staging account instead of removing the guard.
 
-Render generates a new JWT_SECRET for this new backend. Never copy the production
+Generate a new JWT_SECRET for this staging backend. Never copy the production
 JWT secret. Optional integrations start disabled:
 
 - Razorpay: only a new `rzp_test_*` key pair; separate staging webhook secret.
@@ -88,8 +133,8 @@ JWT secret. Optional integrations start disabled:
 - Google/AI: configure separate approved staging accounts/clients only when needed.
 
 The runtime cannot prove who owns an external API credential or whether an old
-archive was shared. The operator must create these separate credentials, rotate
-previously exposed ones, and never copy personal customer information into staging.
+archive was shared. Use separate provider credentials and restrict access to any
+authorized production-data copy, including its private backups.
 
 ## Render dashboard setup (manual; not performed by this task)
 
@@ -184,7 +229,7 @@ For each subsequent change:
 
 1. Make code changes on development.
 2. Commit and push to github/development.
-3. CI passes; Render automatically deploys staging after its checks gate.
+3. CI passes and the development Vercel project deploys the exact staging commit.
 4. Run customer, admin and super-admin tests against staging.
 5. Verify security and database/user isolation.
 6. Verify schema, index and database compatibility; keep maintenance explicit.
@@ -194,11 +239,10 @@ For each subsequent change:
 10. Merge only after explicit human approval; never auto-approve or auto-merge.
 11. The existing Vercel project deploys the updated main; verify production afterward.
 
-Keep Vercel's production branch **main**. Never promote a development preview to
-production. Vercel project metadata credentials were unavailable during this task,
-so its dashboard settings were not read or changed. The owner must confirm main is
-the production branch before relying on automatic deployment behavior. The workflow
-does not change Vercel project settings, production secrets, domains or routes.
+Keep the existing production project's branch **main** and the separate development
+project's branch **development**. Verify their repository links and branch settings
+before relying on automatic deployment. Do not alias a staging deployment onto the
+production domain.
 
 ## Verification recorded during setup
 

@@ -18,7 +18,7 @@ they paste tokens or passwords into chat.
 
 Push to the GitHub remote for Vercel deployment when the user authorizes it.
 The `origin` remote is Bitbucket; do not push there unless specifically requested.
-Verify CI and Render staging before a reviewed Pull Request from `development`
+Verify CI and Vercel staging before a reviewed Pull Request from `development`
 to `main`. Verify the production deployment after any separately authorized
 merge/push to `main`. Do not call a deployment successful based only on a Git push.
 
@@ -33,7 +33,9 @@ direct development commits on `main`, automatically approve/merge a Pull Request
 or push/deploy production without explicit authorization in the current task.
 Use GitHub remote `github`; `origin` is Bitbucket and is not the staging target.
 
-Render staging uses `ENVIRONMENT=production`, `DEPLOYMENT_TARGET=staging`, an
+Vercel project `review-app-development` tracks `development`; `review-app` tracks
+`main`. Verify each actual deployment, including readiness, before promotion.
+Staging uses `ENVIRONMENT=production`, `DEPLOYMENT_TARGET=staging`, an
 isolated `amperaa_staging` database and a staging-only database user/JWT secret.
 Never use `ENVIRONMENT=staging`, reuse production credentials, or run legacy
 production reset/migration tools on staging. Maintenance and synthetic seeding

@@ -119,6 +119,32 @@ def test_staging_storage_requires_a_separate_bucket_and_complete_configuration()
         config.validate_staging_integrations()
 
 
+def test_local_development_on_staging_keeps_integration_isolation():
+    with patch.dict(os.environ, {"ENVIRONMENT": "development", "DEPLOYMENT_TARGET": "local", "DB_NAME": "amperaa_staging"}, clear=True):
+        assert config.staging_database()
+        with patch.dict(os.environ, {"RAZORPAY_KEY_ID": "rzp_live_synthetic", "RAZORPAY_KEY_SECRET": "synthetic-secret"}):
+            with pytest.raises(ValueError): config.validate_staging_integrations()
+        with patch.dict(os.environ, {"STAGING_EMAIL_RECIPIENT": "staging-inbox@example.com"}):
+            assert config.recovery_recipient("original@example.com") == "staging-inbox@example.com"
+
+
+def test_copied_production_google_tokens_are_not_reused_in_staging():
+    from datetime import timedelta
+    from fastapi import HTTPException
+    import core
+    import routes_v3_super as google
+    connection = {"access_token": "synthetic-provider-token", "expires_at": core.now() + timedelta(hours=1)}
+    database = SimpleNamespace(gbp_connections=SimpleNamespace(find_one=AsyncMock(return_value=connection)))
+    with patch.dict(os.environ, STAGING, clear=True), patch.object(google, "db", database), patch.object(google.httpx, "AsyncClient") as network:
+        with pytest.raises(HTTPException) as error:
+            asyncio.run(google.gbp_token("synthetic-store"))
+        assert error.value.status_code == 409
+        network.assert_not_called()
+        connection["deployment_scope"] = "staging"
+        assert asyncio.run(google.gbp_token("synthetic-store"))[1] == "synthetic-provider-token"
+        network.assert_not_called()
+
+
 @pytest.mark.skipif(os.environ.get("RUN_REVIEW_DB_TESTS") != "1", reason="Explicit isolated database opt-in required")
 def test_synthetic_seed_is_idempotent_on_a_task_owned_local_replica():
     from pymongo import AsyncMongoClient

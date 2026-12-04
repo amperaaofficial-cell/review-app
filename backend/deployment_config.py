@@ -17,6 +17,11 @@ def deployment_target():
     return value
 
 
+def staging_database():
+    # Local development can use the staging DB without being a public deployment.
+    return deployment_target() == "staging" or os.environ.get("DB_NAME") == "amperaa_staging"
+
+
 def publicly_hosted():
     return os.environ.get("RENDER") == "true" or os.environ.get("VERCEL") == "1" or os.environ.get("VERCEL_ENV") == "production"
 
@@ -71,7 +76,7 @@ async def validate_database_access(database):
 
 
 def validate_staging_integrations():
-    if deployment_target() != "staging":
+    if not staging_database():
         return
     payment = [os.environ.get(key) for key in ("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET")]
     if any(payment) and (not payment[0] or not payment[0].startswith("rzp_test_") or not payment[1]):
@@ -90,7 +95,7 @@ def validate_staging_integrations():
 
 
 def recovery_recipient(address):
-    if deployment_target() == "staging":
+    if staging_database():
         recipient = os.environ.get("STAGING_EMAIL_RECIPIENT")
         if not recipient:
             raise ValueError("Staging email test recipient is required")
