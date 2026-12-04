@@ -4,22 +4,42 @@ import { toast } from "sonner";
 import { api, get, errMsg, PUBLIC_ORIGIN } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 
+import { clearPrivateQueries } from "@/lib/sessionCache";
+export { clearPrivateQueries, isPrivateQuery } from "@/lib/sessionCache";
+
 export function useMe(enabled = true) {
+  const qc = useQueryClient();
   return useQuery({
-    queryKey: ["me"], enabled, retry: false, staleTime: 60_000,
-    queryFn: () => api.get("/auth/me").then((r) => r.data).catch((e) => { if (e?.response?.status === 401) return null; throw e; }),
+    queryKey: ["me"], enabled, retry: false, staleTime: 60_000, gcTime: 10 * 60_000,
+    queryFn: async ({ signal }) => {
+      let user;
+      try { user = (await api.get("/auth/session", { signal })).data; }
+      catch (e) { if (e?.response?.status !== 401) throw e; user = null; }
+      if ((qc.getQueryData(["me"])?.id || null) !== (user?.id || null)) await clearPrivateQueries(qc);
+      return user;
+    },
   });
 }
 
-const CUSTOMER_QUERIES = new Set(["prefs", "favs", "notifs", "my-fb", "passport", "loyalty-me", "stamps-me", "my-bookings", "service-tracking", "service-receipt"]);
+export function usePrivateQuery({ storeId = "global", compact = false, ...options }) {
+  const me = useMe(false);
+  const id = me.data?.role === "customer" ? me.data.id : null;
+  const shared = compact && ["prefs", "loyalty-me"].includes(options.queryKey[0]);
+  const query = useQuery({ staleTime: 60_000, gcTime: 5 * 60_000, retry: false, ...options,
+    ...(shared ? {
+      queryFn: ({ signal }) => get(`/customer/stores/${options.queryKey[1]}/bootstrap`, undefined, signal),
+      select: (data) => options.queryKey[0] === "prefs" ? data.preferences : { account: data.loyalty, offer_codes: data.offer_codes },
+    } : {}),
+    queryKey: [...(shared ? ["customer-bootstrap", options.queryKey[1]] : options.queryKey), id, storeId], enabled: !!id && options.enabled !== false });
+  return { ...query, authenticated: !!id };
+}
 
 export async function signOutCustomer(queryClient) {
+  // Only clear the UI after the server confirms revocation.
   await api.post("/auth/logout");
-  // Keep the mounted me query intact so every observer sees sign-out immediately.
-  // Cancel old requests first so a late response cannot restore the old account.
-  await queryClient.cancelQueries({ predicate: (query) => query.queryKey[0] === "me" || CUSTOMER_QUERIES.has(query.queryKey[0]) });
+  await queryClient.cancelQueries({ queryKey: ["me"] });
   queryClient.setQueryData(["me"], null);
-  queryClient.removeQueries({ predicate: (query) => CUSTOMER_QUERIES.has(query.queryKey[0]) });
+  await clearPrivateQueries(queryClient);
 }
 
 export const useAuthConfig = () => useQuery({ queryKey: ["auth-config"], queryFn: () => get("/auth/config"), staleTime: 3600_000 });

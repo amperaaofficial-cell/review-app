@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, lazy, Suspense } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, lazy, Suspense } from "react";
 import {
   Home,
   Compass,
@@ -9,14 +9,15 @@ import {
   Share2,
 } from "lucide-react";
 import { InfoSection, Hero, SocialIcons } from "@/storefront/parts";
-import { ReviewFlow } from "@/storefront/ReviewFlow";
 import { useReviewLanguage } from "@/storefront/useReviewLanguage";
 import { LangPill, makeT } from "@/storefront/i18n";
 import { HomeView } from "@/storefront/Home";
-import { ExploreView, ItemView } from "@/storefront/Explore";
 import { shareLink, storeUrl } from "@/storefront/hooks";
 import { ServiceProvider, ServiceBar } from "@/storefront/Hospitality";
 
+const ReviewFlow = lazy(() => import("@/storefront/ReviewFlow").then(module => ({ default: module.ReviewFlow })));
+const ExploreView = lazy(() => import("@/storefront/Explore").then(module => ({ default: module.ExploreView })));
+const ItemView = lazy(() => import("@/storefront/Explore").then(module => ({ default: module.ItemView })));
 const RewardsView = lazy(() => import("@/storefront/Rewards"));
 const AccountView = lazy(() => import("@/storefront/AccountView"));
 const FeedbackView = lazy(() =>
@@ -221,7 +222,7 @@ export function StoreView({
   useLayoutEffect(() => {
     if (!preview) window.scrollTo({ top: 0, left: 0, behavior: "instant" });
   }, [loc.view, loc.id, preview]);
-  const go = (view, id = null) => {
+  const go = useCallback((view, id = null) => {
     const next = { view, id };
     setLoc(next);
     if (!preview) {
@@ -235,8 +236,8 @@ export function StoreView({
               : view,
       );
     }
-  };
-  const nav = navFor(store, t);
+  }, [onPath, preview]);
+  const nav = useMemo(() => navFor(store, t), [store]);
   const ctx = { store, t, lang: "en", preview, track, go };
   const style = {
     "--brand": store.primary_color || "#2563EB",

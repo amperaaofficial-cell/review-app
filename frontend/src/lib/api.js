@@ -12,14 +12,35 @@ export const PUBLIC_ORIGIN = window.location.origin;
 export const api = axios.create({ baseURL: API_BASE, withCredentials: true });
 
 let refreshing = null;
+async function renewSession() {
+  const renew = async () => {
+    try {
+      const session = await api.get("/auth/session", { skipAuthRefresh: true });
+      if (session.data) return; // Another tab already renewed the cookies.
+      throw new Error("No authenticated session");
+    } catch (error) {
+      if (error.response?.status !== 401) throw error;
+    }
+    for (let attempt = 0; ; attempt += 1) {
+      try { await api.post("/auth/refresh"); return; }
+      catch (error) {
+        if (error.response?.status !== 409 || attempt >= 3) throw error;
+        await new Promise(resolve => setTimeout(resolve, 100 * (2 ** attempt)));
+      }
+    }
+  };
+  // Cookie rotation is serialized across tabs where Web Locks is available.
+  return navigator.locks?.request ? navigator.locks.request("amperaa-session-refresh", renew) : renew();
+}
+
 api.interceptors.response.use(
   (r) => r,
   async (err) => {
     const cfg = err.config || {};
-    const skip = ["/auth/login", "/auth/refresh", "/auth/register"].some((p) => cfg.url?.includes(p));
+    const skip = cfg.skipAuthRefresh || ["/auth/login", "/auth/refresh", "/auth/register", "/auth/forgot", "/auth/reset", "/auth/google"].includes((cfg.url || "").split("?")[0]);
     if (err.response?.status === 401 && !cfg._retry && !skip) {
       cfg._retry = true;
-      refreshing = refreshing || api.post("/auth/refresh").finally(() => { refreshing = null; });
+      refreshing = refreshing || renewSession().finally(() => { refreshing = null; });
       try {
         await refreshing;
         return api(cfg);
@@ -40,7 +61,7 @@ export function errMsg(e, fallback = "Something went wrong. Please try again.") 
   return fallback;
 }
 
-export const get = (url, params) => api.get(url, { params }).then((r) => r.data);
+export const get = (url, params, signal) => api.get(url, { params, signal }).then((r) => r.data);
 
 export function sessionId() {
   let s = localStorage.getItem("amp_sid");

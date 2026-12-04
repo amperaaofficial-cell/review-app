@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from bson import ObjectId
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo import AsyncMongoClient
 import core
 import routes_public as public
 import review_cooldowns as cooldowns
@@ -31,7 +31,7 @@ import routes_store
 class ReviewCooldownTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.name = 'rct_' + uuid4().hex
-        self.client = AsyncIOMotorClient(os.environ['MONGO_URL'], serverSelectionTimeoutMS=5000)
+        self.client = AsyncMongoClient(os.environ['MONGO_URL'], serverSelectionTimeoutMS=5000)
         self.db = self.client[self.name]
         self.patches = [patch.object(module, 'db', self.db) for module in (core, public, cooldowns, admin, routes_store)]
         self.patches.append(patch.object(cooldowns, 'client', self.client))
@@ -57,7 +57,7 @@ class ReviewCooldownTests(unittest.IsolatedAsyncioTestCase):
         # Exact fresh DB identity only; never use configured DB_NAME for cleanup.
         assert self.name.startswith('rct_') and len(self.name) == len('rct_') + 32
         await self.client.drop_database(self.name)
-        self.client.close()
+        await self.client.close()
         for p in reversed(self.patches):
             p.stop()
 

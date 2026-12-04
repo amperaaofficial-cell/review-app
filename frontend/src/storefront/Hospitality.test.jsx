@@ -47,19 +47,14 @@ const render = async (value = store) => { await act(async () => root.render(<Que
 const button = (text) => Array.from(container.querySelectorAll("button")).find((b) => b.textContent.includes(text));
 const click = async (element) => { expect(element).toBeTruthy(); await act(async () => element.click()); };
 
-test("session loading keeps the centered store skeleton until the customer check finishes", async () => {
+test("public content remains mounted while optional authentication is pending", async () => {
   mockMeLoading = true;
-  await render();
-  const skeleton = container.querySelector('[data-testid="store-loading"]');
-  expect(skeleton).not.toBeNull();
-  expect(skeleton.className).toContain("max-w-md");
-  expect(skeleton.className).toContain("mx-auto");
-  expect(skeleton.getAttribute("role")).toBe("status");
-  expect(skeleton.querySelectorAll(".skel")).toHaveLength(6);
-  expect(button("Add")).toBeUndefined();
-  mockMeLoading = false;
+  mockProfile = null;
   await render();
   expect(container.querySelector('[data-testid="store-loading"]')).toBeNull();
+  expect(button("Add")).toBeTruthy();
+  mockMeLoading = false;
+  await render();
   expect(button("Add")).toBeTruthy();
 });
 
@@ -176,9 +171,9 @@ test("outer card controls add, increase, and remove an item", async () => {
   expect(JSON.parse(sessionStorage.getItem("amp_cart_store-a_customer-a"))).toEqual([]);
 });
 
-test("saved guest contacts stay available while final submission requires sign-in", async () => {
+test("guest contacts can stay in tab storage while final submission requires sign-in", async () => {
   mockProfile = null;
-  localStorage.setItem("amp_contact_store-a_guest", JSON.stringify({ name: "Saved guest", phone: "1234567890", email: "guest@example.com" }));
+  sessionStorage.setItem("amp_contact_store-a_guest", JSON.stringify({ name: "Saved guest", phone: "1234567890", email: "guest@example.com" }));
   await render(); await click(button("Add")); await click(button("View cart"));
   expect(container.querySelector('input[type="tel"]')).toBeNull();
   expect(container.querySelector('input[type="checkbox"]')).toBeNull();

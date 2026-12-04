@@ -13,16 +13,19 @@ export default function StorePage({ byHost }) {
   const sub = params["*"] || "";
   const hostQ = useQuery({
     queryKey: ["resolve", window.location.hostname],
-    queryFn: () => get("/public/resolve", { host: window.location.hostname }),
+    queryFn: ({ signal }) => get("/public/bootstrap", { host: window.location.hostname }, signal),
     enabled: !!byHost,
     staleTime: 3600_000,
   });
   const slug = byHost ? hostQ.data?.slug : params.slug;
   const q = useQuery({
     queryKey: ["public-store", slug],
-    queryFn: () => get(`/public/stores/${slug}`),
+    queryFn: ({ signal }) => get(`/public/stores/${slug}/bootstrap`, undefined, signal),
+    initialData: byHost ? hostQ.data : undefined,
+    initialDataUpdatedAt: byHost ? hostQ.dataUpdatedAt : undefined,
     enabled: !!slug,
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
     retry: 1,
   });
   const store = q.data;

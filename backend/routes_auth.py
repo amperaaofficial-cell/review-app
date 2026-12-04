@@ -4,6 +4,7 @@ import secrets
 from datetime import timedelta
 from typing import Optional
 from fastapi import APIRouter, Request, Response, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
@@ -30,8 +31,10 @@ class PasswordIn(BaseModel):
 
 
 async def user_payload(user: dict) -> dict:
-    out = ser(user)
-    out["google_linked"] = bool(out.pop("google_sub", None))
+    # Storage fields never implicitly become API fields.
+    allowed = ("_id", "email", "name", "role", "active", "phone", "avatar_url", "created_at", "last_login_at", "google_email")
+    out = ser({key: user[key] for key in allowed if key in user})
+    out["google_linked"] = bool(user.get("google_sub"))
     out["has_password"] = bool(user.get("password_hash"))
     if user["role"] == "store_admin":
         ms = await db.store_memberships.find({"user_id": user["_id"]}).to_list(100)
@@ -60,7 +63,7 @@ async def login(body: LoginIn, request: Request, response: Response):
         raise HTTPException(403, "Account disabled")
     await db.login_attempts.delete_one({"_id": ident})
     await db.users.update_one({"_id": user["_id"]}, {"$set": {"last_login_at": now()}})
-    set_auth_cookies(response, user)
+    await set_auth_cookies(response, user)
     return await user_payload(user)
 
 
@@ -74,12 +77,13 @@ async def register(body: RegisterIn, request: Request, response: Response):
     except DuplicateKeyError:
         raise HTTPException(409, "An account with this email already exists")
     doc["_id"] = r.inserted_id
-    set_auth_cookies(response, doc)
-    return ser(doc)
+    await set_auth_cookies(response, doc)
+    return await user_payload(doc)
 
 
 @router.post("/refresh")
 async def refresh(request: Request, response: Response):
+    await rate_limit(f"refresh:{client_ip(request)}", 60, 60)
     token = request.cookies.get("refresh_token")
     if not token:
         raise HTTPException(401, "Not authenticated")
@@ -88,12 +92,25 @@ async def refresh(request: Request, response: Response):
     if not user or user.get("token_version", 0) != p.get("ver", 0) or not user.get("active", True):
         clear_auth_cookies(response)
         raise HTTPException(401, "Invalid session")
-    set_auth_cookies(response, user)
+    from auth_sessions import rotate_refresh
+    replacement, family = await rotate_refresh(token, p, user)
+    await set_auth_cookies(response, user, replacement, family)
     return {"ok": True}
 
 
 @router.post("/logout")
-async def logout(response: Response):
+async def logout(request: Request, response: Response):
+    from auth_sessions import revoke_family
+    token = request.cookies.get("refresh_token") or request.cookies.get("access_token")
+    if token:
+        try:
+            payload = decode(token, "refresh" if request.cookies.get("refresh_token") else "access")
+            if payload.get("sid"):
+                await revoke_family(payload["sid"], oid(payload["sub"]))
+            else:
+                await db.users.update_one({"_id": oid(payload["sub"])}, {"$inc": {"token_version": 1}})
+        except HTTPException:
+            pass
     clear_auth_cookies(response)
     return {"ok": True}
 
@@ -101,6 +118,16 @@ async def logout(response: Response):
 @router.get("/me")
 async def me(user: dict = Depends(current_user)):
     return await user_payload(user)
+
+
+@router.get("/session")
+async def session_state(request: Request):
+    # Anonymous browsing is a successful state, not a failed protected request.
+    if not request.cookies.get("access_token") and not request.headers.get("authorization"):
+        if request.cookies.get("refresh_token"):
+            raise HTTPException(401, "Session renewal required")
+        return None
+    return await user_payload(await current_user(request))
 
 
 # ---------- Google Identity Services ----------
@@ -134,7 +161,7 @@ def verify_google(credential: str) -> dict:
 @router.post("/google")
 async def google_login(body: GoogleIn, request: Request, response: Response):
     await rate_limit(f"glogin:{client_ip(request)}", 20, 60)
-    info = verify_google(body.credential)
+    info = await run_in_threadpool(verify_google, body.credential)
     user = await db.users.find_one({"google_sub": info["sub"]})
     if not user:
         if await db.users.find_one({"email": info["email"].lower()}):
@@ -147,13 +174,13 @@ async def google_login(body: GoogleIn, request: Request, response: Response):
     if not user.get("active", True):
         raise HTTPException(403, "Account disabled")
     await db.users.update_one({"_id": user["_id"]}, {"$set": {"last_login_at": now()}})
-    set_auth_cookies(response, user)
+    await set_auth_cookies(response, user)
     return await user_payload(user)
 
 
 @router.post("/google/link")
 async def google_link(body: GoogleIn, request: Request, user: dict = Depends(current_user)):
-    info = verify_google(body.credential)
+    info = await run_in_threadpool(verify_google, body.credential)
     other = await db.users.find_one({"google_sub": info["sub"]})
     if other and other["_id"] != user["_id"]:
         raise HTTPException(409, "This Google account is already linked to another user")
@@ -183,17 +210,29 @@ async def forgot(body: ForgotIn, request: Request):
     await rate_limit(f"forgot:{client_ip(request)}", 5, 3600)
     if not os.environ.get("RESEND_API_KEY"):
         raise HTTPException(503, "Email recovery is not configured yet. Please contact the store or Amperaa support to get a reset link.")
+    from security_policy import recovery_origin
+    origin = await recovery_origin(request, db)
     u = await db.users.find_one({"email": body.email.lower()})
     if u:
         token = secrets.token_urlsafe(32)
         await db.password_resets.insert_one({"token_hash": hashlib.sha256(token.encode()).hexdigest(), "user_id": u["_id"], "used": False,
                                              "expires_at": now() + timedelta(hours=1), "created_at": now()})
         import httpx
-        origin = request.headers.get("origin") or ""
-        async with httpx.AsyncClient(timeout=15) as c:
-            await c.post("https://api.resend.com/emails", headers={"Authorization": f"Bearer {os.environ['RESEND_API_KEY']}"},
-                         json={"from": os.environ.get("RESEND_FROM") or "onboarding@resend.dev", "to": [u["email"]], "subject": "Reset your password",
-                               "html": f"<p>Reset your password: <a href='{origin}/reset-password?token={token}'>reset link</a> (valid 1 hour).</p>"})
+        from html import escape
+        from deployment_config import recovery_recipient
+        safe_url = escape(f"{origin}/reset-password?token={token}", quote=True)
+        try:
+            async with httpx.AsyncClient(timeout=15) as c:
+                delivered = await c.post("https://api.resend.com/emails", headers={"Authorization": f"Bearer {os.environ['RESEND_API_KEY']}"},
+                         json={"from": os.environ.get("RESEND_FROM") or "onboarding@resend.dev", "to": [recovery_recipient(u["email"])], "subject": "Reset your password",
+                               "html": f"<p>Reset your password: <a href='{safe_url}'>reset link</a> (valid 1 hour).</p>"})
+                delivered.raise_for_status()
+        except httpx.HTTPError:
+            # Keep the same response for registered and unknown email addresses.
+            # A failed delivery must not leave a usable unsent reset credential.
+            await db.password_resets.delete_one({"token_hash": hashlib.sha256(token.encode()).hexdigest()})
+            import logging
+            logging.getLogger(__name__).warning("Password recovery delivery unavailable")
     return {"ok": True, "message": "If an account exists, a reset link has been sent."}
 
 
@@ -211,8 +250,11 @@ async def reset(body: ResetIn, request: Request):
     if not r:
         raise HTTPException(400, "This reset link is invalid or has expired")
     u = await db.users.find_one({"_id": r["user_id"]})
+    if not u or not u.get("active", True):
+        raise HTTPException(400, "This reset link is invalid or has expired")
     await db.users.update_one({"_id": u["_id"]}, {"$set": {"password_hash": hash_password(body.password), "password_changed_at": now()},
                                                 "$inc": {"token_version": 1}})
+    await db.auth_sessions.update_many({"user_id": u["_id"], "revoked": False}, {"$set": {"revoked": True, "revoked_at": now()}})
     await audit(u, "password.reset", "user", u["_id"], request=request)
     return {"ok": True}
 
@@ -264,7 +306,21 @@ async def change_password(body: PasswordIn, request: Request, response: Response
     ver = full.get("token_version", 0) + 1
     await db.users.update_one({"_id": user["_id"]}, {"$set": {"password_hash": hash_password(body.new_password),
                                                             "token_version": ver, "password_changed_at": now()}})
+    await db.auth_sessions.update_many({"user_id": user["_id"], "revoked": False}, {"$set": {"revoked": True, "revoked_at": now()}})
     full["token_version"] = ver
-    set_auth_cookies(response, full)
+    await set_auth_cookies(response, full)
     await audit(user, "password.change", "user", user["_id"], request=request)
+    return {"ok": True}
+
+
+@router.get("/sessions")
+async def sessions(user: dict = Depends(current_user)):
+    return ser(await db.auth_sessions.find({"user_id": user["_id"], "revoked": False, "expires_at": {"$gt": now()}},
+        {"created_at": 1, "expires_at": 1}).sort("created_at", -1).limit(100).to_list(100))
+
+
+@router.delete("/sessions/{session_id}")
+async def revoke_session(session_id: str, user: dict = Depends(current_user)):
+    from auth_sessions import revoke_family
+    await revoke_family(session_id, user["_id"])
     return {"ok": True}

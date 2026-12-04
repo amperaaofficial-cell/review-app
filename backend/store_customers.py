@@ -1,3 +1,4 @@
+from mongo_driver import aggregate_cursor
 from admin_passwords import PasswordResetIn, reset_password
 """Store contact profiles. Identity links use accounts or private visits, never an unverified phone."""
 import re
@@ -109,7 +110,7 @@ async def directory(scope, page, search, segment="all", active="all", start=None
         {"$lookup": {"from": "users", "localField": "customer_id", "foreignField": "_id", "pipeline": [{"$project": {"active": 1}}], "as": "account_status"}},
         {"$addFields": {"account_active": {"$arrayElemAt": ["$account_status.active", 0]}}},
         {"$project": {"identity_key": 0, "store": 0, "activity": 0, "account_status": 0, "account_filter": 0}}], "total": [{"$count": "n"}]}})
-    result = (await db.store_customers.aggregate(pipeline).to_list(1))[0]
+    result = (await (await aggregate_cursor(db.store_customers, pipeline)).to_list(1))[0]
     return {"items": ser(result["items"]), "total": result["total"][0]["n"] if result["total"] else 0, "page": page}
 
 
@@ -165,7 +166,7 @@ async def contact_detail(store_id, cid, page, request, user):
         raise HTTPException(404, "Customer not found")
     scope = {"store_id": oid(store_id), "store_customer_id": oid(cid)}
     rows = await db.service_requests.find(scope, {"receipt_token": 0, "request_key": 0, "visit_hash": 0}).sort([("created_at", -1), ("_id", -1)]).skip((page - 1) * 20).limit(20).to_list(20)
-    activity = await db.service_requests.aggregate([{ "$match": scope }, {"$group": {"_id": "$kind", "count": {"$sum": 1}, "last": {"$max": "$created_at"}, "first": {"$min": "$created_at"}}}]).to_list(2)
+    activity = await (await aggregate_cursor(db.service_requests, [{ "$match": scope }, {"$group": {"_id": "$kind", "count": {"$sum": 1}, "last": {"$max": "$created_at"}, "first": {"$min": "$created_at"}}}])).to_list(2)
     await audit(user, "customer.detail_view", "store_customer", cid, store_id, request=request)
     logs = await db.audit_logs.find({"entity_id": cid, "store_id": oid(store_id)}, {"ip": 0}).sort("created_at", -1).limit(20).to_list(20)
     return {"customer": ser(doc), "items": ser(rows), "total": await db.service_requests.count_documents(scope), "audit": ser(logs), "activity": ser(activity)}

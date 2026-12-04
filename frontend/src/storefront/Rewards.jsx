@@ -1,4 +1,6 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useFeaturePages, pageItems } from "./featureQueries";
+import { usePrivateQuery } from "@/storefront/hooks";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Sparkles,
   Ticket,
@@ -14,14 +16,18 @@ import { useMe } from "@/storefront/hooks";
 
 function Points({ store, t }) {
   const qc = useQueryClient();
-  const q = useQuery({
+  const q = usePrivateQuery({
     queryKey: ["loyalty-me", store.slug],
+    storeId: store.id || store.slug,
+    compact: store.compact,
     queryFn: () =>
       api.get(`/public/stores/${store.slug}/loyalty/me`).then((r) => r.data),
   });
   const a = q.data?.account;
-  const prefs = useQuery({
+  const prefs = usePrivateQuery({
     queryKey: ["prefs", store.slug],
+    storeId: store.id || store.slug,
+    compact: store.compact,
     queryFn: () =>
       api.get(`/public/stores/${store.slug}/prefs`).then((r) => r.data),
   });
@@ -99,7 +105,15 @@ function Points({ store, t }) {
   );
 }
 
-function Offers({ store, t, lang, me }) {
+function Offers(props) {
+  const query = useFeaturePages(props.store, "offers");
+  const store = props.store.compact ? { ...props.store, offers: pageItems(query) } : props.store;
+  return <>{query.isPending && props.store.compact ? <div className="skel h-24" /> : <OfferCards {...props} store={store} />}
+    {query.isError && <button className="btn-outline" onClick={() => query.refetch()}>Retry loading offers</button>}
+    {query.hasNextPage && <button className="btn-outline" onClick={() => query.fetchNextPage()}>Load more offers</button>}</>;
+}
+
+function OfferCards({ store, t, lang, me }) {
   const qc = useQueryClient();
   const claim = async (o) => {
     if (!me) return toast(t("signInToContinue"));
@@ -165,7 +179,7 @@ function Offers({ store, t, lang, me }) {
 }
 
 export function Passport({ t }) {
-  const q = useQuery({
+  const q = usePrivateQuery({
     queryKey: ["passport"],
     queryFn: () => api.get("/public/passport").then((r) => r.data),
   });

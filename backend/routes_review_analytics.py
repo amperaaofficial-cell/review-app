@@ -1,4 +1,5 @@
-﻿"""Read-only review analytics from store/template scope and successful copy events.
+from mongo_driver import aggregate_cursor
+"""Read-only review analytics from store/template scope and successful copy events.
 
 Inventory is a current snapshot; dates restrict copy events, never invent past
 availability. A shared template is one eligible slot in each applicable store.
@@ -254,7 +255,7 @@ def decorate_store(row):
 
 
 async def aggregate(collection, pipeline):
-    return (await collection.aggregate(pipeline, allowDiskUse=True).to_list(1))[0]
+    return (await (await aggregate_cursor(collection, pipeline, allowDiskUse=True)).to_list(1))[0]
 
 
 @router.get("/options")
@@ -278,13 +279,13 @@ async def distinct_templates(f):
     match = {"active": True}
     if f.language:
         match["$expr"] = {"$eq": [language_value("$language"), f.language]}
-    result = await db.review_templates.aggregate([{"$match": match},
+    result = await (await aggregate_cursor(db.review_templates, [{"$match": match},
         {"$lookup": {"from": "stores", "let": {"assigned": {"$ifNull": ["$store_ids", []]},
             "global": "$is_global", "industry": {"$ifNull": ["$industry", ""]}, "lang": "$language",
             "excluded": {"$ifNull": ["$excluded_store_ids", []]}}, "pipeline": [
                 {"$match": {**sm, "$expr": {"$and": [terms, {"$in": ["$$lang", enabled]},
                     {"$not": [{"$in": ["$_id", "$$excluded"]}]}]}}}, {"$limit": 1}, {"$project": {"_id": 1}}], "as": "eligible_store"}},
-        {"$match": {"eligible_store.0": {"$exists": True}}}, {"$count": "count"}], allowDiskUse=True).to_list(1)
+        {"$match": {"eligible_store.0": {"$exists": True}}}, {"$count": "count"}], allowDiskUse=True)).to_list(1)
     return result[0]["count"] if result else 0
 
 
@@ -359,7 +360,7 @@ async def stores(f: Filters = Depends(filters), page: int = Query(1, ge=1), size
 @router.get("/stores/{store_id}")
 async def store_details(store_id: str, f: Filters = Depends(filters)):
     sid = valid_id(store_id)
-    result = await db.stores.aggregate(store_pipeline(replace(f, store_id=sid)), allowDiskUse=True).to_list(1)
+    result = await (await aggregate_cursor(db.stores, store_pipeline(replace(f, store_id=sid)), allowDiskUse=True)).to_list(1)
     if not result:
         raise HTTPException(404, "Store not found in the selected scope")
     return {"store": decorate_store(result[0]), "range": f.metadata()}
@@ -381,12 +382,12 @@ async def store_languages(store_id: str, f: Filters = Depends(filters)):
 async def trends(f: Filters = Depends(filters)):
     grain = "day" if f.since else "month"
     fmt = "%Y-%m-%d" if grain == "day" else "%Y-%m"
-    rows = await db.review_usage_events.aggregate([*event_base(f),
+    rows = await (await aggregate_cursor(db.review_usage_events, [*event_base(f),
         {"$group": {"_id": {"date": {"$dateToString": {"format": fmt, "date": "$copied_at", "timezone": "Asia/Kolkata"}},
                               "language": "$event_language"}, "count": {"$sum": 1}}},
         {"$group": {"_id": "$_id.date", "counts": {"$push": {"k": "$_id.language", "v": "$count"}}, "total": {"$sum": "$count"}}},
         {"$project": {"date": "$_id", "counts": {"$arrayToObject": "$counts"}, "total": 1, "_id": 0}},
-        {"$sort": {"date": 1}}, {"$limit": 1201}], allowDiskUse=True).to_list(1201)
+        {"$sort": {"date": 1}}, {"$limit": 1201}], allowDiskUse=True)).to_list(1201)
     if len(rows) > 1200:
         raise HTTPException(422, "Trend spans over 100 years; select a date range")
     series = {row["date"]: {"date": row["date"], **{lang: row["counts"].get(lang, 0) for lang in LANGUAGES}, "total": row["total"]} for row in rows}

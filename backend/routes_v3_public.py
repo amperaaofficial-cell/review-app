@@ -1,3 +1,5 @@
+from mongo_driver import database_session, transaction_context
+from mongo_driver import aggregate_cursor
 from ai_provider import ai_configured, generate_text
 from qr_routing import effective_qr_kind, qr_path, legacy_frontend_origin
 from offer_points import credit_claim
@@ -79,8 +81,8 @@ async def ai_guard(store, session_id):
     sid = store["_id"]
     if await db.ai_usage_events.count_documents({"store_id": sid, "created_at": {"$gte": t0}}) >= cfg.get("daily_limit", 100):
         raise HTTPException(429, "Today's AI limit for this store is reached. Please use the manual suggestions.")
-    month = await db.ai_usage_events.aggregate([{"$match": {"store_id": sid, "created_at": {"$gte": m0}}},
-                                                {"$group": {"_id": None, "n": {"$sum": 1}, "cost": {"$sum": "$cost_usd"}}}]).to_list(1)
+    month = await (await aggregate_cursor(db.ai_usage_events, [{"$match": {"store_id": sid, "created_at": {"$gte": m0}}},
+                                                {"$group": {"_id": None, "n": {"$sum": 1}, "cost": {"$sum": "$cost_usd"}}}])).to_list(1)
     month = month[0] if month else {"n": 0, "cost": 0}
     if month["n"] >= cfg.get("monthly_limit", 1500) or month["cost"] >= cfg.get("monthly_budget_usd", 5):
         raise HTTPException(429, "This month's AI budget for this store is used up. Please use the manual suggestions.")
@@ -303,7 +305,7 @@ async def claim_offer(slug: str, offer_id: str, request: Request, user: dict = D
         await credit_claim(db, store, doc, session)
         return doc
 
-    async with await db.client.start_session() as session:
+    async with await database_session(db.client) as session:
         doc = await session.with_transaction(issue)
     await record(store, "offer_claim", "offer", meta={"offer_id": offer_id})
     return ser(doc)
@@ -340,18 +342,25 @@ async def birthday_bonus(slug: str, user: dict = Depends(current_user)):
 @router.get("/passport")
 async def passport(user: dict = Depends(current_user)):
     cid = user["_id"]
-    sids = set()
-    for coll in ("stamp_cards", "loyalty_accounts", "stamp_requests", "favorites", "customer_prefs"):
-        sids |= set(await db[coll].distinct("store_id", {"customer_id": cid}))
-    stores = await db.stores.find({"_id": {"$in": list(sids)}, "status": "active"}, {"name": 1, "slug": 1, "logo_url": 1, "primary_color": 1}).to_list(100)
+    related = await asyncio.gather(*[db[name].distinct("store_id", {"customer_id": cid}) for name in
+        ("stamp_cards", "loyalty_accounts", "stamp_requests", "favorites", "customer_prefs")])
+    sids = list({sid for group in related for sid in group})
+    pipeline = [{"$match": {"_id": {"$in": sids}, "status": "active"}}, {"$limit": 100},
+        {"$project": {"name": 1, "slug": 1, "logo_url": 1, "primary_color": 1}}]
+    for collection, alias, fields, maximum, extra in [
+        ("stamp_cards", "_card", {key: 1 for key in ("stamps", "target", "status", "expires_at", "reward_description")}, 1, {}),
+        ("loyalty_accounts", "_account", {key: 1 for key in ("points", "visits", "tier", "last_visit_at")}, 1, {}),
+        ("offer_redemptions", "_codes", {"code": 1, "title": 1, "expires_at": 1}, 20, {"status": "issued", "expires_at": {"$gt": now()}}),
+        ("favorites", "_favorites", None, 1, {})]:
+        stages = [{"$match": {"customer_id": cid, **extra, "$expr": {"$eq": ["$store_id", "$$sid"]}}}]
+        stages += [{"$project": fields}, {"$limit": maximum}] if fields else [{"$count": "n"}]
+        pipeline.append({"$lookup": {"from": collection, "let": {"sid": "$_id"}, "pipeline": stages, "as": alias}})
+    rows = await (await aggregate_cursor(db.stores, pipeline)).to_list(100)
     out = []
-    for s in stores:
-        card = await db.stamp_cards.find_one({"store_id": s["_id"], "customer_id": cid}, {"stamps": 1, "target": 1, "status": 1, "expires_at": 1, "reward_description": 1})
-        acc = await db.loyalty_accounts.find_one({"store_id": s["_id"], "customer_id": cid}, {"points": 1, "visits": 1, "tier": 1, "last_visit_at": 1})
-        codes = await db.offer_redemptions.find({"store_id": s["_id"], "customer_id": cid, "status": "issued", "expires_at": {"$gt": now()}},
-                                                {"code": 1, "title": 1, "expires_at": 1}).to_list(20)
-        favs = await db.favorites.count_documents({"store_id": s["_id"], "customer_id": cid})
-        out.append({"store": ser(s), "card": ser(card), "account": ser(acc), "active_codes": ser(codes), "favorites": favs})
+    for row in rows:
+        card, account, codes, favorites = (row.pop(key) for key in ("_card", "_account", "_codes", "_favorites"))
+        out.append({"store": ser(row), "card": ser(card[0]) if card else None, "account": ser(account[0]) if account else None,
+            "active_codes": ser(codes), "favorites": favorites[0]["n"] if favorites else 0})
     return out
 
 

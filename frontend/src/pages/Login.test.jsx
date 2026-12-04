@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React,{act} from "react";
 import {createRoot} from "react-dom/client";
 import Login from "./Login";
@@ -5,9 +6,9 @@ import {api} from "@/lib/api";
 const mockNavigate=jest.fn();
 jest.mock("react-router-dom",()=>({useNavigate:()=>mockNavigate,useSearchParams:()=>[new URLSearchParams()]}));
 jest.mock("@/lib/api",()=>({api:{post:jest.fn()},errMsg:e=>e.message}));
-let container,root;
-beforeEach(async()=>{global.IS_REACT_ACT_ENVIRONMENT=true;jest.clearAllMocks();container=document.createElement("div");document.body.append(container);root=createRoot(container);await act(async()=>root.render(<Login/>));});
-afterEach(async()=>{await act(async()=>root.unmount());container.remove();});
+let container,root,client;
+beforeEach(async()=>{global.IS_REACT_ACT_ENVIRONMENT=true;jest.clearAllMocks();container=document.createElement("div");document.body.append(container);root=createRoot(container);client=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:Infinity}}});await act(async()=>root.render(<QueryClientProvider client={client}><Login/></QueryClientProvider>));});
+afterEach(async()=>{await act(async()=>root.unmount());client.clear();container.remove();});
 test.each([["store_admin","/admin"],["super_admin","/super"]])("email and password sign-in routes %s correctly",async(role,path)=>{
  expect(container.textContent).not.toContain("Google");
  expect(container.querySelector("h2").textContent.trim()).toBe("Sign in to console");

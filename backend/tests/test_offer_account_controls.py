@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from bson import ObjectId
 from fastapi import FastAPI
 from httpx import AsyncClient, ASGITransport
-from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo import AsyncMongoClient
 import core
 import routes_public
 import routes_v3_public as public
@@ -24,7 +24,7 @@ import store_customers
 @unittest.skipUnless(os.environ.get("RUN_REVIEW_DB_TESTS") == "1", "Requires isolated MongoDB test opt-in")
 class OfferAccountControls(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.client = AsyncIOMotorClient(os.environ["MONGO_URL"], serverSelectionTimeoutMS=10000)
+        self.client = AsyncMongoClient(os.environ["MONGO_URL"], serverSelectionTimeoutMS=10000)
         self.name = "oat_" + uuid4().hex
         self.db = self.client[self.name]
         self.addAsyncCleanup(self.cleanup)
@@ -52,7 +52,7 @@ class OfferAccountControls(unittest.IsolatedAsyncioTestCase):
         if hasattr(self,"http"): await self.http.aclose()
         assert self.name.startswith("oat_") and len(self.name)==36
         await self.client.drop_database(self.name)
-        self.client.close()
+        await self.client.close()
         for item in reversed(getattr(self,"patches",[])): item.stop()
 
     def auth(self,user):

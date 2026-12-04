@@ -1,32 +1,17 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-  useCallback,
-} from "react";
+import { createContext, useContext } from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import { api } from "@/lib/api";
+import { useQueryClient } from "@tanstack/react-query";
+import { useMe, signOutCustomer } from "@/storefront/hooks";
 
 const Ctx = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const reload = useCallback(async () => {
-    try {
-      const { data } = await api.get("/auth/me");
-      setUser(data);
-    } catch {
-      setUser(false);
-    }
-  }, []);
-  useEffect(() => {
-    reload();
-  }, [reload]);
-  const logout = async () => {
-    await api.post("/auth/logout").catch(() => {});
-    setUser(false);
-  };
+  const query = useMe();
+  const qc = useQueryClient();
+  const user = query.isPending ? null : query.data || false;
+  const reload = query.refetch;
+  const setUser = (value) => qc.setQueryData(["me"], value || null);
+  const logout = () => signOutCustomer(qc);
   return (
     <Ctx.Provider value={{ user, setUser, reload, logout }}>
       {children}

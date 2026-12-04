@@ -52,6 +52,8 @@ def _webp(img: Image.Image, side: int) -> tuple[bytes, int, int]:
 def _process(raw: bytes, kind: str):
     try:
         img = Image.open(io.BytesIO(raw))
+        if img.width < 32 or img.height < 32 or img.width > 8000 or img.height > 8000 or img.width * img.height > 32_000_000:
+            raise HTTPException(422, "Image dimensions exceed the supported limit")
         img.load()
     except (UnidentifiedImageError, OSError):
         raise HTTPException(422, "File is not a valid image")
@@ -153,6 +155,29 @@ class ConfirmIn(BaseModel):
     thumb_key: Optional[str] = None
 
 
+def validate_stored_image(key, kind):
+    """Read bounded bytes and overwrite only with decoded/re-encoded image data."""
+    storage = s3()
+    try:
+        obj = storage.get_object(Bucket=os.environ["R2_BUCKET"], Key=key)
+        stream = obj["Body"]
+        try:
+            raw = stream.read(MAX_BYTES + 1)
+        finally:
+            stream.close()
+        if len(raw) > MAX_BYTES or obj.get("ContentType") not in MIME:
+            raise HTTPException(422, "Uploaded object failed validation")
+        (content, width, height), _ = _process(raw, kind)
+        storage.put_object(Bucket=os.environ["R2_BUCKET"], Key=key, Body=content,
+            ContentType="image/webp", CacheControl="public, max-age=31536000, immutable")
+        return {"ContentLength": len(content), "ContentType": "image/webp", "width": width, "height": height}
+    except HTTPException:
+        storage.delete_object(Bucket=os.environ["R2_BUCKET"], Key=key)
+        raise
+    except Exception:
+        raise HTTPException(400, "Upload could not be validated") from None
+
+
 @router.post("/confirm")
 async def confirm(body: ConfirmIn, request: Request, user: dict = Depends(staff)):
     store = await store_access(body.store_id, user)
@@ -163,19 +188,14 @@ async def confirm(body: ConfirmIn, request: Request, user: dict = Depends(staff)
     prefix = f"stores/{store['_id']}/"
     if not body.key.startswith(prefix) or (body.thumb_key and not body.thumb_key.startswith(prefix)):
         raise HTTPException(403, "Object does not belong to this store")
-    client = s3()
-    try:
-        head = client.head_object(Bucket=os.environ["R2_BUCKET"], Key=body.key)
-    except Exception:
-        raise HTTPException(400, "Upload not found in storage")
-    if head["ContentLength"] > MAX_BYTES or head.get("ContentType") not in MIME:
-        client.delete_object(Bucket=os.environ["R2_BUCKET"], Key=body.key)
-        raise HTTPException(422, "Uploaded object failed validation and was removed")
+    head = await run_in_threadpool(validate_stored_image, body.key, body.kind)
+    if body.thumb_key:
+        await run_in_threadpool(validate_stored_image, body.thumb_key, body.kind)
     base = os.environ["R2_PUBLIC_URL"].rstrip("/")
     doc = {"store_id": store["_id"], "provider": "r2", "key": body.key, "url": f"{base}/{body.key}", "kind": body.kind,
            "thumb_key": body.thumb_key, "thumb_url": f"{base}/{body.thumb_key}" if body.thumb_key else None,
-           "content_type": head.get("ContentType"), "size": head["ContentLength"], "width": body.width,
-           "height": body.height, "uploaded_by": user["_id"], "created_at": now()}
+           "content_type": head.get("ContentType"), "size": head["ContentLength"], "width": head["width"],
+           "height": head["height"], "uploaded_by": user["_id"], "created_at": now()}
     doc["_id"] = (await db.media.insert_one(doc)).inserted_id
     await audit(user, "media.upload", "media", doc["_id"], store["_id"], {"kind": body.kind}, request)
     return ser(doc)

@@ -1,3 +1,5 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { clearPrivateQueries } from "@/storefront/hooks";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
@@ -13,6 +15,7 @@ const schema = z.object({
 
 export default function Login() {
   const nav = useNavigate();
+  const qc = useQueryClient();
   const [sp] = useSearchParams();
   const [err, setErr] = useState("");
   const {
@@ -25,6 +28,9 @@ export default function Login() {
     setErr("");
     try {
       const { data } = await api.post("/auth/login", values);
+      await qc.cancelQueries({ queryKey: ["me"] });
+      await clearPrivateQueries(qc);
+      qc.setQueryData(["me"], data);
       const next = sp.get("next");
       if (data.role === "super_admin")
         nav(next?.startsWith("/super") ? next : "/super");

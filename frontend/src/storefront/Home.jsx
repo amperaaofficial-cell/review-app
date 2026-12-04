@@ -15,6 +15,7 @@ import { tr } from "@/storefront/i18n";
 import { getRecent, money } from "@/storefront/hooks";
 
 import { primaryAction } from "@/storefront/primaryAction";
+import { imageDelivery } from "./imageDelivery";
 
 const coverOf = (it) => it.images?.[0]?.url || it.image_url;
 
@@ -41,7 +42,7 @@ export function ItemCard({ it, store, lang, t, go, wide }) {
   return <article className={`min-w-0 overflow-hidden rounded-[18px] bg-white border border-[#E6ECF5] shadow-[0_4px_18px_rgba(15,23,42,.05)] ${wide ? "w-[168px] shrink-0 snap-start" : ""}`}>
     <button onClick={() => go("item", it.id)} data-testid={`item-card-${it.id}`} className="block w-full min-w-0 text-left">
       <div className="aspect-[4/3] bg-[#EEF2F8] relative overflow-hidden">
-        {img && <img src={img} alt={tr(it, "name", lang)} loading="lazy" decoding="async" className="h-full w-full object-cover" />}
+        {img && <img {...imageDelivery(it.images?.[0], img)} alt={tr(it, "name", lang)} loading="lazy" decoding="async" className="h-full w-full object-cover" />}
         {(it.bestseller || it.featured) && <span className="absolute top-2 left-2 badge bg-white/90 text-[#0F172A]">{it.bestseller ? t("bestseller") : t("featured")}</span>}
       </div>
       <div className="px-3 pt-3"><p className="text-sm font-bold line-clamp-1">{tr(it, "name", lang)}</p><p className="text-[11px] text-[#64748B] line-clamp-1 mt-0.5">{tr(it, "short_description", lang) || tr(it, "description", lang)}</p></div>

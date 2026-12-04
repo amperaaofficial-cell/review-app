@@ -84,6 +84,10 @@ android-sdk/
 
 .env
 .env.*
+!.env.example
+!**/.env.example
+!**/.env.staging.example
+!**/.env.production.example
 *.env
 credentials.json
 *.key
@@ -95,3 +99,4 @@ frontend/node_modules/.cache/default-development/0.pack
 # Generated verification artifacts
 .screenshots/
 test_reports/
+frontend/build-vite/

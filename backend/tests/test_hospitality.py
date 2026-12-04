@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from datetime import timedelta, datetime, timezone, date
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 os.environ.setdefault("MONGO_URL", "mongodb://127.0.0.1:27017")
 os.environ.setdefault("DB_NAME", "hospitality_unit_tests")
@@ -24,8 +24,11 @@ class HospitalityTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.store = {"_id": ObjectId(), "features": {"menu_catalog": True, "ordering": True, "room_bookings": True}, "timezone": "Asia/Kolkata"}
         self.item = {"_id": ObjectId(), "store_id": self.store["_id"], "name": "Coffee", "price": 125.55, "available": True, "active": True}
-        self.db = SimpleNamespace(menu_items=SimpleNamespace(find_one=AsyncMock(return_value=self.item)),
-                                  catalogs=SimpleNamespace(find_one=AsyncMock(return_value={"active": True})))
+        self.available_items = [self.item]
+        self.catalogs_active = True
+        self.db = SimpleNamespace(
+            menu_items=SimpleNamespace(find=Mock(side_effect=lambda *args: SimpleNamespace(to_list=AsyncMock(side_effect=lambda limit: self.available_items)))),
+            catalogs=SimpleNamespace(find=Mock(side_effect=lambda scope, *args: SimpleNamespace(to_list=AsyncMock(return_value=[{"_id": value} for value in scope["_id"]["$in"]] if self.catalogs_active else [])))))
         self.dbpatch = patch.object(h, "db", self.db)
         self.dbpatch.start()
         self.addCleanup(self.dbpatch.stop)
@@ -50,9 +53,18 @@ class HospitalityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(total, 251.10)
         self.assertEqual(lines[0]["unit_price"], 125.55)
         self.assertEqual(lines[0]["image_url"], "https://example.com/coffee.jpg")
-        query = self.db.menu_items.find_one.call_args.args[0]
+        query = self.db.menu_items.find.call_args.args[0]
         self.assertEqual(query["store_id"], self.store["_id"])
         self.assertTrue(query["active"] and query["available"])
+
+    async def test_many_item_lines_use_one_item_and_one_catalog_read(self):
+        catalog = ObjectId()
+        self.available_items = [{**self.item, "_id": ObjectId(), "price": value, "catalog_id": catalog} for value in (1, 2, 3)]
+        body = self.body(items=[{"item_id": str(item["_id"]), "quantity": 1} for item in self.available_items])
+        lines, total, _ = await h.price_lines(self.store, body)
+        self.assertEqual((len(lines), total), (3, 6))
+        self.db.menu_items.find.assert_called_once()
+        self.db.catalogs.find.assert_called_once()
 
     async def test_existing_requests_use_current_catalog_images_in_one_scoped_query(self):
         rows = [{"items": [{"item_id": str(self.item["_id"]), "name": "Coffee"}]}]
@@ -79,14 +91,14 @@ class HospitalityTests(unittest.IsolatedAsyncioTestCase):
             await h.price_lines(self.store, self.body(items=[{"item_id": str(self.item["_id"]), "quantity": 1, "variant": "Removed"}]))
 
     async def test_other_store_or_unavailable_item_rejected(self):
-        self.db.menu_items.find_one.return_value = None
+        self.available_items = []
         with self.assertRaises(HTTPException) as caught:
             await h.price_lines(self.store, self.body())
         self.assertEqual(caught.exception.status_code, 422)
 
     async def test_hidden_catalog_rejected(self):
         self.item["catalog_id"] = ObjectId()
-        self.db.catalogs.find_one.return_value = None
+        self.catalogs_active = False
         with self.assertRaises(HTTPException):
             await h.price_lines(self.store, self.body())
 
@@ -200,7 +212,7 @@ class HospitalityTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(h, "live_store", AsyncMock(return_value=self.store)):
             result = await h.create_request("test-store", self.body(), None)
         self.assertEqual(result["number"], "ORD-00001")
-        self.db.menu_items.find_one.assert_not_awaited()
+        self.db.menu_items.find.assert_not_called()
 
     def billing_doc(self, **values):
         return {"kind": "room", "status": "confirmed", "total": 15000, "paid_amount": 2000, "version": 2, **values}

@@ -1,3 +1,4 @@
+from mongo_driver import aggregate_cursor
 from ai_provider import ai_configured
 from table_pagination import table_find, table_result
 from qr_routing import effective_qr_kind
@@ -42,8 +43,11 @@ class CatalogIn(BaseModel):
 async def list_catalogs(store_id: str, page: int | None = None, size: int = 20, user: dict = Depends(staff)):
     store = await authorize(store_id, user, "catalogs")
     cats, total = await table_find(db.catalogs, {"store_id": store["_id"]}, [("sort", 1)], page, size, 50)
+    counts = await (await aggregate_cursor(db.menu_items, [{"$match": {"store_id": store["_id"], "catalog_id": {"$in": [c["_id"] for c in cats]}}},
+        {"$group": {"_id": "$catalog_id", "n": {"$sum": 1}}}])).to_list(len(cats) or 1)
+    counts = {row["_id"]: row["n"] for row in counts}
     for c in cats:
-        c["items"] = await db.menu_items.count_documents({"store_id": store["_id"], "catalog_id": c["_id"]})
+        c["items"] = counts.get(c["_id"], 0)
     return table_result(cats, total, page, size)
 
 
@@ -104,7 +108,7 @@ async def ai_usage_summary(store_id):
     pipe = [{"$match": {"store_id": store_id, "created_at": {"$gte": month_start()}}},
             {"$group": {"_id": None, "n": {"$sum": 1}, "tokens": {"$sum": "$tokens"}, "cost": {"$sum": "$cost_usd"},
                         "errors": {"$sum": {"$cond": ["$ok", 0, 1]}}}}]
-    m = (await db.ai_usage_events.aggregate(pipe).to_list(1)) or [{"n": 0, "tokens": 0, "cost": 0, "errors": 0}]
+    m = (await (await aggregate_cursor(db.ai_usage_events, pipe)).to_list(1)) or [{"n": 0, "tokens": 0, "cost": 0, "errors": 0}]
     m = m[0]
     m.pop("_id", None)
     m["today"] = await db.ai_usage_events.count_documents({"store_id": store_id, "created_at": {"$gte": t0}})
@@ -148,7 +152,7 @@ async def list_feedback(store_id: str, status: str = "", category: str = "", use
     if category:
         q["category"] = category
     items = await db.feedback_tickets.find(q, {"access_key": 0}).sort("updated_at", -1).to_list(300)
-    cats = await db.feedback_tickets.aggregate([{"$match": {"store_id": store["_id"]}}, {"$group": {"_id": "$category", "n": {"$sum": 1}}}]).to_list(50)
+    cats = await (await aggregate_cursor(db.feedback_tickets, [{"$match": {"store_id": store["_id"]}}, {"$group": {"_id": "$category", "n": {"$sum": 1}}}])).to_list(50)
     return {"items": ser(items), "categories": {c["_id"]: c["n"] for c in cats}}
 
 
@@ -204,9 +208,12 @@ class OfferIn(BaseModel):
 async def list_offers(store_id: str, page: int | None = None, size: int = 20, user: dict = Depends(staff)):
     store = await authorize(store_id, user, "offers")
     offers, total = await table_find(db.offers, {"store_id": store["_id"]}, [("created_at", -1)], page, size, 200)
+    counts = await (await aggregate_cursor(db.offer_redemptions, [{"$match": {"store_id": store["_id"], "offer_id": {"$in": [o["_id"] for o in offers]}}},
+        {"$group": {"_id": "$offer_id", "claimed": {"$sum": 1}, "redeemed": {"$sum": {"$cond": [{"$eq": ["$status", "redeemed"]}, 1, 0]}}}}])).to_list(len(offers) or 1)
+    counts = {row["_id"]: row for row in counts}
     for o in offers:
-        o["claimed"] = await db.offer_redemptions.count_documents({"offer_id": o["_id"]})
-        o["redeemed"] = await db.offer_redemptions.count_documents({"offer_id": o["_id"], "status": "redeemed"})
+        o["claimed"] = counts.get(o["_id"], {}).get("claimed", 0)
+        o["redeemed"] = counts.get(o["_id"], {}).get("redeemed", 0)
     return table_result(offers, total, page, size)
 
 
@@ -448,8 +455,8 @@ class QrIn(BaseModel):
 async def qr_links(store_id: str, page: int | None = None, size: int = 20, user: dict = Depends(staff)):
     store = await authorize(store_id, user, "qr")
     links, total = await table_find(db.qr_links, {"store_id": store["_id"]}, [("created_at", -1)], page, size, 300)
-    counts = {x["_id"]: x["n"] for x in await db.analytics_events.aggregate([
-        {"$match": {"store_id": store["_id"], "type": "qr_scan", "meta.code": {"$in": [link["code"] for link in links]}}}, {"$group": {"_id": "$meta.code", "n": {"$sum": 1}}}]).to_list(len(links) or 1)}
+    counts = {x["_id"]: x["n"] for x in await (await aggregate_cursor(db.analytics_events, [
+        {"$match": {"store_id": store["_id"], "type": "qr_scan", "meta.code": {"$in": [link["code"] for link in links]}}}, {"$group": {"_id": "$meta.code", "n": {"$sum": 1}}}])).to_list(len(links) or 1)}
     for l in links:
         l["kind"] = effective_qr_kind(l)
         l["scans"] = counts.get(l["code"], 0)
@@ -633,8 +640,8 @@ async def campaign_action(store_id: str, cid: str, action: str, request: Request
 @router.get("/campaigns/{cid}/logs")
 async def campaign_logs(store_id: str, cid: str, user: dict = Depends(staff)):
     store = await authorize(store_id, user, "marketing")
-    logs = await db.delivery_logs.aggregate([{"$match": {"store_id": store["_id"], "campaign_id": oid(cid)}},
-                                             {"$group": {"_id": "$status", "n": {"$sum": 1}}}]).to_list(20)
+    logs = await (await aggregate_cursor(db.delivery_logs, [{"$match": {"store_id": store["_id"], "campaign_id": oid(cid)}},
+                                             {"$group": {"_id": "$status", "n": {"$sum": 1}}}])).to_list(20)
     return {l["_id"]: l["n"] for l in logs}
 
 
@@ -661,23 +668,23 @@ async def v3_metrics(store, days, start, end):
     span = until - since
     rng = {"$gte": since, "$lt": until}
     sid = store["_id"]
-    prev = await db.analytics_events.aggregate([{"$match": {"store_id": sid, "created_at": {"$gte": since - span, "$lt": since}}},
-                                                {"$group": {"_id": "$type", "n": {"$sum": 1}}}]).to_list(50)
-    visits = await db.loyalty_transactions.aggregate([{"$match": {"store_id": sid, "kind": {"$in": ["visit", "purchase"]}, "created_at": rng}},
-                                                      {"$group": {"_id": "$customer_id", "n": {"$sum": 1}}}]).to_list(20000)
-    stamp_v = await db.stamp_transactions.aggregate([{"$match": {"store_id": sid, "created_at": rng}},
-                                                     {"$group": {"_id": "$customer_id", "n": {"$sum": 1}}}]).to_list(20000)
+    prev = await (await aggregate_cursor(db.analytics_events, [{"$match": {"store_id": sid, "created_at": {"$gte": since - span, "$lt": since}}},
+                                                {"$group": {"_id": "$type", "n": {"$sum": 1}}}])).to_list(50)
+    visits = await (await aggregate_cursor(db.loyalty_transactions, [{"$match": {"store_id": sid, "kind": {"$in": ["visit", "purchase"]}, "created_at": rng}},
+                                                      {"$group": {"_id": "$customer_id", "n": {"$sum": 1}}}])).to_list(20000)
+    stamp_v = await (await aggregate_cursor(db.stamp_transactions, [{"$match": {"store_id": sid, "created_at": rng}},
+                                                     {"$group": {"_id": "$customer_id", "n": {"$sum": 1}}}])).to_list(20000)
     per = {}
     for v in visits + stamp_v:
         per[v["_id"]] = per.get(v["_id"], 0) + v["n"]
-    fb = await db.feedback_tickets.aggregate([{"$match": {"store_id": sid, "created_at": rng}}, {"$group": {"_id": "$category", "n": {"$sum": 1}}}]).to_list(50)
-    qr = await db.analytics_events.aggregate([{"$match": {"store_id": sid, "type": "qr_scan", "created_at": rng}},
-                                              {"$group": {"_id": {"code": "$meta.code", "kind": "$meta.kind"}, "n": {"$sum": 1}}}]).to_list(200)
-    items = await db.analytics_events.aggregate([{"$match": {"store_id": sid, "type": "item_view", "created_at": rng}},
-                                                 {"$group": {"_id": "$meta.item_id", "n": {"$sum": 1}}}, {"$sort": {"n": -1}}, {"$limit": 10}]).to_list(10)
+    fb = await (await aggregate_cursor(db.feedback_tickets, [{"$match": {"store_id": sid, "created_at": rng}}, {"$group": {"_id": "$category", "n": {"$sum": 1}}}])).to_list(50)
+    qr = await (await aggregate_cursor(db.analytics_events, [{"$match": {"store_id": sid, "type": "qr_scan", "created_at": rng}},
+                                              {"$group": {"_id": {"code": "$meta.code", "kind": "$meta.kind"}, "n": {"$sum": 1}}}])).to_list(200)
+    items = await (await aggregate_cursor(db.analytics_events, [{"$match": {"store_id": sid, "type": "item_view", "created_at": rng}},
+                                                 {"$group": {"_id": "$meta.item_id", "n": {"$sum": 1}}}, {"$sort": {"n": -1}}, {"$limit": 10}])).to_list(10)
     names = {str(i["_id"]): i["name"] for i in await db.menu_items.find({"store_id": sid}, {"name": 1}).to_list(2000)}
-    ai = await db.ai_usage_events.aggregate([{"$match": {"store_id": sid, "created_at": rng}},
-                                             {"$group": {"_id": None, "n": {"$sum": 1}, "tokens": {"$sum": "$tokens"}, "cost": {"$sum": "$cost_usd"}}}]).to_list(1)
+    ai = await (await aggregate_cursor(db.ai_usage_events, [{"$match": {"store_id": sid, "created_at": rng}},
+                                             {"$group": {"_id": None, "n": {"$sum": 1}, "tokens": {"$sum": "$tokens"}, "cost": {"$sum": "$cost_usd"}}}])).to_list(1)
     return {**base,
             "previous": {x["_id"]: x["n"] for x in prev},
             "customers": {"new_loyalty": await db.loyalty_accounts.count_documents({"store_id": sid, "joined_at": rng}),

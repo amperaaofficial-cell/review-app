@@ -40,6 +40,8 @@ def utcnow():
 
 
 def config():
+    if os.environ.get("RENDER") == "true" or os.environ.get("DEPLOYMENT_TARGET") == "staging":
+        raise ValueError("Legacy production migration tools are disabled on staging; use explicit additive staging maintenance")
     values = dotenv_values(BACKEND / ".env")
     for key in ("MONGO_URL", "DB_NAME", "SUPER_ADMIN_EMAIL", "SUPER_ADMIN_PASSWORD"):
         if not values.get(key):

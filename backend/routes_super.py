@@ -1,3 +1,5 @@
+from review_topic_normalization import normalize_topic
+from mongo_driver import aggregate_cursor
 from admin_passwords import PasswordResetIn, reset_password
 from store_codes import insert_store_with_code, store_conflict_message
 from table_pagination import table_find, table_result, table_window
@@ -34,11 +36,11 @@ async def dashboard(days: int = 30, start: Optional[str] = None, end: Optional[s
     a = await build_analytics({}, days, start, end)
     since = datetime.fromisoformat(a["range"]["start"]).replace(tzinfo=ZoneInfo("Asia/Kolkata"))
     until = datetime.fromisoformat(a["range"]["end"]).replace(tzinfo=ZoneInfo("Asia/Kolkata")) + timedelta(days=1)
-    top = await db.analytics_events.aggregate([
+    top = await (await aggregate_cursor(db.analytics_events, [
         {"$match": {"type": "page_view", "created_at": {"$gte": since, "$lt": until}}}, {"$group": {"_id": "$store_id", "n": {"$sum": 1}}},
         {"$sort": {"n": -1}}, {"$limit": 5},
         {"$lookup": {"from": "stores", "localField": "_id", "foreignField": "_id", "as": "s"}},
-        {"$project": {"n": 1, "name": {"$arrayElemAt": ["$s.name", 0]}}}]).to_list(5)
+        {"$project": {"n": 1, "name": {"$arrayElemAt": ["$s.name", 0]}}}])).to_list(5)
     recent = await db.audit_logs.find().sort("created_at", -1).limit(8).to_list(8)
     return {**a, "counts": {
         "stores": await db.stores.count_documents({}),
@@ -73,10 +75,10 @@ def store_review_inventory():
 @router.get("/stores/review-alerts")
 async def store_review_alerts(user: dict = Depends(sa)):
     # Active-store count, independent of the store table's filters or current page.
-    rows = await db.stores.aggregate([{"$match": {"status": "active"}}, *store_review_inventory(),
+    rows = await (await aggregate_cursor(db.stores, [{"$match": {"status": "active"}}, *store_review_inventory(),
         {"$match": {"$expr": {"$lte": [{"$multiply": ["$review_available", 100]},
                                        {"$multiply": ["$review_total", 40]}]}}},
-        {"$count": "count"}], allowDiskUse=True).to_list(1)
+        {"$count": "count"}], allowDiskUse=True)).to_list(1)
     return {"count": rows[0]["count"] if rows else 0, "threshold_percentage": 40}
 
 
@@ -97,10 +99,10 @@ async def list_stores(q: str = "", status: str = "", page: int = 1, size: int = 
     # Low-stock ordering must run before pagination across every matching store.
     ordering = ([*inventory, {"$sort": {"review_remaining_percentage": 1, "review_available": 1, "name": 1, "_id": 1}}, *pagination]
                 if sort == "reviews_remaining" else [{"$sort": {"created_at": -1, "_id": 1}}, *pagination, *inventory])
-    items = await db.stores.aggregate([{"$match": f}, *ordering, {"$project": {
+    items = await (await aggregate_cursor(db.stores, [{"$match": f}, *ordering, {"$project": {
         "name": 1, "store_code": 1, "slug": 1, "industry": 1, "status": 1, "logo_url": 1, "primary_color": 1,
         "expiry_date": 1, "start_date": 1, "features": 1, "created_at": 1,
-        "review_total": 1, "review_available": 1, "review_cooldown": 1, "review_remaining_percentage": 1}}], allowDiskUse=True).to_list(size)
+        "review_total": 1, "review_available": 1, "review_cooldown": 1, "review_remaining_percentage": 1}}], allowDiskUse=True)).to_list(size)
     return {"items": ser(items), "total": await db.stores.count_documents(f)}
 
 
@@ -244,8 +246,10 @@ class TemplateIn(BaseModel):
 
 
 def tmpl_doc(text, rating, language, industry, tags, source, user, is_global=True, store_ids=None, active=True):
+    stored_tags = [t.strip().lower() for t in tags if t.strip()][:15]
     return {"text": text.strip(), "hash": text_hash(text), "rating": rating, "language": (language or "en").lower(),
-            "industry": slugify(industry or ""), "tags": [t.strip().lower() for t in tags if t.strip()][:15],
+            "industry": slugify(industry or ""), "tags": stored_tags, "tags_source": stored_tags,
+            "tags_normalized": sorted({normalize_topic(tag) for tag in stored_tags if normalize_topic(tag)}),
             "source": source, "is_global": is_global, "store_ids": store_ids or [], "active": active,
             "created_by": user["_id"], "created_at": now()}
 
@@ -294,7 +298,7 @@ async def list_templates(rating: Optional[int] = None, industry: Optional[str] =
     elif usage == "never":
         pipe.append({"$match": {"uses": 0}})
     pipe += [{"$project": {"u": 0}}, {"$facet": {"total": [{"$count": "n"}], "items": [{"$skip": skip}, {"$limit": size}]}}]
-    r = (await db.review_templates.aggregate(pipe).to_list(1))[0]
+    r = (await (await aggregate_cursor(db.review_templates, pipe)).to_list(1))[0]
     return {"items": ser(r["items"]), "total": r["total"][0]["n"] if r["total"] else 0}
 
 
@@ -390,7 +394,7 @@ async def execute_template_removal(ids=None, store_id=None):
             result["unassigned"] += written.modified_count
             operations.clear()
     # Stream bounded batches; plan again at execution, never trust the preview.
-    async for template in db.review_templates.aggregate(template_removal_plan(match), allowDiskUse=True).batch_size(100):
+    async for template in (await aggregate_cursor(db.review_templates, template_removal_plan(match), allowDiskUse=True)).batch_size(100):
         # Guard against concurrent scope edits between classification and mutation.
         guard = {"_id": template["_id"], "$expr": {"$and": [
             {"$eq": [{"$ifNull": ["$store_ids", []]}, template.get("store_ids", [])]},
@@ -413,8 +417,8 @@ async def execute_template_removal(ids=None, store_id=None):
 @router.get("/stores/{store_id}/templates/delete-all-preview")
 async def preview_store_template_removal(store_id: str, user: dict = Depends(sa)):
     store, scope = await store_template_removal_scope(store_id)
-    rows = await db.review_templates.aggregate([*template_removal_plan(scope), {"$group": {"_id": None,
-        "total": {"$sum": 1}, "deletable": {"$sum": {"$cond": ["$hard_delete", 1, 0]}}}}], allowDiskUse=True).to_list(1)
+    rows = await (await aggregate_cursor(db.review_templates, [*template_removal_plan(scope), {"$group": {"_id": None,
+        "total": {"$sum": 1}, "deletable": {"$sum": {"$cond": ["$hard_delete", 1, 0]}}}}], allowDiskUse=True)).to_list(1)
     total, deletable = (rows[0]["total"], rows[0]["deletable"]) if rows else (0, 0)
     return {"store_id": str(store["_id"]), "store_name": store["name"], "total": total,
             "delete_count": deletable, "unassign_count": total-deletable}
@@ -567,12 +571,12 @@ async def assign(body: AssignIn, request: Request, user: dict = Depends(sa)):
 async def usage(store_id: Optional[str] = None, page: int = 1, size: int = 25, user: dict = Depends(sa)):
     f = {"store_id": oid(store_id)} if store_id else {}
     skip, size = page_args(page, size)
-    ev = await db.review_usage_events.aggregate([
+    ev = await (await aggregate_cursor(db.review_usage_events, [
         {"$match": f}, {"$sort": {"copied_at": -1}}, {"$skip": skip}, {"$limit": size},
         {"$lookup": {"from": "review_templates", "localField": "template_id", "foreignField": "_id", "as": "t"}},
         {"$lookup": {"from": "stores", "localField": "store_id", "foreignField": "_id", "as": "s"}},
         {"$project": {"rating": 1, "copied_at": 1, "next_eligible_at": 1, "edited": 1,
-                      "text": {"$arrayElemAt": ["$t.text", 0]}, "store": {"$arrayElemAt": ["$s.name", 0]}}}]).to_list(size)
+                      "text": {"$arrayElemAt": ["$t.text", 0]}, "store": {"$arrayElemAt": ["$s.name", 0]}}}])).to_list(size)
     return {"items": ser(ev), "total": await db.review_usage_events.count_documents(f)}
 
 
@@ -589,10 +593,10 @@ def cf_ready():
 
 @router.get("/domains")
 async def domains(user: dict = Depends(sa)):
-    ds = await db.store_domains.aggregate([
+    ds = await (await aggregate_cursor(db.store_domains, [
         {"$sort": {"created_at": -1}},
         {"$lookup": {"from": "stores", "localField": "store_id", "foreignField": "_id", "as": "s"}},
-        {"$addFields": {"store_name": {"$arrayElemAt": ["$s.name", 0]}}}, {"$project": {"s": 0}}]).to_list(500)
+        {"$addFields": {"store_name": {"$arrayElemAt": ["$s.name", 0]}}}, {"$project": {"s": 0}}])).to_list(500)
     return {"items": ser(ds), "cloudflare_configured": cf_ready(),
             "cname_target": os.environ.get("CNAME_TARGET", "")}
 
@@ -681,16 +685,16 @@ async def del_domain(did: str, request: Request, user: dict = Depends(sa)):
 async def stamps_global(programs_page: int = 1, programs_size: int = 20, transactions_page: int = 1, transactions_size: int = 20, user: dict = Depends(sa)):
     programs_skip, programs_size = table_window(programs_page, programs_size)
     transactions_skip, transactions_size = table_window(transactions_page, transactions_size)
-    programs = await db.stamp_programs.aggregate([
+    programs = await (await aggregate_cursor(db.stamp_programs, [
         {"$sort": {"_id": -1}}, {"$skip": programs_skip}, {"$limit": programs_size},
         {"$lookup": {"from": "stores", "localField": "store_id", "foreignField": "_id", "as": "s"}},
-        {"$addFields": {"store_name": {"$arrayElemAt": ["$s.name", 0]}}}, {"$project": {"s": 0}}]).to_list(programs_size)
-    txns = await db.stamp_transactions.aggregate([
+        {"$addFields": {"store_name": {"$arrayElemAt": ["$s.name", 0]}}}, {"$project": {"s": 0}}])).to_list(programs_size)
+    txns = await (await aggregate_cursor(db.stamp_transactions, [
         {"$sort": {"created_at": -1, "_id": -1}}, {"$skip": transactions_skip}, {"$limit": transactions_size},
         {"$lookup": {"from": "stores", "localField": "store_id", "foreignField": "_id", "as": "s"}},
         {"$lookup": {"from": "stamp_cards", "localField": "card_id", "foreignField": "_id", "as": "c"}},
         {"$addFields": {"store_name": {"$arrayElemAt": ["$s.name", 0]}, "customer_email": {"$arrayElemAt": ["$c.customer_email", 0]}}},
-        {"$project": {"s": 0, "c": 0}}]).to_list(transactions_size)
+        {"$project": {"s": 0, "c": 0}}])).to_list(transactions_size)
     return {"programs": ser(programs), "programs_total": await db.stamp_programs.count_documents({}), "transactions_total": await db.stamp_transactions.count_documents({}), "transactions": ser(txns),
             "cards": await db.stamp_cards.count_documents({}),
             "redemptions": await db.reward_redemptions.count_documents({}),

@@ -14,7 +14,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from bson import ObjectId
 from fastapi import FastAPI
 from httpx import AsyncClient, ASGITransport
-from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo import AsyncMongoClient
 import core
 import routes_review_analytics as analytics
 import routes_public as public
@@ -25,7 +25,7 @@ import review_cooldowns as cooldowns
 class ReviewAnalyticsTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.name='rva_'+uuid4().hex
-        self.client=AsyncIOMotorClient(os.environ['MONGO_URL'],serverSelectionTimeoutMS=5000)
+        self.client=AsyncMongoClient(os.environ['MONGO_URL'],serverSelectionTimeoutMS=5000)
         self.db=self.client[self.name]
         self.patches=[patch.object(module,'db',self.db) for module in (core,analytics,public,cooldowns)]
         for item in self.patches:item.start()
@@ -62,7 +62,7 @@ class ReviewAnalyticsTests(unittest.IsolatedAsyncioTestCase):
     async def cleanup(self):
         if hasattr(self,'http'):await self.http.aclose()
         assert self.name.startswith('rva_') and len(self.name)==36
-        await self.client.drop_database(self.name);self.client.close()
+        await self.client.drop_database(self.name);await self.client.close()
         for item in reversed(self.patches):item.stop()
 
     async def template(self,language,**extra):
