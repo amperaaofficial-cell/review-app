@@ -1,3 +1,4 @@
+from mongo_driver import aggregate_cursor, database_session
 from ai_provider import ai_configured, generate_text
 from table_pagination import table_find, table_result, table_window
 import hashlib
@@ -115,20 +116,20 @@ class PaymentIn(BaseModel):
     extend_cycle: bool = True
 
 
-async def make_invoice(store, amount, method, reference, status="paid", meta=None):
+async def make_invoice(store, amount, method, reference, status="paid", meta=None, session=None):
     sub = store.get("subscription") or {}
-    n = await db.counters.find_one_and_update({"_id": "invoice"}, {"$inc": {"n": 1}}, upsert=True, return_document=True)
+    n = await db.counters.find_one_and_update({"_id": "invoice"}, {"$inc": {"n": 1}}, upsert=True, return_document=True, session=session)
     doc = {"store_id": store["_id"], "number": f"AMP-{now().year}-{n['n']:05d}", "amount": amount, "currency": "INR", "status": status,
            "method": method, "reference": reference, "plan": sub.get("plan_name"), "cycle": sub.get("cycle"), "meta": meta or {}, "created_at": now()}
-    doc["_id"] = (await db.invoices.insert_one(doc)).inserted_id
+    doc["_id"] = (await db.invoices.insert_one(doc, session=session)).inserted_id
     return doc
 
 
-async def extend(store):
+async def extend(store, session=None):
     sub = store.get("subscription") or {}
     base = max(aware(sub["ends_at"]), now()) if sub.get("ends_at") else now()
     sub.update(status="active", ends_at=add_months(base, 12 if sub.get("cycle") == "annual" else 1), renewed_at=now())
-    await db.stores.update_one({"_id": store["_id"]}, {"$set": {"subscription": sub}})
+    await db.stores.update_one({"_id": store["_id"]}, {"$set": {"subscription": sub}}, session=session)
 
 
 @router.post("/super/stores/{store_id}/payments")
@@ -191,18 +192,25 @@ async def rzp_order(store_id: str, body: OrderIn, user: dict = Depends(staff)):
 
 
 async def settle(order_id, payment_id):
-    po = await db.payment_orders.find_one_and_update({"order_id": order_id, "status": "created"},
-                                                     {"$set": {"status": "paid", "payment_id": payment_id, "paid_at": now()}})
-    if not po:
-        return False
-    store = await db.stores.find_one({"_id": po["store_id"]})
-    plan = await db.plans.find_one({"key": po["plan_key"]})
-    sub = {**(store.get("subscription") or {}), "plan_key": plan["key"], "plan_name": plan["name"], "cycle": po["cycle"], "limits": plan.get("limits", {})}
-    await db.stores.update_one({"_id": store["_id"]}, {"$set": {"subscription": sub}})
-    store["subscription"] = sub
-    await extend(store)
-    await make_invoice(store, po["amount"] / 100, "razorpay", payment_id, meta={"order_id": order_id})
-    return True
+    async def apply(session):
+        po = await db.payment_orders.find_one_and_update({"order_id": order_id, "status": "created"},
+            {"$set": {"status": "paid", "payment_id": payment_id, "paid_at": now()}}, session=session)
+        if not po:
+            return False
+        store = await db.stores.find_one({"_id": po["store_id"]}, session=session)
+        plan = await db.plans.find_one({"key": po["plan_key"]}, session=session)
+        if not store or not plan:
+            raise HTTPException(409, "Payment configuration is unavailable; settlement can be retried")
+        sub = {**(store.get("subscription") or {}), "plan_key": plan["key"], "plan_name": plan["name"], "cycle": po["cycle"], "limits": plan.get("limits", {})}
+        store["subscription"] = sub
+        await extend(store, session=session)
+        await make_invoice(store, po["amount"] / 100, "razorpay", payment_id, meta={"order_id": order_id}, session=session)
+        return True
+
+    # The paid marker, subscription extension and invoice commit together.
+    # A database/provider retry cannot lose fulfillment or bill twice.
+    async with await database_session(db.client) as session:
+        return await session.with_transaction(apply)
 
 
 class VerifyIn(BaseModel):
@@ -213,7 +221,9 @@ class VerifyIn(BaseModel):
 
 @router.post("/stores/{store_id}/billing/razorpay/verify")
 async def rzp_verify(store_id: str, body: VerifyIn, user: dict = Depends(staff)):
-    await authorize(store_id, user, "subscription", "manage")
+    store = await authorize(store_id, user, "subscription", "manage")
+    if not await db.payment_orders.find_one({"order_id": body.razorpay_order_id, "store_id": store["_id"]}, {"_id": 1}):
+        raise HTTPException(404, "Payment order not found")
     _, s = rzp()
     exp = hmac.new(s.encode(), f"{body.razorpay_order_id}|{body.razorpay_payment_id}".encode(), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(exp, body.razorpay_signature):
@@ -231,9 +241,18 @@ async def rzp_webhook(request: Request):
     sig = request.headers.get("X-Razorpay-Signature", "")
     if not hmac.compare_digest(hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest(), sig):
         raise HTTPException(400, "Invalid signature")
-    ev = json.loads(raw)
+    try:
+        ev = json.loads(raw)
+        if not isinstance(ev, dict):
+            raise ValueError()
+    except (ValueError, UnicodeDecodeError):
+        raise HTTPException(400, "Invalid webhook payload") from None
     if ev.get("event") in ("payment.captured", "order.paid"):
-        p = ev["payload"]["payment"]["entity"]
+        payload = ev.get("payload")
+        payment = payload.get("payment") if isinstance(payload, dict) else None
+        p = payment.get("entity") if isinstance(payment, dict) else None
+        if not isinstance(p, dict) or not p.get("order_id") or not p.get("id"):
+            raise HTTPException(400, "Invalid webhook payload")
         await settle(p.get("order_id"), p.get("id"))
     return {"ok": True}
 
@@ -307,9 +326,9 @@ class AiGlobal(BaseModel):
 async def ai_overview(page: int = 1, size: int = 20, user: dict = Depends(sa)):
     skip, size = table_window(page, size)
     m0 = now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    result = await db.ai_usage_events.aggregate([{"$match": {"created_at": {"$gte": m0}}},
+    result = await (await aggregate_cursor(db.ai_usage_events, [{"$match": {"created_at": {"$gte": m0}}},
                                                {"$group": {"_id": "$store_id", "n": {"$sum": 1}, "tokens": {"$sum": "$tokens"}, "cost": {"$sum": "$cost_usd"},
-                                                           "copied": {"$sum": {"$cond": ["$copied", 1, 0]}}, "errors": {"$sum": {"$cond": ["$ok", 0, 1]}}}}, {"$sort": {"_id": 1}}, {"$facet": {"total": [{"$count": "n"}], "items": [{"$skip": skip}, {"$limit": size}]}}]).to_list(1)
+                                                           "copied": {"$sum": {"$cond": ["$copied", 1, 0]}}, "errors": {"$sum": {"$cond": ["$ok", 0, 1]}}}}, {"$sort": {"_id": 1}}, {"$facet": {"total": [{"$count": "n"}], "items": [{"$skip": skip}, {"$limit": size}]}}])).to_list(1)
     rows = result[0]["items"]
     total = result[0]["total"][0]["n"] if result[0]["total"] else 0
     names = {s["_id"]: s["name"] for s in await db.stores.find({"_id": {"$in": [r["_id"] for r in rows]}}, {"name": 1}).to_list(500)}

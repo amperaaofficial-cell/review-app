@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from "react";
+import { useFeaturePages, pageItems } from "./featureQueries";
 import {
   Star,
   ExternalLink,
@@ -195,7 +196,18 @@ function Option({
   );
 }
 
-export function ReviewFlow({
+export function ReviewFlow(props) {
+  return props.store.compact ? <LiveReviewFlow {...props} /> : <ReviewFlowContent {...props} />;
+}
+
+function LiveReviewFlow(props) {
+  const query = useFeaturePages(props.store, "topics");
+  return <><ReviewFlowContent {...props} store={{ ...props.store, topics: pageItems(query) }} />
+    {query.isError && <button className="btn-outline mx-4" onClick={() => query.refetch()}>Retry loading topics</button>}
+    {query.hasNextPage && <button className="btn-outline mx-4" onClick={() => query.fetchNextPage()}>Load more topics</button>}</>;
+}
+
+function ReviewFlowContent({
   store,
   preview,
   track,

@@ -1,6 +1,7 @@
 // craco.config.js
 const path = require("path");
 require("dotenv").config();
+require("./buildPublicEnv.cjs").validatePublicEnv(process.env);
 
 function makeDevServerV5Compatible(devServerConfig) {
   const {

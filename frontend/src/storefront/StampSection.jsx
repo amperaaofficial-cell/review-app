@@ -1,5 +1,6 @@
+import { usePrivateQuery } from "@/storefront/hooks";
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Gift, Clock, XCircle, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
@@ -180,7 +181,9 @@ function Card({ card, rewardsEnabled, onClaim, t }) {
 export function StampSection({ store, preview, t }) {
   const qc = useQueryClient();
   const key = ["stamps-me", store.slug];
-  const q = useQuery({
+  const q = usePrivateQuery({
+    storeId: store.id || store.slug,
+    compact: store.compact,
     queryKey: key,
     queryFn: () =>
       api.get(`/public/stores/${store.slug}/stamps/me`).then((r) => r.data),
@@ -241,7 +244,7 @@ export function StampSection({ store, preview, t }) {
         )}
         <p className="text-[11px] text-[#64748B] mt-2">{t("stampsVerified")}</p>
       </div>
-      {q.isLoading ? (
+      {!q.authenticated ? <AuthForm onDone={refresh} t={t} /> : q.isLoading ? (
         <div className="skel h-40" />
       ) : q.isError ? (
         q.error?.response?.status === 401 ? (

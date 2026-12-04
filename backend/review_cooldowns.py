@@ -1,4 +1,6 @@
-﻿"""Store-owned cooldowns. Legacy usage and copy events are retained as history."""
+from mongo_driver import database_session, transaction_context
+from mongo_driver import aggregate_cursor
+"""Store-owned cooldowns. Legacy usage and copy events are retained as history."""
 import asyncio
 from contextlib import asynccontextmanager
 from fastapi import HTTPException
@@ -23,7 +25,8 @@ def cooldown_lookup(store_id=_ALL_STORES, active_only=True):
         match["cooldown_status"] = "active"
     return {"$lookup": {"from": "review_cooldowns", "let": {"tid": "$_id"},
         "pipeline": [{"$match": match},
-                     {"$sort": {"cooldown_expires_at": -1}}], "as": "u"}}
+                     {"$sort": {"cooldown_expires_at": -1}},
+                     *([{"$limit": 1}] if store_id is not _ALL_STORES else [])], "as": "u"}}
 
 
 def status(record, ts=None):
@@ -57,8 +60,8 @@ async def cooldown_transaction():
     # audit intents are persisted before writes so interrupted operations remain visible.
     hello = await db.command("hello")
     if hello.get("setName") or hello.get("msg") == "isdbgrid":
-        async with await client.start_session() as session:
-            async with session.start_transaction():
+        async with await database_session(client) as session:
+            async with await transaction_context(session):
                 yield {"session": session}
     else:
         yield {}
@@ -122,10 +125,10 @@ async def migrate_cooldowns():
             await flush()
 
     # Group once instead of querying store/template/count for every historical event.
-    groups = db.review_usage_events.aggregate([
+    groups = (await aggregate_cursor(db.review_usage_events, [
         {"$sort": {"copied_at": -1}},
         {"$group": {"_id": {"store_id": "$store_id", "template_id": "$template_id"},
-                     "event": {"$first": "$$ROOT"}, "uses": {"$sum": 1}}}])
+                     "event": {"$first": "$$ROOT"}, "uses": {"$sum": 1}}}]))
     async for group in groups:
         event = group["event"]
         await preserve("review_usage_events", event.get("store_id"), event.get("template_id"),

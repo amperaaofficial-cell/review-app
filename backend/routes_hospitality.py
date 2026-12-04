@@ -1,3 +1,4 @@
+from mongo_driver import aggregate_cursor
 from ordering_policy import service_flags
 """Table orders and item-specific room requests, scoped to store entitlements."""
 from qr_routing import effective_qr_kind
@@ -91,17 +92,25 @@ async def price_lines(store, body):
         nights = (body.check_out - body.check_in).days
         if nights > 90 or len(body.items) != 1 or body.items[0].quantity != 1:
             raise HTTPException(422, "Request one room for up to 90 nights")
-    lines, total = [], Decimal("0")
     quantities = {}
     for line in body.items:
         key = (line.item_id, line.variant)
         quantities[key] = quantities.get(key, 0) + line.quantity
         if quantities[key] > 50:
             raise HTTPException(422, "Maximum quantity is 50 per item option")
-        item = await db.menu_items.find_one({"_id": oid(line.item_id), "store_id": store["_id"], "active": True, "available": True})
+    ids = list({oid(line.item_id) for line in body.items})
+    records = await db.menu_items.find({"_id": {"$in": ids}, "store_id": store["_id"], "active": True, "available": True},
+        {key: 1 for key in ("name", "price", "discount_price", "variants", "service_kind", "duration", "max_guests", "catalog_id", "images", "image_url")}).to_list(len(ids))
+    items_by_id = {str(item["_id"]): item for item in records}
+    catalog_ids = list({item["catalog_id"] for item in records if item.get("catalog_id")})
+    catalogs = await db.catalogs.find({"_id": {"$in": catalog_ids}, "store_id": store["_id"], "active": True}, {"_id": 1}).to_list(len(catalog_ids)) if catalog_ids else []
+    active_catalogs = {catalog["_id"] for catalog in catalogs}
+    lines, total = [], Decimal("0")
+    for line in body.items:
+        item = items_by_id.get(line.item_id)
         if not item:
             raise HTTPException(422, "An item is no longer available. Please review your selection.")
-        if item.get("catalog_id") and not await db.catalogs.find_one({"_id": item["catalog_id"], "store_id": store["_id"], "active": True}):
+        if item.get("catalog_id") and item["catalog_id"] not in active_catalogs:
             raise HTTPException(422, "This catalog is no longer available")
         service = item_service_kind(item)
         if service != ("menu" if body.kind == "order" else "room"):
@@ -363,8 +372,8 @@ async def service_snapshot(store_id, user, kind, live=False):
     module = "orders" if kind == "order" else "room_bookings"
     store = await authorize(store_id, user, module)
     scope = {"store_id": store["_id"], "kind": kind}
-    stats = await db.service_requests.aggregate([{"$match": scope}, {"$group": {
-        "_id": "$status", "count": {"$sum": 1}, "value": {"$sum": "$total"}}}]).to_list(20)
+    stats = await (await aggregate_cursor(db.service_requests, [{"$match": scope}, {"$group": {
+        "_id": "$status", "count": {"$sum": 1}, "value": {"$sum": "$total"}}}])).to_list(20)
     projection = {"number": 1, "kind": 1, "status": 1, "version": 1, "table": 1, "name": 1, "items.item_id": 1, "items.image_url": 1, "items.name": 1, "items.quantity": 1, "check_in": 1, "check_out": 1, "guests": 1, "currency": 1, "total": 1, "updated_at": 1, "cancelled_by": 1, "history": {"$elemMatch": {"status": "cancelled"}}} if live else {"receipt_token": 0, "request_key": 0, "visit_hash": 0}
     rows = await db.service_requests.find(scope, projection).sort("updated_at" if live else "created_at", -1).limit(300).to_list(300)
     await attach_service_images(rows, store["_id"])
@@ -399,8 +408,8 @@ async def service_report(store_id: str, kind: str = "order", period: str = "all"
         raise HTTPException(422, "Invalid request group")
     dates, start_label, end_label = report_dates(store, period, start, end)
     scope = {"store_id": store["_id"], "kind": kind, **dates}
-    result = (await db.service_requests.aggregate(report_pipeline(
-        scope, store.get("timezone") or "Asia/Kolkata", page, search, status, size=size if isinstance(size, int) else 20, sort=sort, table=table if isinstance(table, str) else "", customer=customer if isinstance(customer, str) else "", group=group)).to_list(1))[0]
+    result = (await (await aggregate_cursor(db.service_requests, report_pipeline(
+        scope, store.get("timezone") or "Asia/Kolkata", page, search, status, size=size if isinstance(size, int) else 20, sort=sort, table=table if isinstance(table, str) else "", customer=customer if isinstance(customer, str) else "", group=group))).to_list(1))[0]
     await attach_service_images(result["items"], store["_id"])
     return {"items": ser(result["items"]), "stats": result["stats"], "daily": result["daily"],
             "matched": result["matched"][0]["count"] if result["matched"] else 0,

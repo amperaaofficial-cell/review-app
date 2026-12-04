@@ -1,3 +1,4 @@
+from mongo_driver import aggregate_cursor
 from store_codes import store_conflict_message
 from table_pagination import table_find, table_window
 from item_services import item_service_kind
@@ -231,7 +232,7 @@ async def build_analytics(match: dict, days: int, start: Optional[str] = None, e
         "daily": [{"$group": {"_id": {"d": {"$dateToString": {"format": "%Y-%m-%d", "date": "$created_at", "timezone": tz}}, "t": "$type"}, "n": {"$sum": 1}}}],
         "ratings": [{"$match": {"type": "rating_select"}}, {"$group": {"_id": "$rating", "n": {"$sum": 1}}}],
     }}]
-    r = (await db.analytics_events.aggregate(pipe).to_list(1))[0]
+    r = (await (await aggregate_cursor(db.analytics_events, pipe)).to_list(1))[0]
     totals = {x["_id"]: x["n"] for x in r["totals"]}
     by_day = {}
     for x in r["daily"]:
@@ -264,7 +265,7 @@ async def store_reviews(store_id: str, rating: Optional[int] = None, page: int =
                         cooldown_lookup(store["_id"]),
                         {"$project": {"text": 1, "rating": 1, "language": 1, "tags": 1, "active": 1, "is_global": 1,
                                       "next_eligible_at": {"$arrayElemAt": ["$u.cooldown_expires_at", 0]}}}]}}]
-    r = (await db.review_templates.aggregate(pipe).to_list(1))[0]
+    r = (await (await aggregate_cursor(db.review_templates, pipe)).to_list(1))[0]
     events, _ = await table_find(db.review_usage_events, {"store_id": store["_id"]}, [("copied_at", -1)], usage_page, usage_size)
     tids = list({e["template_id"] for e in events})
     texts = {t["_id"]: t["text"] for t in await db.review_templates.find({"_id": {"$in": tids}}, {"text": 1}).to_list(len(tids) or 1)}

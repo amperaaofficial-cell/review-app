@@ -23,7 +23,7 @@ beforeEach(() => {
   global.IS_REACT_ACT_ENVIRONMENT = true; serverUser = customer;
   api.get.mockReset(); api.post.mockReset(); toast.error.mockClear();
   api.get.mockImplementation((url) => {
-    if (url === "/auth/me") return serverUser ? Promise.resolve({ data: serverUser }) : Promise.reject({ response: { status: 401 } });
+    if (url === "/auth/session") return serverUser ? Promise.resolve({ data: serverUser }) : Promise.reject({ response: { status: 401 } });
     if (url.endsWith("/prefs")) return Promise.resolve({ data: { consent: false, marketing: {} } });
     if (url.endsWith("/stamps/me")) return Promise.resolve({ data: { user: customer, card: null, request: null } });
     if (url === "/auth/config") return Promise.resolve({ data: { google_client_id: null } });
@@ -85,4 +85,23 @@ test("Rewards stamp section has no sign-out button", async () => {
   expect(node("stamp-enroll-btn")).not.toBeNull();
   expect(node("customer-logout-btn")).toBeNull();
   expect(container.textContent).not.toContain("Sign out");
+});
+
+
+test("another customer cannot observe the previous customer's fresh private query", async () => {
+  client.setQueryData(["prefs", store.slug, customer.id, store.slug], { consent: true, favorite_note: "PRIVATE A", marketing: {} });
+  await render();
+  serverUser = { ...customer, id: "customer-b", name: "Customer B", email: "b@example.com" };
+  await act(async () => { client.setQueryData(["me"], serverUser); });
+  await settle();
+  expect(container.textContent).not.toContain("PRIVATE A");
+  expect(node("account-email").textContent).toBe("b@example.com");
+});
+
+test("anonymous loyalty shows sign-in without making a protected stamps request", async () => {
+  serverUser = null;
+  client.setQueryData(["me"], null);
+  await render(<StampSection store={store} t={makeT("en")} />);
+  expect(api.get.mock.calls.some(([url]) => url.endsWith("/stamps/me"))).toBe(false);
+  expect(node("stamp-section")).not.toBeNull();
 });

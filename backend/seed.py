@@ -155,6 +155,13 @@ TEMPLATES = {
 
 
 async def ensure_indexes():
+    # Validated on the exact public active-item filter and (sort, _id) ordering:
+    # synthetic 240-item store examined 8 documents rather than 240, without SORT.
+    await db.menu_items.create_index([("store_id", 1), ("active", 1), ("sort", 1), ("_id", 1)], name="public_store_items")
+    # Security lifecycle indexes, independent of speculative performance indexes.
+    await db.refresh_tokens.create_index("expires_at", expireAfterSeconds=0)
+    await db.auth_sessions.create_index("expires_at", expireAfterSeconds=0)
+    await db.auth_sessions.create_index([("user_id", 1), ("created_at", -1)])
     # Support stable, bounded console table queries, including ties in dates/sort.
     table_indexes = {
         "menu_items": [[("store_id", 1), ("category_id", 1), ("sort", 1), ("_id", -1)]],

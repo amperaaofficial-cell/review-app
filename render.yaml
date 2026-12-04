@@ -1,0 +1,74 @@
+# Preparation only. Import from development after configuring a NEW isolated DB.
+# Confirm both onrender.com URLs; change the public proxy destination if needed.
+services:
+  - type: web
+    name: amperaa-staging-api
+    runtime: python
+    plan: free
+    repo: https://github.com/amperaaofficial-cell/review-app
+    branch: development
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT --no-proxy-headers
+    healthCheckPath: /api/ready
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: ENVIRONMENT
+        value: production
+      - key: DEPLOYMENT_TARGET
+        value: staging
+      - key: DB_NAME
+        value: amperaa_staging
+      - key: MONGO_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: AUTH_COOKIE_SECURE
+        value: "true"
+      - key: PUBLIC_APP_ORIGIN
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: MONGO_MAX_POOL_SIZE
+        value: "5"
+  - type: web
+    name: amperaa-staging-web
+    runtime: static
+    repo: https://github.com/amperaaofficial-cell/review-app
+    branch: development
+    rootDir: frontend
+    buildCommand: corepack enable && corepack yarn install --frozen-lockfile --non-interactive && corepack yarn build
+    staticPublishPath: build
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_VERSION
+        value: 24.20.0
+      - key: CI
+        value: "true"
+      - key: REACT_APP_BACKEND_URL
+        value: ""
+    routes:
+      - type: rewrite
+        source: /api/*
+        destination: https://amperaa-staging-api.onrender.com/api/*
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000
+      - path: /admin/*
+        name: X-Frame-Options
+        value: DENY
+      - path: /super/*
+        name: X-Frame-Options
+        value: DENY

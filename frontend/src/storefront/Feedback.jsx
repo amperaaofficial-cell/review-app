@@ -1,6 +1,6 @@
+import { usePrivateQuery } from "@/storefront/hooks";
 import { appointmentWhatsAppUrl } from "@/storefront/appointmentWhatsApp";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { ImagePlus, Send, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg, fmtDateTime, PUBLIC_ORIGIN } from "@/lib/api";
@@ -20,7 +20,7 @@ const CATS = [
 export function Ticket({ ticket, t, onChange }) {
   const [text, setText] = useState("");
   const key =
-    JSON.parse(localStorage.getItem("amp_tickets") || "{}")[ticket.id] || "";
+    JSON.parse(sessionStorage.getItem("amp_tickets") || "{}")[ticket.id] || "";
   const send = async (kind) => {
     try {
       const { data } = await api.post(`/public/feedback/${ticket.id}/${kind}`, {
@@ -141,8 +141,8 @@ export function FeedbackView({ store, t, preview }) {
         `/public/stores/${store.slug}/feedback`,
         f,
       );
-      const keys = JSON.parse(localStorage.getItem("amp_tickets") || "{}");
-      localStorage.setItem(
+      const keys = JSON.parse(sessionStorage.getItem("amp_tickets") || "{}");
+      sessionStorage.setItem(
         "amp_tickets",
         JSON.stringify({ ...keys, [data.id]: data.access_key }),
       );
@@ -248,8 +248,10 @@ export function BookingView({ store, t, preview }) {
     notes: "",
   });
   const [done, setDone] = useState(false);
-  const mine = useQuery({
+  const mine = usePrivateQuery({
     queryKey: ["my-bookings", store.slug],
+    storeId: store.id || store.slug,
+    compact: store.compact,
     queryFn: () =>
       api.get(`/public/stores/${store.slug}/bookings/mine`).then((r) => r.data),
     enabled: !!me.data,

@@ -1,3 +1,4 @@
+import { escapeHtml, safePrintColor } from "@/lib/html";
 import OrderingControls from "@/console/OrderingControls";
 import { useRef, useState } from "react";
 import { QRCodeCanvas, QRCodeSVG } from "qrcode.react";
@@ -54,7 +55,7 @@ function QrCard({ title, desc, url, store, kind }) {
     if (!w) return toast.error("Allow pop-ups to print");
     const s = new XMLSerializer().serializeToString(svgRef.current);
     w.document.write(
-      `<html><head><title>${store.name} QR</title><style>body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:95vh;margin:0}.c{border:2px solid ${store.primary_color || "#2563EB"};border-radius:6px;padding:40px;text-align:center;width:360px}h1{font-size:24px;margin:0 0 6px}p{color:#475569;margin:0 0 24px}svg{width:280px;height:280px}small{display:block;margin-top:18px;color:#64748B}</style></head><body><div class="c"><h1>${store.name}</h1><p>${kind === "google" ? "Scan to review us on Google" : "Scan to share your experience"}</p>${s}<small>${url.replace(/^https?:\/\//, "")}</small></div><script>setTimeout(()=>{window.print()},300)</script></body></html>`,
+      `<html><head><title>${escapeHtml(store.name)} QR</title><style>body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:95vh;margin:0}.c{border:2px solid ${safePrintColor(store.primary_color)};border-radius:6px;padding:40px;text-align:center;width:360px}h1{font-size:24px;margin:0 0 6px}p{color:#475569;margin:0 0 24px}svg{width:280px;height:280px}small{display:block;margin-top:18px;color:#64748B}</style></head><body><div class="c"><h1>${escapeHtml(store.name)}</h1><p>${kind === "google" ? "Scan to review us on Google" : "Scan to share your experience"}</p>${s}<small>${escapeHtml(url.replace(/^https?:\/\//, ""))}</small></div><script>setTimeout(()=>{window.print()},300)</script></body></html>`,
     );
     w.document.close();
   };

@@ -1,4 +1,7 @@
 import whatsAppLogo from "@/assets/whatsapp.svg";
+import { useQuery } from "@tanstack/react-query";
+import { get } from "@/lib/api";
+import { useFeaturePages, pageItems } from "./featureQueries";
 import { useState, useEffect, useMemo } from "react";
 import {
   ArrowLeft,
@@ -19,11 +22,14 @@ import {
 } from "@/storefront/hooks";
 
 export function ExploreView({ store, t, lang, go, catalogId, track, preview }) {
-  const menu = store.menu || { categories: [], items: [] };
-  const cats = store.catalogs || [];
-  const active = catalogId || (cats.length === 1 ? cats[0].id : null);
   const [cat, setCat] = useState(null);
   const [q, setQ] = useState("");
+  const catalogsQ = useFeaturePages(store, "catalogs");
+  const categoriesQ = useFeaturePages(store, "categories");
+  const cats = store.compact && catalogsQ.data ? pageItems(catalogsQ) : store.catalogs || [];
+  const active = catalogId || (cats.length === 1 && !catalogsQ.hasNextPage ? cats[0].id : null);
+  const itemsQ = useFeaturePages(store, "items", { catalog: active || "", category: cat || "", search: q });
+  const menu = store.compact ? { categories: pageItems(categoriesQ), items: pageItems(itemsQ) } : store.menu || { categories: [], items: [] };
   useEffect(() => {
     if (active && !preview) track?.("catalog_view", { catalog_id: active });
   }, [active, preview, track]);
@@ -101,7 +107,7 @@ export function ExploreView({ store, t, lang, go, catalogId, track, preview }) {
           ))}
         </div>
       )}
-      {items.length === 0 ? (
+      {store.compact && itemsQ.isPending ? <div className="mx-4 skel h-40" /> : itemsQ.isError ? <button className="btn-outline mx-4" onClick={() => itemsQ.refetch()}>Retry loading menu</button> : items.length === 0 ? (
         <div
           className="mx-4 card p-6 text-center text-sm text-[#64748B]"
           data-testid="menu-empty"
@@ -122,6 +128,7 @@ export function ExploreView({ store, t, lang, go, catalogId, track, preview }) {
           ))}
         </div>
       )}
+      {store.compact && [[itemsQ, "Load more items"], [catalogsQ, "Load more catalogs"], [categoriesQ, "Load more categories"]].map(([query, label]) => query.hasNextPage && <button key={label} className="btn-outline mx-4" disabled={query.isFetchingNextPage} onClick={() => query.fetchNextPage()}>{label}</button>)}
     </section>
   );
 }
@@ -187,7 +194,10 @@ function Viewer({ images, index, onClose }) {
 }
 
 export function ItemView({ store, t, lang, go, itemId, track, preview }) {
-  const it = (store.menu?.items || []).find((x) => x.id === itemId);
+  const itemQuery = useQuery({ queryKey: ["public-feature", store.slug, "item", itemId],
+    enabled: !!store.compact && !!itemId, staleTime: 5 * 60_000,
+    queryFn: ({ signal }) => get(`/public/stores/${store.slug}/items/${itemId}`, undefined, signal) });
+  const it = itemQuery.data || (store.menu?.items || []).find((x) => x.id === itemId);
   const images = useMemo(
     () =>
       it?.images?.length
@@ -204,6 +214,7 @@ export function ItemView({ store, t, lang, go, itemId, track, preview }) {
       track?.("item_view", { item_id: it.id });
     }
   }, [it, preview, store.slug, track]);
+  if (store.compact && itemQuery.isPending) return <div className="mx-4 skel h-40" />;
   if (!it)
     return (
       <div

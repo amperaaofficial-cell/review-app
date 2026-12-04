@@ -1,4 +1,5 @@
-﻿"""Super-admin-only store cooldown management and auditable bulk operations."""
+from mongo_driver import aggregate_cursor
+"""Super-admin-only store cooldown management and auditable bulk operations."""
 import re
 from datetime import timedelta
 from typing import Literal, Optional
@@ -52,7 +53,7 @@ async def records(store_id: Optional[str] = None, q: str = Query("", max_length=
     pipe += [{"$match": filters}, {"$sort": {sort: 1 if direction == "asc" else -1, "_id": 1}},
              {"$project": {"s": 0, "t": 0}},
              {"$facet": {"total": [{"$count": "n"}], "items": [{"$skip": (page-1)*size}, {"$limit": size}]}}]
-    result = (await db.review_cooldowns.aggregate(pipe).to_list(1))[0]
+    result = (await (await aggregate_cursor(db.review_cooldowns, pipe)).to_list(1))[0]
     for item in result["items"]:
         item["cooldown_status"] = status(item)
         item["remaining_seconds"] = max(0, int((aware(item["cooldown_expires_at"]) - now()).total_seconds())) if item["cooldown_status"] == "active" else 0
@@ -72,7 +73,7 @@ async def store_templates(store_id: str, page: int = Query(1, ge=1), size: int =
         pipe.append({"$match": {"blocked": availability == "blocked"}})
     pipe += [{"$sort": {"_id": 1}}, {"$project": {"text": 1, "rating": 1, "tags": 1, "blocked": 1}},
              {"$facet": {"total": [{"$count": "n"}], "items": [{"$skip": (page-1)*size}, {"$limit": size}]}}]
-    r = (await db.review_templates.aggregate(pipe).to_list(1))[0]
+    r = (await (await aggregate_cursor(db.review_templates, pipe)).to_list(1))[0]
     return {"items": ser(r["items"]), "total": r["total"][0]["n"] if r["total"] else 0}
 
 

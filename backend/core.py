@@ -10,13 +10,16 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, InvalidHashError
 from bson import ObjectId
 from fastapi import HTTPException, Request, Depends, Response
-from motor.motor_asyncio import AsyncIOMotorClient
+from mongo_driver import create_client
+from runtime_config import mongo_options
+from deployment_config import validate_database_target
 
-client = AsyncIOMotorClient(os.environ["MONGO_URL"], maxPoolSize=50)
+validate_database_target()
+client = create_client(os.environ["MONGO_URL"], **mongo_options())
 db = client[os.environ["DB_NAME"]]
 
 JWT_ALG = "HS256"
-ACCESS_MIN = 30
+ACCESS_MIN = 15
 REFRESH_DAYS = 7
 V3_FEATURES = ["ai_assist", "feedback", "offers", "campaigns", "bookings", "google_business", "favorites",
                "points", "widgets", "page_builder", "notifications", "ordering", "room_bookings"]
@@ -99,16 +102,21 @@ def _secret():
     return os.environ["JWT_SECRET"]
 
 
-def make_token(user_id: str, kind: str, ver: int = 0) -> str:
+def make_token(user_id: str, kind: str, ver: int = 0, family: str = None) -> str:
     exp = now() + (timedelta(minutes=ACCESS_MIN) if kind == "access" else timedelta(days=REFRESH_DAYS))
-    return jwt.encode({"sub": user_id, "type": kind, "ver": ver, "exp": exp}, _secret(), algorithm=JWT_ALG)
+    return jwt.encode({"sub": user_id, "type": kind, "ver": ver, "exp": exp, **({"sid": family} if family else {})}, _secret(), algorithm=JWT_ALG)
 
 
-def set_auth_cookies(resp: Response, user: dict):
+async def set_auth_cookies(resp: Response, user: dict, refresh_token=None, family=None):
+    from auth_sessions import create_refresh
+    from runtime_config import production
+    if refresh_token is None:
+        refresh_token, family = await create_refresh(user)
     uid, ver = str(user["_id"]), user.get("token_version", 0)
-    opts = dict(httponly=True, secure=os.environ.get("AUTH_COOKIE_SECURE", "true").lower() != "false", samesite="lax", path="/")
-    resp.set_cookie("access_token", make_token(uid, "access", ver), max_age=ACCESS_MIN * 60, **opts)
-    resp.set_cookie("refresh_token", make_token(uid, "refresh", ver), max_age=REFRESH_DAYS * 86400, **opts)
+    opts = dict(httponly=True, secure=production() or os.environ.get("AUTH_COOKIE_SECURE", "true").lower() != "false", samesite="lax", path="/")
+    resp.set_cookie("access_token", make_token(uid, "access", ver, family), max_age=ACCESS_MIN * 60, **opts)
+    remaining = max(0, int(decode(refresh_token, "refresh")["exp"] - now().timestamp()))
+    resp.set_cookie("refresh_token", refresh_token, max_age=remaining, **opts)
 
 
 def clear_auth_cookies(resp: Response):
@@ -118,7 +126,7 @@ def clear_auth_cookies(resp: Response):
 
 def decode(token: str, kind: str) -> dict:
     try:
-        p = jwt.decode(token, _secret(), algorithms=[JWT_ALG])
+        p = jwt.decode(token, _secret(), algorithms=[JWT_ALG], options={"require": ["exp", "sub", "type", "ver"]})
     except jwt.ExpiredSignatureError:
         raise HTTPException(401, "Session expired")
     except jwt.InvalidTokenError:
@@ -139,6 +147,8 @@ async def optional_user(request: Request) -> Optional[dict]:
     user = await db.users.find_one({"_id": oid(p["sub"])})
     if not user or not user.get("active", True) or user.get("token_version", 0) != p.get("ver", 0):
         raise HTTPException(401, "Invalid session")
+    if p.get("sid") and not await db.auth_sessions.find_one({"_id": p["sid"], "user_id": user["_id"], "revoked": False, "expires_at": {"$gt": now()}}, {"_id": 1}):
+        raise HTTPException(401, "Session revoked")
     return user
 
 
@@ -193,8 +203,8 @@ def store_is_live(store: dict) -> bool:
 
 
 def client_ip(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for")
-    return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "unknown")
+    from security_policy import trusted_client_ip
+    return trusted_client_ip(request)
 
 
 async def rate_limit(key: str, limit: int, window: int):

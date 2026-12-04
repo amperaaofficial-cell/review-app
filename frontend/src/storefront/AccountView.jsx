@@ -1,6 +1,7 @@
+import { usePrivateQuery } from "@/storefront/hooks";
 import { ServiceHistory } from "@/storefront/Hospitality";
 import { useState, useEffect } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   LogOut,
   Bell,
@@ -95,8 +96,10 @@ function Profile({ me, t }) {
 }
 
 function Prefs({ store, t }) {
-  const q = useQuery({
+  const q = usePrivateQuery({
     queryKey: ["prefs", store.slug],
+    storeId: store.id || store.slug,
+    compact: store.compact,
     queryFn: () =>
       api.get(`/public/stores/${store.slug}/prefs`).then((r) => r.data),
   });
@@ -202,8 +205,10 @@ function Prefs({ store, t }) {
 }
 
 function Favorites({ store, t, go }) {
-  const q = useQuery({
+  const q = usePrivateQuery({
     queryKey: ["favs", store.slug],
+    storeId: store.id || store.slug,
+    compact: store.compact,
     queryFn: () =>
       api.get(`/public/stores/${store.slug}/favorites`).then((r) => r.data),
   });
@@ -269,7 +274,7 @@ function Favorites({ store, t, go }) {
 }
 
 function Notifications({ t }) {
-  const q = useQuery({
+  const q = usePrivateQuery({
     queryKey: ["notifs"],
     queryFn: () => api.get("/public/notifications").then((r) => r.data),
   });
@@ -305,8 +310,10 @@ function Notifications({ t }) {
 }
 
 function MyFeedback({ store, t }) {
-  const q = useQuery({
+  const q = usePrivateQuery({
     queryKey: ["my-fb", store.slug],
+    storeId: store.id || store.slug,
+    compact: store.compact,
     queryFn: () =>
       api.get(`/public/stores/${store.slug}/feedback/mine`).then((r) => r.data),
   });
@@ -359,7 +366,7 @@ export default function AccountView({ store, t, go, preview }) {
     catch (e) { toast.error(errMsg(e)); }
   };
   return (
-    <section className="px-4 space-y-4" data-testid="account-section">
+    <section key={me.data.id} className="px-4 space-y-4" data-testid="account-section">
       <Profile me={me.data} t={t} />
       {me.data.role === "customer" && <ServiceHistory />}
       {me.data.role === "customer" && <Prefs store={store} t={t} />}

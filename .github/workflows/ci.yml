@@ -1,0 +1,78 @@
+name: CI
+on:
+  push:
+    branches: [development]
+  pull_request:
+    branches: [main, development]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  frontend:
+    name: Frontend tests and CRA build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      CI: "true"
+      REACT_APP_BACKEND_URL: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.20.0
+      - run: corepack enable
+      - run: corepack yarn install --frozen-lockfile --non-interactive
+      - run: corepack yarn test --watch=false --runInBand
+      - run: corepack yarn build
+  backend:
+    name: Backend isolated regressions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ENVIRONMENT: development
+      DEPLOYMENT_TARGET: local
+      MONGO_URL: mongodb://127.0.0.1:27017/?replicaSet=ci-tests
+      DB_NAME: unused_ci_tests
+      JWT_SECRET: synthetic-ci-only-ABCDEFGHIJKLMNOPQRSTUVWXYZ-0123456789
+      RUN_REVIEW_DB_TESTS: "1"
+      GOOGLE_CLIENT_ID: ""
+      RESEND_API_KEY: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.12.10
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - run: pip install -r backend/requirements-dev.txt
+      - name: Start disposable transaction-capable MongoDB
+        run: |
+          docker run -d --name amperaa-ci-mongo -p 127.0.0.1:27017:27017 mongo:8.0 --replSet ci-tests --bind_ip_all
+          for attempt in $(seq 1 40); do
+            if docker exec amperaa-ci-mongo mongosh --quiet --eval 'db.adminCommand({ping:1})' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec amperaa-ci-mongo mongosh --quiet --eval 'rs.initiate({_id:"ci-tests",members:[{_id:0,host:"127.0.0.1:27017"}]})'
+          for attempt in $(seq 1 40); do
+            if docker exec amperaa-ci-mongo mongosh --quiet --eval 'quit(db.hello().isWritablePrimary ? 0 : 1)'; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - run: python -m pip check
+      - run: python tools/run_backend_tests.py
+      - run: python tools/package_source.py
+      - name: Stop disposable MongoDB
+        if: always()
+        run: docker rm -f amperaa-ci-mongo

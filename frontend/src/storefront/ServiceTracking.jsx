@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { usePageVisible } from "@/hooks/usePageVisible";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -46,7 +47,9 @@ export function RequestTracker({ request: r, store, onChanged }) {
 }
 
 export function TrackingPanel({ service: s, history = false }) {
+  const visible = usePageVisible();
   const qc = useQueryClient();
+  const [streaming, setStreaming] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyId = useId();
   const [live, setLive] = useState("Connecting to live updates…");
@@ -57,12 +60,13 @@ export function TrackingPanel({ service: s, history = false }) {
     initialPageParam: 1,
     queryFn: ({ pageParam }) => api.post(`/public/stores/${s.store.slug}/service-tracking`, { ...credentials, history, page: pageParam }).then((r) => r.data),
     getNextPageParam: (last, pages) => pages.reduce((n, p) => n + p.items.length, 0) < last.total ? pages.length + 1 : undefined,
-    refetchInterval: history ? 15000 : 5000,
+    refetchInterval: history || streaming ? false : 5000,
+    refetchIntervalInBackground: false,
   });
   // One fetch-based SSE connection keeps credentials out of URLs and access logs.
   const tokens = credentials.receipt_tokens.join(",");
   useEffect(() => {
-    if (history) return;
+    if (history || !visible) { setStreaming(false); return; }
     const controller = new AbortController();
     let retry;
     let disposed = false;
@@ -76,6 +80,7 @@ export function TrackingPanel({ service: s, history = false }) {
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
+        setStreaming(true);
         setLive("Live updates connected");
         while (!disposed) {
           const { value, done } = await reader.read();
@@ -90,16 +95,23 @@ export function TrackingPanel({ service: s, history = false }) {
               catch { if (!disposed) setLive("Sign in again to resume tracking."); }
               return;
             }
-            if (event.startsWith("event: revoked")) { setLive("Session changed. Reopen tracking to reconnect."); return; }
-            if (event.startsWith("data:")) qc.invalidateQueries({ queryKey: ["service-tracking", s.store.slug] });
+            if (event.startsWith("event: revoked")) { setStreaming(true); setLive("Session changed. Reopen tracking to reconnect."); return; }
+            if (event.startsWith("data:")) {
+              const snapshot = JSON.parse(event.slice(5).trim());
+              if (qc.getQueryData(qkey)?.pages?.length > 1) qc.invalidateQueries({ queryKey: qkey, exact: true });
+              else qc.setQueryData(qkey, { pages: [snapshot], pageParams: [1] });
+              qc.setQueryData(["service-tracking", s.store.slug, s.visitToken, s.profile?.id || "guest", "summary"], snapshot);
+            }
           }
         }
       } catch (e) { if (disposed || e.name === "AbortError") return; }
-      if (!disposed) { setLive("Reconnecting to live updates…"); retry = setTimeout(connect, 4000); }
+      if (!disposed) { setStreaming(false); setLive("Reconnecting to live updates…"); retry = setTimeout(connect, 4000); }
     };
     connect();
     return () => { disposed = true; controller.abort(); clearTimeout(retry); };
-  }, [s.store.slug, s.visitToken, s.profile?.id, tokens, history, qc]);
+  // qkey is composed from the primitive dependencies below.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.store.slug, s.visitToken, s.profile?.id, tokens, history, visible, qc]);
   const rows = [...new Map((q.data?.pages || []).flatMap((p) => p.items).map((r) => [r.id, r])).values()];
   const refresh = () => qc.invalidateQueries({ queryKey: ["service-tracking", s.store.slug] });
   const renderRequest = (r) => <article key={r.id} className="border rounded-2xl p-3 space-y-3">

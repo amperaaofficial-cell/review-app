@@ -8,7 +8,6 @@ import { AuthForm } from "@/storefront/StampSection";
 import { makeT } from "@/storefront/i18n";
 import { money, useMe } from "@/storefront/hooks";
 import { RequestTracker, TrackingPanel, QuantityControl } from "@/storefront/ServiceTracking";
-import StoreSkeleton from "@/storefront/StoreSkeleton";
 
 const authT = makeT("en");
 const ServiceContext = createContext(null);
@@ -23,7 +22,9 @@ const read = (key, fallback) => {
 };
 
 export function ServiceProvider(props) {
-  const me = useMe(!props.preview);
+  const features = props.store.features || {};
+  const needsIdentity = features.customer_auth || features.ordering || features.room_bookings || props.store.service_availability?.order || props.store.service_availability?.room;
+  const me = useMe(!props.preview && !!needsIdentity);
   const profile = me.data?.role === "customer" ? me.data : null;
   const identity = profile?.id || "guest";
   const [scope, setScope] = useState({ identity, revision: 0 });
@@ -32,7 +33,6 @@ export function ServiceProvider(props) {
   if (scope.identity !== identity) {
     setScope({ identity, revision: scope.revision + (scope.identity === "guest" ? 0 : 1) });
   }
-  if (me.isLoading && !props.preview) return <StoreSkeleton />;
   return <VisitServiceProvider key={`${props.store.slug}:${scope.revision}`} {...props} profile={profile} refreshProfile={me.refetch} />;
 }
 
@@ -54,12 +54,15 @@ function VisitServiceProvider({ store, preview, qrCode, children, profile, refre
   });
   const [contact, setContact] = useState(() => {
     if (profile) return { name: profile.name || "", phone: profile.phone || "", email: profile.email || "" };
-    try { return JSON.parse(localStorage.getItem(contactKey)) || {}; } catch { return {}; }
+    try { return JSON.parse(sessionStorage.getItem(contactKey)) || {}; } catch { return {}; }
   });
-  const [remember, setRemember] = useState(() => { try { return !!localStorage.getItem(contactKey); } catch { return false; } });
+  const [remember, setRemember] = useState(() => { try { return !!sessionStorage.getItem(contactKey); } catch { return false; } });
   const saveContact = (values, keep) => {
     setContact(values); setRemember(keep);
-    try { if (keep && !profile) localStorage.setItem(contactKey, JSON.stringify(values)); else localStorage.removeItem(contactKey); } catch { /* Device storage is optional. */ }
+    try {
+      localStorage.removeItem(contactKey); // Remove legacy contact PII; never persist new PII there.
+      if (keep && !profile) sessionStorage.setItem(contactKey, JSON.stringify(values)); else sessionStorage.removeItem(contactKey);
+    } catch { /* Device storage is optional. */ }
   };
   const [cart, setCart] = useState(() => read(key, []));
   const [saved, setSaved] = useState(() =>
@@ -118,16 +121,19 @@ function VisitServiceProvider({ store, preview, qrCode, children, profile, refre
     queryKey: ["service-availability", store.slug, qrCode || ""],
     queryFn: () => get(`/public/stores/${store.slug}/service-availability`, { code: qrCode || "" }),
     enabled: !preview && !!(store.features?.ordering || store.features?.room_bookings || store.service_availability?.order || store.service_availability?.room),
-    refetchInterval: 5000,
-    refetchOnWindowFocus: "always",
+    staleTime: 15_000,
+    refetchInterval: modal === "cart" || modal === "room" ? 15_000 : 60_000,
+    refetchIntervalInBackground: false,
     retry: false,
   });
   const table = useQuery({
     queryKey: ["table-context", store.slug, qrCode],
     queryFn: () =>
       get(`/public/stores/${store.slug}/table-context`, { code: qrCode }),
-    enabled: !!qrCode && !preview,
-    refetchInterval: 5000,
+    enabled: !!qrCode && !preview && !!(store.features?.ordering || store.service_availability?.order),
+    staleTime: 60_000,
+    refetchInterval: modal === "cart" ? 30_000 : false,
+    refetchIntervalInBackground: false,
     retry: false,
   });
   const receipt = useQuery({
@@ -135,7 +141,8 @@ function VisitServiceProvider({ store, preview, qrCode, children, profile, refre
     queryFn: () =>
       get(`/public/stores/${store.slug}/service-receipts/${token}`),
     enabled: !!token && modal === "receipt",
-    refetchInterval: 4000,
+    refetchInterval: (query) => ["completed", "delivered", "cancelled", "declined"].includes(query.state.data?.status) ? false : 4000,
+    refetchIntervalInBackground: false,
     retry: false,
   });
   const enabled = (kind) => !preview && !availability.isError && availability.data?.[kind] === true;
@@ -149,7 +156,7 @@ function VisitServiceProvider({ store, preview, qrCode, children, profile, refre
         ? xs.map((x) =>
             x.key === id ? { ...x, quantity: Math.min(50, x.quantity + 1) } : x,
           )
-        : [...xs, { key: id, item_id: item.id, variant, quantity: 1 }];
+        : [...xs, { key: id, item_id: item.id, item, variant, quantity: 1 }];
     });
 
   };
@@ -173,7 +180,7 @@ function VisitServiceProvider({ store, preview, qrCode, children, profile, refre
     setModal("receipt");
   };
   const value = {
-    store, profile, visitToken, contact, remember, saveContact, refreshProfile,
+    store, profile, visitToken, contact, remember, saveContact, refreshProfile, trackingOpen: modal === "tracking",
     openTracking: () => setModal("tracking"),
     closeModal: () => setModal(null),
     enabled, trackable,
@@ -288,7 +295,7 @@ export function ServiceBar() {
   const active = useQuery({
     queryKey: ["service-tracking", s?.store.slug, s?.visitToken, s?.profile?.id || "guest", "summary"],
     queryFn: () => api.post(`/public/stores/${s.store.slug}/service-tracking`, { visit_token: s.visitToken, receipt_tokens: s.saved.map((r) => r.token) }).then((r) => r.data),
-    enabled: !!s && (s.trackable("order") || s.trackable("room")),
+    enabled: !!s && !s.trackingOpen && !!(s.profile || s.saved.length) && (s.trackable("order") || s.trackable("room")),
     refetchInterval: 5000,
   });
   if (!s || (!s.trackable("order") && !s.trackable("room")) || !active.data?.total) return null;
@@ -311,7 +318,7 @@ export function ServiceHistory() {
 
 function FloatingCart({ service: s, count, hint, dismissHint, hidden }) {
   const prices = s.cart.map((line) => {
-    const item = s.store.menu?.items?.find((x) => x.id === line.item_id);
+    const item = s.store.menu?.items?.find((x) => x.id === line.item_id) || line.item;
     const price = item?.variants?.length ? item.variants.find((x) => x.name === line.variant)?.price : item?.discount_price ?? item?.price;
     return price == null ? null : Number(price) * line.quantity;
   });
@@ -492,7 +499,7 @@ function Checkout({ store, kind, room, requestKey, onSuccess }) {
       ? [{ item_id: room.id, quantity: 1, variant: room.selectedVariant || "" }]
       : s.cart;
   const details = lines.map((x) => {
-    const it = store.menu?.items?.find((i) => i.id === x.item_id);
+    const it = store.menu?.items?.find((i) => i.id === x.item_id) || x.item;
     const price = it?.variants?.length
       ? it.variants.find((v) => v.name === x.variant)?.price
       : (it?.discount_price ?? it?.price);
@@ -693,7 +700,7 @@ function Checkout({ store, kind, room, requestKey, onSuccess }) {
       <label className="block text-xs font-semibold">Email (optional)
         <input type="email" className="inp mt-1" value={form.email} disabled={!!s.profile} onChange={(e) => field("email", e.target.value)} />
       </label>
-      {!s.profile && <label className="flex gap-2 text-xs"><input type="checkbox" checked={remember} onChange={(e) => { setRemember(e.target.checked); if (!e.target.checked) s.saveContact(s.contact, false); }} />Remember my details on this device</label>}
+      {!s.profile && <label className="flex gap-2 text-xs"><input type="checkbox" checked={remember} onChange={(e) => { setRemember(e.target.checked); if (!e.target.checked) s.saveContact(s.contact, false); }} />Remember my details for this tab</label>}
       {s.profile && <p className="hint">Contact changes will be saved to your account. Phone numbers are self-reported.</p>}
       </>}
       <label className="block text-xs font-semibold">

@@ -1,3 +1,4 @@
+from mongo_driver import aggregate_cursor
 from ordering_policy import service_flags
 from item_services import item_service_kind
 from typing import Optional, List
@@ -118,17 +119,23 @@ async def sample_eligible(store, rating, language, exclude, topics=None):
     match = {"active": True, "rating": rating, "language": language, **template_scope(store)}
     if topics:
         topics = await matching_topic_keys(db, store, topics)
-        match["$expr"] = {"$let": {"vars": {"tags": {"$map": {
+        normalized_match = {"$let": {"vars": {"tags": {"$map": {
             "input": {"$cond": [{"$isArray": "$tags"}, "$tags", []]}, "as": "tag",
             "in": normalized_topic_expression("$$tag")}}}, "in":
                 {"$gt": [{"$size": {"$setIntersection": ["$$tags", topics]}}, 0]}}}
+        # Fast path for maintained tags, exact legacy fallback for untouched or
+        # externally edited documents. Original display tags are never changed.
+        source_matches = {"$eq": [{"$ifNull": ["$tags_source", None]}, "$tags"]}
+        match["$and"] = [{"$or": [
+            {"tags_normalized": {"$in": topics}, "$expr": source_matches},
+            {"$expr": {"$and": [{"$not": [source_matches]}, normalized_match]}}]}]
     if exclude:
         match["_id"] = {"$nin": exclude}
-    pipe = [{"$match": match},
+    pipe = [{"$match": match}, {"$project": {"text": 1, "rating": 1, "tags": 1}},
             cooldown_lookup(store["_id"]),
             {"$match": {"$or": [{"u": {"$size": 0}}, {"u.0.cooldown_expires_at": {"$lte": now()}}]}},
             {"$facet": {"total": [{"$count": "n"}], "items": [{"$sample": {"size": 3}}, {"$project": {"text": 1, "rating": 1, "tags": 1}}]}}]
-    r = (await db.review_templates.aggregate(pipe).to_list(1))[0]
+    r = (await (await aggregate_cursor(db.review_templates, pipe)).to_list(1))[0]
     return r["items"], (r["total"][0]["n"] if r["total"] else 0)
 
 
