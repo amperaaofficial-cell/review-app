@@ -29,6 +29,9 @@ import routes_bootstrap
 print("Boot: route modules loaded", flush=True)
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(
+    # Vercel supplies an OpenTelemetry logger API incompatible with FastAPI's
+    # native log instrumentation. Keep application/runtime logs and request traces.
+    telemetry={"logs": False},
     title="Amperaa Review API",  # gitleaks:allow -- public documentation title
     docs_url=None if production() else "/docs",
     redoc_url=None if production() else "/redoc",

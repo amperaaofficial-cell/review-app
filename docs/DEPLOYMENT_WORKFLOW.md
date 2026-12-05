@@ -6,7 +6,7 @@ Both projects use `amperaaofficial-cell/review-app` through the GitHub integrati
 
 | Project | Automatically deployed branch | Application origin | Database |
 | --- | --- | --- | --- |
-| review-app-development | development | https://review-app-development.vercel.app | amperaa_staging on the separate development cluster |
+| review-app-development | development | https://review-app-dev.amperaa.com | amperaa_staging on the separate development cluster |
 | review-app | main | https://ai-review-app.amperaa.com | Existing production database |
 
 Merging changes into `development` triggers the development project's deployment.

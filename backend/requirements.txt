@@ -1,5 +1,7 @@
 # Runtime dependencies for the FastAPI service.
 fastapi==0.165.1
+# FastAPI 0.165.1 uses the positional logger API removed in OTel 1.46.
+opentelemetry-api==1.45.0
 starlette==1.10.0
 pydantic==2.14.1
 email-validator==2.3.0
