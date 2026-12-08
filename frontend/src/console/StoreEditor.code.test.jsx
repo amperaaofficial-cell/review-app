@@ -12,9 +12,12 @@ jest.mock("@/console/kit", () => ({ useStore: jest.fn(), Field: ({ label, childr
 jest.mock("@/console/MediaInput", () => ({ MediaInput: ({ value, onChange, testid }) => <input value={value || ""} onChange={(e) => onChange(e.target.value)} data-testid={testid} /> }));
 jest.mock("@/storefront/StoreView", () => ({ StoreView: () => null }));
 jest.mock("@/storefront/parts", () => ({ SOCIAL_PLATFORMS: [] }));
+let mockAccess = true;
+jest.mock("@/console/v3/kitv3", () => ({ usePerms: () => ({ can: () => mockAccess, ready: true }) }));
 let container, root, client;
 const store = { id: "store-a", name: "Store A", slug: "store-a", store_code: 1001, features: {}, owner_permissions: { edit_profile: true } };
 beforeEach(() => {
+  mockAccess = true;
   global.IS_REACT_ACT_ENVIRONMENT = true;
   container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
@@ -22,6 +25,15 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); client.clear(); container.remove(); jest.clearAllMocks(); });
 const render = async (mode) => act(async () => root.render(<QueryClientProvider client={client}><StoreEditor storeId="store-a" mode={mode} /></QueryClientProvider>));
+
+test("matrix edit denial disables profile fields and prevents a stale form submission", async () => {
+  mockAccess = false;
+  await render("owner");
+  expect(container.querySelector('[data-testid="store-name-input"]').disabled).toBe(true);
+  expect(container.querySelector('[data-testid="store-save-btn"]').disabled).toBe(true);
+  await act(async () => container.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(api.patch).not.toHaveBeenCalled();
+});
 
 test("super admin sees and edits the store code, submitting it as a number", async () => {
   await render("super");

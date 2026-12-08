@@ -7,6 +7,14 @@ jest.mock("qrcode.react", () => ({
   QRCodeSVG: require("react").forwardRef(({ value, marginSize, imageSettings }, ref) => <svg ref={ref} data-value={value} data-margin={marginSize} data-logo={imageSettings?.src} data-logo-width={imageSettings?.width} />),
   QRCodeCanvas: require("react").forwardRef(({ value, marginSize, imageSettings }, ref) => <canvas ref={ref} data-value={value} data-margin={marginSize} data-logo={imageSettings?.src} data-logo-width={imageSettings?.width} />),
 }));
+
+test("denied export permission disables QR downloads and printing", async () => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div"); document.body.appendChild(container); const root = createRoot(container);
+  await act(async () => root.render(<QrCodes canExport={false} store={{ id: "store-a", slug: "demo", name: "Demo", features: { qr_codes: true } }} />));
+  ["admin-qr-download-png-review", "admin-qr-download-svg-review", "admin-qr-print-review"].forEach((id) => expect(container.querySelector(`[data-testid="${id}"]`).disabled).toBe(true));
+  await act(async () => root.unmount()); container.remove();
+});
 test("public QR URLs use the frontend, keep four-module margins, and table creation defaults to table", async () => {
   const { PUBLIC_ORIGIN, API_BASE } = require("@/lib/api");
   expect(API_BASE).toBe("http://localhost:8000/api"); expect(PUBLIC_ORIGIN).toBe(window.location.origin);

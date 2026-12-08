@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, get, PUBLIC_ORIGIN } from "@/lib/api";
 import { PageHeader, Toggle, TableWrap } from "@/console/kit";
 import { Switch } from "@/components/ui/switch";
+import { permissionRows } from "@/console/permissions";
 import { copyText } from "@/lib/clipboard";
 import { toast } from "sonner";
 import { Crud, run } from "@/console/v3/kitv3";
@@ -29,15 +30,20 @@ import {
 export function Permissions({ store, schema, onSaved }) {
   const [locks, setLocks] = useState(store.action_permissions || {});
   const [feats, setFeats] = useState(store.features || {});
-  const toggle = (m, a, checked) =>
+  const rows = permissionRows(schema, store);
+  const toggle = (modules, a, checked) =>
     setLocks((l) => {
-      const cur = { ...(l[m] || {}) };
+      const next = { ...l };
       const actions = a === "view" ? schema.actions : [a];
-      actions.forEach((action) => {
-        if (checked) delete cur[action];
-        else cur[action] = false;
+      modules.forEach((m) => {
+        const cur = { ...(l[m] || {}) };
+        actions.forEach((action) => {
+          if (checked) delete cur[action];
+          else cur[action] = false;
+        });
+        next[m] = cur;
       });
-      return { ...l, [m]: cur };
+      return next;
     });
   const save = async () => {
     await run(
@@ -73,23 +79,26 @@ export function Permissions({ store, schema, onSaved }) {
         <table className="tbl text-xs">
           <thead>
             <tr>
-              <th>Module</th>
+              <th>Tab / functionality</th>
               {schema.actions.map((a) => (
                 <th key={a}>{a}</th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {Object.keys(schema.modules).map((m) => (
-              <tr key={m}>
-                <td className="font-semibold">{m}</td>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td className="font-semibold">
+                  {row.label}
+                  {row.note && <span className="block font-normal text-[#64748B] mt-1">{row.note}</span>}
+                </td>
                 {schema.actions.map((a) => (
                   <td key={a} className="text-center">
                     <Switch
-                      aria-label={`${m} ${a}`}
-                      checked={locks[m]?.[a] !== false}
-                      onCheckedChange={(checked) => toggle(m, a, checked)}
-                      data-testid={`perm-${m}-${a}`}
+                      aria-label={`${row.label} ${a}`}
+                      checked={row.modules.every((m) => locks[m]?.[a] !== false)}
+                      onCheckedChange={(checked) => toggle(row.modules, a, checked)}
+                      data-testid={`perm-${row.id}-${a}`}
                     />
                   </td>
                 ))}
