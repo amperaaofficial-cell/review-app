@@ -45,6 +45,7 @@ function ItemForm({ storeId, item, cats, onDone }) {
       ? {
           ...BLANK,
           ...item,
+          image_url: item.images?.[0]?.url || item.image_url || null,
           price: item.price ?? "",
           category_id: item.category_id || "",
         }
@@ -218,6 +219,7 @@ export default function MenuManager({ storeId, store }) {
   const { categories, items } = q.data;
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["menu", storeId] });
+    qc.invalidateQueries({ queryKey: ["menu-v3", storeId] });
     qc.invalidateQueries({ queryKey: ["public-store"] });
   };
   const run = async (fn, msg) => {
@@ -231,14 +233,7 @@ export default function MenuManager({ storeId, store }) {
   };
   const itemBody = (it, sort) => ({
     name: it.name,
-    category_id: it.category_id || null,
-    description: it.description || "",
-    price: it.price ?? null,
-    image_url: it.image_url || null,
-    available: it.available,
-    active: it.active,
     sort,
-    tags: it.tags || [],
   });
   const move = (list, i, dir) => {
     const a = list[i],
@@ -414,9 +409,9 @@ export default function MenuManager({ storeId, store }) {
                     {g.items.map((it, i) => (
                       <tr key={it.id} data-testid={`menu-item-row-${it.id}`}>
                         <td className="w-16 min-w-[64px]">
-                          {it.image_url ? (
+                          {it.images?.[0]?.url || it.image_url ? (
                             <img
-                              src={it.image_url}
+                              src={it.images?.[0]?.url || it.image_url}
                               alt=""
                               loading="lazy"
                               width="40"
