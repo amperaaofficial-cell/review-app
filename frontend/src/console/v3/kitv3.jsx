@@ -5,15 +5,15 @@ import { toast } from "sonner";
 import { api, get, errMsg } from "@/lib/api";
 import { Modal, Empty, TableWrap, FeatureOff, useTablePage } from "@/console/kit";
 
-export function usePerms(storeId) {
+export function usePerms(storeId, { enabled = true } = {}) {
   const q = useQuery({
     queryKey: ["perms", storeId],
     queryFn: () => get(`/stores/${storeId}/permissions`),
-    enabled: !!storeId,
+    enabled: !!storeId && enabled,
     refetchInterval: 30000,
   });
-  const can = (m, a = "view") => !!q.data?.perms?.[m]?.[a];
-  return { can, data: q.data, ready: !!q.data };
+  const can = (m, a = "view") => !!q.data?.perms?.[m]?.view && !!q.data?.perms?.[m]?.[a];
+  return { can, data: q.data, ready: !!q.data, error: q.isError };
 }
 
 const LABELS = {
@@ -77,6 +77,7 @@ export function Crud({
   const rows = Array.isArray(q.data) ? q.data : q.data?.items || [];
   const save = async (e) => {
     e.preventDefault();
+    if (edit.id ? !canEdit : !canCreate) return;
     const body = toBody(edit);
     const r = await run(() =>
       edit.id ? api.patch(`${url}/${edit.id}`, body) : api.post(url, body),
@@ -87,6 +88,7 @@ export function Crud({
     }
   };
   const del = async (row) => {
+    if (!canDelete) return;
     if (!window.confirm("Remove this item?")) return;
     if (await run(() => api.delete(`${url}/${row.id}`), "Removed"))
       qc.invalidateQueries({ queryKey: qkey });
@@ -217,6 +219,7 @@ export function Crud({
             <button
               className="btn-primary w-full"
               data-testid={`${testid}-save`}
+              disabled={edit.id ? !canEdit : !canCreate}
             >
               Save
             </button>

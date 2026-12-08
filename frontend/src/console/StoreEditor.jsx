@@ -16,6 +16,7 @@ import { useStore, Field, Toggle, Loading } from "@/console/kit";
 import { MediaInput } from "@/console/MediaInput";
 import { StoreView } from "@/storefront/StoreView";
 import { SOCIAL_PLATFORMS } from "@/storefront/parts";
+import { usePerms } from "@/console/v3/kitv3";
 
 const FEATURES = [
   ["reviews", "Review assistance"],
@@ -185,6 +186,7 @@ export default function StoreEditor({ storeId, mode = "super" }) {
   const qc = useQueryClient();
   const nav = useNavigate();
   const sq = useStore(storeId);
+  const access = usePerms(storeId, { enabled: !isSuper });
   const cats = useQuery({
     queryKey: ["categories"],
     queryFn: () => get("/super/categories"),
@@ -193,7 +195,7 @@ export default function StoreEditor({ storeId, mode = "super" }) {
   const menuQ = useQuery({
     queryKey: ["menu", storeId],
     queryFn: () => get(`/stores/${storeId}/menu`),
-    enabled: !!storeId && !!sq.data?.features?.menu_catalog,
+    enabled: !!storeId && !!sq.data?.features?.menu_catalog && (isSuper || access.can("menu")),
   });
   const [f, setF] = useState(storeId ? null : NEW);
   const [owner, setOwner] = useState({ email: "", password: "", name: "" });
@@ -203,7 +205,7 @@ export default function StoreEditor({ storeId, mode = "super" }) {
   }, [sq.data]);
 
   const perms = sq.data?.owner_permissions || {};
-  const can = (g) => isSuper || !!perms[g];
+  const can = (g) => isSuper || (!!perms[g] && access.can(g === "edit_branding" ? "branding" : "profile", "edit"));
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const previewTopics = useQuery({
     queryKey: ["review-preview-topics", storeId, f?.industry],
@@ -232,6 +234,7 @@ export default function StoreEditor({ storeId, mode = "super" }) {
 
   const save = async (e) => {
     e.preventDefault();
+    if (!isSuper && !Object.keys(GROUPS).some(can)) return;
     if (!f.name?.trim()) return toast.error("Business name is required");
     if (isSuper && f.store_code !== "" && f.store_code != null && (!/^[0-9]{4}$/.test(String(f.store_code)) || Number(f.store_code) < 1001)) {
       return toast.error("Store code must be four digits from 1001 to 9999");
@@ -811,7 +814,7 @@ export default function StoreEditor({ storeId, mode = "super" }) {
           )}
           <button
             className="btn-primary"
-            disabled={busy}
+            disabled={busy || (!isSuper && !Object.keys(GROUPS).some(can))}
             data-testid="store-save-btn"
           >
             <Save />{" "}

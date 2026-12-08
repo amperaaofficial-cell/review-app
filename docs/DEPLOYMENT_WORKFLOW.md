@@ -81,6 +81,20 @@ local work. Never automatically approve or merge a PR.
 
 ## Environment contracts
 
+### Permission UI compatibility
+
+The Store Admin navigation and Super Admin permission matrix share tab labels.
+Profile & branding is one displayed row that updates both existing `profile` and
+`branding` keys; older locks on either key remain enforced for the combined group.
+QR codes and Dynamic QR retain their shared `qr` permissions, shown on both named
+rows. Turning View off hides the affected tabs, redirects direct admin URLs to
+the dashboard, and denies all module actions at the API.
+
+This change requires no database migration, reset, or startup backfill. Existing
+production and staging permission records are read directly; the same code works
+with either deployment's own database when that deployment is updated. Deploying
+development does not change production data or deploy the production server.
+
 | Runtime | ENVIRONMENT | DEPLOYMENT_TARGET | Database |
 | --- | --- | --- | --- |
 | Local development | development | local | Explicit local test database or isolated amperaa_staging |

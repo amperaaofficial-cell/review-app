@@ -177,7 +177,12 @@ async def get_store(store_id: str, user: dict = Depends(staff)):
 @router.patch("")
 async def update_store(store_id: str, body: StoreIn, request: Request, user: dict = Depends(staff)):
     store = await store_access(store_id, user)
-    await authorize(store_id, user, "profile", "edit")
+    fields = body.model_fields_set
+    # Keep existing permission keys; authorize every group before any write.
+    if fields.intersection(PROFILE + SOCIAL):
+        await authorize(store_id, user, "profile", "edit")
+    if fields.intersection(BRANDING):
+        await authorize(store_id, user, "branding", "edit")
     data = clean_store_update(body, user, store)
     if not data:
         return ser(store)
@@ -195,7 +200,7 @@ async def update_store(store_id: str, body: StoreIn, request: Request, user: dic
 @router.get("/analytics")
 async def analytics(store_id: str, days: int = 30, start: Optional[str] = None, end: Optional[str] = None,
                     user: dict = Depends(staff)):
-    store = await store_access(store_id, user)
+    store = await authorize(store_id, user, "analytics")
     if user["role"] != "super_admin":
         require_feature(store, "analytics")
     return await build_analytics({"store_id": store["_id"]}, days, start, end,
@@ -253,7 +258,7 @@ async def build_analytics(match: dict, days: int, start: Optional[str] = None, e
 
 @router.get("/reviews")
 async def store_reviews(store_id: str, rating: Optional[int] = None, page: int = 1, size: int = 25, usage_page: int = 1, usage_size: int = 20, user: dict = Depends(staff)):
-    store = await store_access(store_id, user)
+    store = await authorize(store_id, user, "reviews")
     from routes_public import template_scope
     from review_cooldowns import cooldown_lookup
     match = {**template_scope(store)}
@@ -338,7 +343,7 @@ async def menu_store(store_id, user, action="edit"):
 
 @router.get("/menu")
 async def get_menu(store_id: str, page: int | None = None, size: int = 20, category: str = "", user: dict = Depends(staff)):
-    store = await store_access(store_id, user)
+    store = await authorize(store_id, user, "menu")
     require_feature(store, "menu_catalog")
     cats = await db.menu_categories.find({"store_id": store["_id"]}).sort("sort", 1).to_list(200)
     scope = {"store_id": store["_id"]}
@@ -458,8 +463,8 @@ class ActionIn(BaseModel):
     note: Optional[str] = Field(default="", max_length=200)
 
 
-async def stamp_mgr(store_id, user):
-    store = await store_access(store_id, user)
+async def stamp_mgr(store_id, user, action="manage"):
+    store = await authorize(store_id, user, "loyalty", action)
     require_feature(store, "stamp_cards")
     require_perm(store, user, "manage_stamps")
     return store
@@ -467,7 +472,7 @@ async def stamp_mgr(store_id, user):
 
 @router.get("/stamps")
 async def stamps_overview(store_id: str, status: Optional[str] = None, requests_page: int | None = None, requests_size: int = 20, cards_page: int | None = None, cards_size: int = 20, user: dict = Depends(staff)):
-    store = await store_access(store_id, user)
+    store = await authorize(store_id, user, "loyalty")
     require_feature(store, "stamp_cards")
     q = {"store_id": store["_id"]}
     if status:
@@ -481,7 +486,7 @@ async def stamps_overview(store_id: str, status: Optional[str] = None, requests_
 
 @router.put("/stamps/program")
 async def save_program(store_id: str, body: ProgramIn, request: Request, user: dict = Depends(staff)):
-    store = await stamp_mgr(store_id, user)
+    store = await stamp_mgr(store_id, user, "configure")
     doc = await db.stamp_programs.find_one_and_update(
         {"store_id": store["_id"]}, {"$set": {**body.model_dump(), "updated_at": now()}},
         upsert=True, return_document=ReturnDocument.AFTER)
@@ -554,6 +559,7 @@ async def grant_stamp(store_id: str, card_id: str, body: ActionIn, request: Requ
 @router.post("/stamps/cards/{card_id}/redeem")
 async def redeem(store_id: str, card_id: str, body: ActionIn, request: Request, user: dict = Depends(staff)):
     store = await stamp_mgr(store_id, user)
+    await authorize(store_id, user, "rewards", "manage")
     require_feature(store, "rewards")
     card = await db.stamp_cards.find_one({"_id": oid(card_id), "store_id": store["_id"]})
     if not card:

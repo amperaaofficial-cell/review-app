@@ -248,7 +248,8 @@ export function HomepageBuilder({ storeId, store }) {
                   </button>
                   <a
                     className="btn-icon"
-                    href={`https://wa.me/?text=${encodeURIComponent(url)}`}
+                    href={p.can("sharing", "share") ? `https://wa.me/?text=${encodeURIComponent(url)}` : undefined}
+                    aria-disabled={!p.can("sharing", "share")}
                     target="_blank"
                     rel="noreferrer"
                     aria-label="WhatsApp"
@@ -258,7 +259,7 @@ export function HomepageBuilder({ storeId, store }) {
                 </div>
               );
             })}
-            {store.features?.widgets && (
+            {store.features?.widgets && p.can("widgets") && (
               <>
                 <p className="text-sm font-bold pt-3">Embeddable widgets</p>
                 {["menu", "offers", "contact"].map((m) => (
@@ -272,6 +273,7 @@ export function HomepageBuilder({ storeId, store }) {
                         )) && toast.success("Copied")
                       }
                       data-testid={`widget-copy-${m}`}
+                      disabled={!p.can("widgets", "share")}
                     >
                       <Copy />
                     </button>
@@ -286,7 +288,7 @@ export function HomepageBuilder({ storeId, store }) {
   );
 }
 
-function QrDownload({ code, label, template }) {
+function QrDownload({ code, label, template, disabled }) {
   const id = `qr-${code}`;
   const fg = template === "bold" ? "#2563EB" : "#0F172A";
   const dl = () => {
@@ -312,6 +314,7 @@ function QrDownload({ code, label, template }) {
         className="btn-icon"
         onClick={dl}
         aria-label="Download QR"
+        disabled={disabled}
         data-testid={`qr-dl-${code}`}
       >
         <Download />
@@ -391,7 +394,7 @@ export function DynamicQr({ storeId, defaultKind = "store" }) {
             },
           ]}
           extraRow={(r) => (
-            <QrDownload code={r.code} label={r.label} template={r.template} />
+            <QrDownload code={r.code} label={r.label} template={r.template} disabled={!p.can("qr", "export")} />
           )}
         />
       )}

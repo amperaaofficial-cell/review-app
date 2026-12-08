@@ -40,6 +40,7 @@ import { fmtDate } from "@/lib/api";
 import Customers from "@/console/Customers";
 import ServiceDesk, { LiveServiceNotifications } from "@/console/ServiceDesk";
 import { usePerms } from "@/console/v3/kitv3";
+import { canViewTab, tabLabel } from "@/console/permissions";
 import Catalogs from "@/console/v3/Catalogs";
 import {
   FeedbackInbox,
@@ -180,7 +181,7 @@ const FEATURE_LABELS = {
   custom_domain: "Custom domain",
 };
 
-function Dashboard({ store }) {
+function Dashboard({ store, perms }) {
   const expired = store.expiry_date && new Date(store.expiry_date) < new Date();
   const live = store.status === "active" && !expired;
   return (
@@ -239,12 +240,12 @@ function Dashboard({ store }) {
           </div>
         </div>
       </div>
-      <StoreAnalytics storeId={store.id} store={store} />
+      {perms.can("analytics") && <StoreAnalytics storeId={store.id} store={store} />}
     </div>
   );
 }
 
-function Inner() {
+export function Inner() {
   const { user } = useAuth();
   const stores = user.stores || [];
   const [sid, setSid] = useState(() => localStorage.getItem("amp_store"));
@@ -311,30 +312,12 @@ function Inner() {
     { id: "account", to: "/admin/account", label: "Account", icon: UserCog },
   ]
     .filter(Boolean)
-    .filter((item) => {
-      if (isStaff) {
-        if (["dashboard", "account"].includes(item.id)) return true;
-        const module = {
-          "ordering-controls": "ordering_controls",
-          orders: "orders",
-          "room-bookings": "room_bookings",
-          customers: "customers",
-          stamps: "loyalty",
-          loyalty: "points",
-          feedback: "feedback",
-          offers: "offers",
-          bookings: "bookings",
-        }[item.id];
-        return !!module && perms.can(module);
-      }
-      if (item.id === "ordering-controls") return perms.can("ordering_controls");
-      if (item.id === "customers") return perms.can("customers");
-      return item.id === "orders"
-        ? perms.can("orders")
-        : item.id === "room-bookings"
-          ? perms.can("room_bookings")
-          : true;
-    });
+    .filter((item) => canViewTab(perms, item.id, s))
+    .map((item) => ({ ...item, label: tabLabel(item.id, s) || item.label }));
+  const page = (id, children) => {
+    if (!perms.ready) return <Loading rows={4} />;
+    return canViewTab(perms, id, s) ? children : <Navigate to="/admin" replace />;
+  };
   const switcher =
     stores.length > 1 ? (
       <select
@@ -404,13 +387,13 @@ function Inner() {
                   )}
                 </>
               ) : (
-                <Dashboard store={s} />
+                <Dashboard store={s} perms={perms} />
               )
             }
           />
           <Route
             path="profile"
-            element={
+            element={page("profile",
               <>
                 <PageHeader
                   title="Profile & branding"
@@ -418,11 +401,11 @@ function Inner() {
                 />
                 <StoreEditor storeId={storeId} mode="owner" />
               </>
-            }
+            )}
           />
           <Route
             path="menu"
-            element={
+            element={page("menu",
               <>
                 <PageHeader
                   title={s.catalog_label || "Catalog"}
@@ -430,23 +413,23 @@ function Inner() {
                 />
                 <MenuManager storeId={storeId} store={s} />
               </>
-            }
+            )}
           />
           <Route
             path="qr"
-            element={
+            element={page("qr",
               <>
                 <PageHeader
                   title="QR codes"
                   desc="Download print-ready PNG or SVG codes."
                 />
-                <QrCodes store={s} />
+                <QrCodes store={s} canExport={perms.can("qr", "export")} />
               </>
-            }
+            )}
           />
           <Route
             path="stamps"
-            element={
+            element={page("stamps",
               <>
                 <PageHeader
                   title="Stamps & rewards"
@@ -454,11 +437,11 @@ function Inner() {
                 />
                 <StampsManager storeId={storeId} store={s} />
               </>
-            }
+            )}
           />
           <Route
             path="reviews"
-            element={
+            element={page("reviews",
               <>
                 <PageHeader
                   title="Review templates"
@@ -466,19 +449,19 @@ function Inner() {
                 />
                 <StoreReviews storeId={storeId} />
               </>
-            }
+            )}
           />
           <Route path="account" element={<Account />} />
-          {V3.map(([id, label, , , C, desc]) => (
+          {V3.map(([id, , , , C, desc]) => (
             <Route
               key={id}
               path={id}
-              element={
+              element={page(id,
                 <>
-                  <PageHeader title={label} desc={desc} />
+                  <PageHeader title={tabLabel(id, s)} desc={desc} />
                   <C storeId={storeId} store={s} />
                 </>
-              }
+              )}
             />
           ))}
           <Route path="*" element={<Navigate to="/admin" replace />} />

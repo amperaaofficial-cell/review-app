@@ -15,7 +15,6 @@ import { toast } from "sonner";
 import { api, get, errMsg } from "@/lib/api";
 import {
   Loading,
-  FeatureOff,
   Empty,
   Modal,
   Field,
@@ -25,6 +24,7 @@ import {
 } from "@/console/kit";
 import { money } from "@/storefront/hooks";
 import { MediaInput } from "@/console/MediaInput";
+import { usePerms } from "@/console/v3/kitv3";
 
 const BLANK = {
   name: "",
@@ -38,6 +38,8 @@ const BLANK = {
 };
 
 function ItemForm({ storeId, item, cats, onDone }) {
+  const perms = usePerms(storeId);
+  const allowed = perms.can("menu", item ? "edit" : "create");
   const [f, setF] = useState(
     item
       ? {
@@ -52,6 +54,7 @@ function ItemForm({ storeId, item, cats, onDone }) {
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const save = async (e) => {
     e.preventDefault();
+    if (!allowed) return;
     setBusy(true);
     const body = {
       name: f.name,
@@ -186,7 +189,7 @@ function ItemForm({ storeId, item, cats, onDone }) {
       </div>
       <button
         className="btn-primary w-full"
-        disabled={busy}
+        disabled={busy || !allowed}
         data-testid="menu-item-save-btn"
       >
         {busy ? "Saving…" : "Save item"}
@@ -197,7 +200,8 @@ function ItemForm({ storeId, item, cats, onDone }) {
 
 export default function MenuManager({ storeId, store }) {
   const qc = useQueryClient();
-  const enabled = !!store?.features?.menu_catalog;
+  const perms = usePerms(storeId);
+  const enabled = !!store?.features?.menu_catalog && perms.can("menu");
   const [category, setCategory] = useState("");
   const paging = useTablePage([storeId, category]);
   const q = useQuery({
@@ -208,7 +212,8 @@ export default function MenuManager({ storeId, store }) {
   const [modal, setModal] = useState(null);
   const [newCat, setNewCat] = useState("");
   const [editCat, setEditCat] = useState(null);
-  if (!enabled) return <FeatureOff feature="menu_catalog" />;
+  if (!perms.ready) return <Loading rows={6} />;
+  if (!enabled) return null;
   if (q.isLoading) return <Loading rows={6} />;
   const { categories, items } = q.data;
   const refresh = () => {
@@ -238,7 +243,7 @@ export default function MenuManager({ storeId, store }) {
   const move = (list, i, dir) => {
     const a = list[i],
       b = list[i + dir];
-    if (!b) return;
+    if (!b || !perms.can("menu", "edit")) return;
     run(async () => {
       await api.patch(
         `/stores/${storeId}/menu/items/${a.id}`,
@@ -293,6 +298,7 @@ export default function MenuManager({ storeId, store }) {
                   }
                   aria-label="Save"
                   data-testid="menu-category-save"
+                  disabled={!perms.can("menu", "edit")}
                 >
                   <Check />
                 </button>
@@ -312,6 +318,7 @@ export default function MenuManager({ storeId, store }) {
                   onClick={() => setEditCat(c)}
                   aria-label="Rename"
                   data-testid={`menu-category-edit-${c.id}`}
+                  disabled={!perms.can("menu", "edit")}
                 >
                   <Pencil />
                 </button>
@@ -331,6 +338,7 @@ export default function MenuManager({ storeId, store }) {
                   }
                   aria-label="Delete"
                   data-testid={`menu-category-delete-${c.id}`}
+                  disabled={!perms.can("menu", "delete")}
                 >
                   <Trash2 />
                 </button>
@@ -342,7 +350,7 @@ export default function MenuManager({ storeId, store }) {
           className="flex gap-2 pt-1"
           onSubmit={(e) => {
             e.preventDefault();
-            if (newCat.trim())
+            if (newCat.trim() && perms.can("menu", "create"))
               run(
                 () =>
                   api.post(`/stores/${storeId}/menu/categories`, {
@@ -364,6 +372,7 @@ export default function MenuManager({ storeId, store }) {
           <button
             className="btn-primary btn-sm"
             data-testid="menu-category-add-btn"
+            disabled={!perms.can("menu", "create")}
           >
             <Plus />
           </button>
@@ -376,6 +385,7 @@ export default function MenuManager({ storeId, store }) {
             className="btn-primary"
             onClick={() => setModal({})}
             data-testid="menu-item-add-btn"
+            disabled={!perms.can("menu", "create")}
           >
             <Plus /> Add item
           </button>
@@ -441,7 +451,7 @@ export default function MenuManager({ storeId, store }) {
                           <button
                             className="btn-icon"
                             onClick={() => move(g.items, i, -1)}
-                            disabled={i === 0 || (g.items[i - 1]?.category_id || null) !== (it.category_id || null)}
+                            disabled={!perms.can("menu", "edit") || i === 0 || (g.items[i - 1]?.category_id || null) !== (it.category_id || null)}
                             aria-label="Move up"
                             data-testid={`menu-item-up-${it.id}`}
                           >
@@ -450,7 +460,7 @@ export default function MenuManager({ storeId, store }) {
                           <button
                             className="btn-icon"
                             onClick={() => move(g.items, i, 1)}
-                            disabled={i === g.items.length - 1 || (g.items[i + 1]?.category_id || null) !== (it.category_id || null)}
+                            disabled={!perms.can("menu", "edit") || i === g.items.length - 1 || (g.items[i + 1]?.category_id || null) !== (it.category_id || null)}
                             aria-label="Move down"
                             data-testid={`menu-item-down-${it.id}`}
                           >
@@ -461,6 +471,7 @@ export default function MenuManager({ storeId, store }) {
                             onClick={() => setModal({ item: it })}
                             aria-label="Edit"
                             data-testid={`menu-item-edit-${it.id}`}
+                            disabled={!perms.can("menu", "edit")}
                           >
                             <Pencil />
                           </button>
@@ -478,6 +489,7 @@ export default function MenuManager({ storeId, store }) {
                             }
                             aria-label="Delete"
                             data-testid={`menu-item-delete-${it.id}`}
+                            disabled={!perms.can("menu", "delete")}
                           >
                             <Trash2 />
                           </button>

@@ -274,10 +274,18 @@ async def member_role(store: dict, user: dict) -> str:
 def perm_allowed(store: dict, role: str, module: str, action: str) -> tuple:
     if role == "super_admin":
         return True, None
+    if module not in MODULES or action not in ACTIONS:
+        return False, "Unknown permission"
+    if role == "staff" and module not in STAFF_MODULES:
+        return False, "Staff members cannot access this module"
     feat = MODULES.get(module)
     if feat and not (store.get("features") or {}).get(feat):
         return False, f"The '{module}' module is not enabled for this store"
-    if (store.get("action_permissions") or {}).get(module, {}).get(action) is False:
+    group = ("profile", "branding") if module in ("profile", "branding") else (module,)
+    locks = [(store.get("action_permissions") or {}).get(key, {}) for key in group]
+    if any(lock.get("view") is False for lock in locks):
+        return False, f"Super Admin has locked 'view' for {module}"
+    if any(lock.get(action) is False for lock in locks):
         return False, f"Super Admin has locked '{action}' for {module}"
     if action != "view":
         if sub_state(store) == "expired":

@@ -15,7 +15,7 @@ function save(href, name) {
   a.click();
 }
 
-function QrCard({ title, desc, url, store, kind }) {
+function QrCard({ title, desc, url, store, kind, canExport }) {
   const canvasRef = useRef();
   const svgRef = useRef();
   const logoUrl = store.slug === "amperaa" ? `${PUBLIC_ORIGIN}/images/amperaa-qr-logo.jpeg` : store.logo_url;
@@ -107,6 +107,7 @@ function QrCard({ title, desc, url, store, kind }) {
           className="btn-primary btn-sm"
           onClick={png}
           data-testid={`admin-qr-download-png-${kind}`}
+          disabled={!canExport}
         >
           <Download /> PNG
         </button>
@@ -114,6 +115,7 @@ function QrCard({ title, desc, url, store, kind }) {
           className="btn-outline btn-sm"
           onClick={svg}
           data-testid={`admin-qr-download-svg-${kind}`}
+          disabled={!canExport}
         >
           <Download /> SVG
         </button>
@@ -121,6 +123,7 @@ function QrCard({ title, desc, url, store, kind }) {
           className="btn-outline btn-sm"
           onClick={print}
           data-testid={`admin-qr-print-${kind}`}
+          disabled={!canExport}
         >
           <Printer /> Print layout
         </button>
@@ -129,7 +132,7 @@ function QrCard({ title, desc, url, store, kind }) {
   );
 }
 
-export default function QrCodes({ store, isSuper }) {
+export default function QrCodes({ store, isSuper, canExport = true }) {
   if (!store) return null;
   if (!store.features?.qr_codes && !isSuper)
     return <FeatureOff feature="qr_codes" />;
@@ -145,6 +148,7 @@ export default function QrCodes({ store, isSuper }) {
       <div className="grid md:grid-cols-2 gap-4">
         <QrCard
           kind="review"
+          canExport={canExport}
           title="Review tab QR"
           desc="Opens the review tab directly. Scans are tracked as QR visits."
           url={review}
@@ -153,6 +157,7 @@ export default function QrCodes({ store, isSuper }) {
         {store.features?.reviews && store.google_review_url ? (
           <QrCard
             kind="google"
+            canExport={canExport}
             title="Direct Google review QR"
             desc="Opens your official Google review form via a tracked redirect. Opens are not confirmed reviews."
             url={google}

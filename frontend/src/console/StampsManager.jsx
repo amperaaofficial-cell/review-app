@@ -4,9 +4,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, X, Plus, Gift } from "lucide-react";
 import { toast } from "sonner";
 import { api, get, errMsg, uid, fmtDateTime, fmtDate } from "@/lib/api";
+import { usePerms } from "@/console/v3/kitv3";
 import {
   Loading,
-  FeatureOff,
   Empty,
   Field,
   Toggle,
@@ -14,7 +14,7 @@ import {
   TableWrap,
 } from "@/console/kit";
 
-function Program({ storeId, program, onSaved }) {
+function Program({ storeId, program, onSaved, disabled }) {
   const [f, setF] = useState({
     target: 10,
     reward_description: "",
@@ -36,6 +36,7 @@ function Program({ storeId, program, onSaved }) {
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const save = async (e) => {
     e.preventDefault();
+    if (disabled) return;
     try {
       await api.put(`/stores/${storeId}/stamps/program`, {
         target: Number(f.target),
@@ -60,6 +61,7 @@ function Program({ storeId, program, onSaved }) {
       className="card p-5 space-y-4"
       data-testid="stamp-program-form"
     >
+      <fieldset disabled={disabled} className="space-y-4">
       <p className="text-sm font-bold">Program settings</p>
       <div className="grid sm:grid-cols-2 gap-4">
         <Field label="Stamps required">
@@ -129,13 +131,15 @@ function Program({ storeId, program, onSaved }) {
       <button className="btn-primary" data-testid="stamp-program-save">
         Save program
       </button>
+      </fieldset>
     </form>
   );
 }
 
 export default function StampsManager({ storeId, store }) {
   const qc = useQueryClient();
-  const enabled = !!store?.features?.stamp_cards;
+  const perms = usePerms(storeId);
+  const enabled = !!store?.features?.stamp_cards && perms.can("loyalty");
   const requestsPaging = useTablePage(storeId);
   const cardsPaging = useTablePage(storeId);
   const q = useQuery({
@@ -144,7 +148,8 @@ export default function StampsManager({ storeId, store }) {
     enabled,
   });
   const [busy, setBusy] = useState(null);
-  if (!enabled) return <FeatureOff feature="stamp_cards" />;
+  if (!perms.ready) return <Loading rows={6} />;
+  if (!enabled) return null;
   if (q.isLoading) return <Loading rows={6} />;
   const refresh = () => qc.invalidateQueries({ queryKey: ["stamps", storeId] });
   const act = async (id, fn, msg) => {
@@ -200,7 +205,7 @@ export default function StampsManager({ storeId, store }) {
                       <td className="text-right whitespace-nowrap">
                         <button
                           className="btn-primary btn-sm"
-                          disabled={busy === r.id}
+                          disabled={busy === r.id || !perms.can("loyalty", "manage")}
                           onClick={() =>
                             act(
                               r.id,
@@ -217,7 +222,7 @@ export default function StampsManager({ storeId, store }) {
                         </button>{" "}
                         <button
                           className="btn-danger btn-sm"
-                          disabled={busy === r.id}
+                          disabled={busy === r.id || !perms.can("loyalty", "manage")}
                           onClick={() =>
                             act(
                               r.id,
@@ -290,7 +295,7 @@ export default function StampsManager({ storeId, store }) {
                         {c.status === "active" && (
                           <button
                             className="btn-outline btn-sm"
-                            disabled={busy === c.id}
+                            disabled={busy === c.id || !perms.can("loyalty", "manage")}
                             onClick={() =>
                               act(
                                 c.id,
@@ -310,7 +315,7 @@ export default function StampsManager({ storeId, store }) {
                         {c.status === "reward_ready" && rewards && (
                           <button
                             className="btn-primary btn-sm"
-                            disabled={busy === c.id}
+                            disabled={busy === c.id || !perms.can("loyalty", "manage") || !perms.can("rewards", "manage")}
                             onClick={() =>
                               window.confirm(
                                 "Confirm reward handed over to the customer?",
@@ -344,7 +349,7 @@ export default function StampsManager({ storeId, store }) {
           </TableWrap>
         </div>
         <div className="space-y-4">
-          <Program storeId={storeId} program={program} onSaved={refresh} />
+          <Program storeId={storeId} program={program} onSaved={refresh} disabled={!perms.can("loyalty", "configure")} />
           <div className="card p-4">
             <p className="text-sm font-bold mb-2">Transaction history</p>
             {transactions.length === 0 ? (
