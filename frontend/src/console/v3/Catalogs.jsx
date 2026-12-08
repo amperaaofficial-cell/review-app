@@ -192,6 +192,7 @@ function ItemEditor({ storeId, store, item, catalogs, categories, onClose }) {
     );
     if (r) {
       qc.invalidateQueries({ queryKey: ["menu-v3", storeId] });
+      qc.invalidateQueries({ queryKey: ["menu", storeId] });
       onClose();
     }
   };

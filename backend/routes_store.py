@@ -329,8 +329,8 @@ class ItemIn(BaseModel):
     @field_validator("image_url")
     @classmethod
     def _url(cls, v):
-        if v and not URL_RE.match(v):
-            raise ValueError("Must be a valid http(s) URL")
+        if v and not (URL_RE.match(v) or v.startswith("/api/media/file/")):
+            raise ValueError("Must be a valid http(s) URL or uploaded file")
         return v
 
 
@@ -391,7 +391,7 @@ async def del_category(store_id: str, cid: str, request: Request, user: dict = D
     return {"ok": True}
 
 
-async def _item_doc(store, body: ItemIn, partial=False):
+async def _item_doc(store, body: ItemIn, partial=False, current=None):
     d = body.model_dump(exclude_unset=partial)
     if d.get("category_id"):
         c = await db.menu_categories.find_one({"_id": oid(d["category_id"]), "store_id": store["_id"]})
@@ -411,8 +411,20 @@ async def _item_doc(store, body: ItemIn, partial=False):
     if "translations" in d:
         d["translations"] = {k: {f: str(v)[:600] for f, v in (val or {}).items() if f in ("name", "description", "short_description")}
                              for k, val in d["translations"].items() if k in LANGS}
-    if d.get("images"):
-        d["image_url"] = d["images"][0]["url"]
+    if "images" in body.model_fields_set:
+        # The gallery editor owns the cover, including explicitly clearing it.
+        d["image_url"] = d["images"][0]["url"] if d["images"] else None
+    elif "image_url" in body.model_fields_set:
+        # The single-image editor replaces only the cover, preserving other photos.
+        images = list((current or {}).get("images") or [])
+        cover = d.get("image_url")
+        if cover:
+            if not images or images[0].get("url") != cover:
+                images = [{"url": cover}, *images[1:]]
+        else:
+            images = images[1:]
+        d["images"] = images
+        d["image_url"] = images[0]["url"] if images else None
     return d
 
 
@@ -428,9 +440,19 @@ async def add_item(store_id: str, body: ItemIn, request: Request, user: dict = D
 @router.patch("/menu/items/{iid}")
 async def edit_item(store_id: str, iid: str, body: ItemIn, request: Request, user: dict = Depends(staff)):
     store = await menu_store(store_id, user)
-    r = await db.menu_items.find_one_and_update({"_id": oid(iid), "store_id": store["_id"]},
-                                               {"$set": await _item_doc(store, body, partial=True)}, return_document=ReturnDocument.AFTER)
+    scope = {"_id": oid(iid), "store_id": store["_id"]}
+    current = None
+    if "image_url" in body.model_fields_set and "images" not in body.model_fields_set:
+        current = await db.menu_items.find_one(dict(scope))
+        if not current:
+            raise HTTPException(404, "Item not found")
+        # Do not overwrite a gallery edited concurrently after this read.
+        scope["images"] = current.get("images", {"$exists": False})
+    r = await db.menu_items.find_one_and_update(scope,
+                                               {"$set": await _item_doc(store, body, partial=True, current=current)}, return_document=ReturnDocument.AFTER)
     if not r:
+        if current:
+            raise HTTPException(409, "Item images changed. Reopen the item and try again.")
         raise HTTPException(404, "Item not found")
     await audit(user, "menu.item.update", "menu_item", iid, store["_id"], request=request)
     return ser(r)
