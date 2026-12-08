@@ -85,7 +85,7 @@ class PermissionRoutesTests(unittest.TestCase):
         for module in ("profile", "branding"):
             for action in ("view", "edit"):
                 self.store["action_permissions"] = {module: {action: False}}
-                for body in ({"name": "Changed"}, {"primary_color": "#123456"}, {"name": "Changed", "primary_color": "#123456"}):
+                for body in ({"name": "Changed"}, {"primary_color": "#123456"}, {"name": "Changed", "primary_color": "#123456"}, {"gallery": ["https://example.test/new.jpg"]}):
                     with self.subTest(module=module, action=action, body=body):
                         response = self.client.patch(f"/api/stores/{self.store['_id']}", json=body)
                         self.assertEqual(response.status_code, 403, response.text)
@@ -95,6 +95,23 @@ class PermissionRoutesTests(unittest.TestCase):
         response = self.client.patch(f"/api/stores/{self.store['_id']}", json={"primary_color": "#123456"})
         self.assertEqual(response.status_code, 200, response.text)
         self.db.stores.find_one_and_update.assert_awaited_once()
+
+    def test_homepage_gallery_can_be_replaced_reordered_and_cleared_by_both_admin_roles(self):
+        for role in ("super_admin", "store_admin"):
+            self.user["role"] = role
+            for photos in (["https://example.test/two.jpg", "https://example.test/one.jpg"], []):
+                with self.subTest(role=role, photos=photos):
+                    response = self.client.patch(f"/api/stores/{self.store['_id']}", json={"gallery": photos})
+                    self.assertEqual(response.status_code, 200, response.text)
+                    scope, update = self.db.stores.find_one_and_update.call_args.args
+                    self.assertEqual(scope, {"_id": self.store["_id"]})
+                    self.assertEqual(update["$set"]["gallery"], photos)
+
+    def test_gallery_rejects_unsafe_urls_and_more_than_twenty_photos(self):
+        for photos in (["javascript:alert(1)"], ["https://example.test/photo.jpg"] * 21):
+            response = self.client.patch(f"/api/stores/{self.store['_id']}", json={"gallery": photos})
+            self.assertEqual(response.status_code, 422, response.text)
+        self.db.stores.find_one_and_update.assert_not_awaited()
 
     def test_readonly_stamp_program_cannot_be_configured(self):
         self.store["action_permissions"] = {"loyalty": {"configure": False}}

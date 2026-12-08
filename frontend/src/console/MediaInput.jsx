@@ -44,6 +44,7 @@ export function MediaInput({
   value,
   onChange,
   disabled,
+  onBusyChange,
   testid,
   placeholder = "https://…",
 }) {
@@ -59,12 +60,13 @@ export function MediaInput({
   const onFile = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
+    if (!file || disabled) return;
     if (!TYPES.includes(file.type))
       return toast.error("Use a JPEG, PNG, WebP or AVIF image");
     if (file.size > 10 * 1024 * 1024)
       return toast.error("Image must be under 10 MB before optimisation");
     setBusy(true);
+    onBusyChange?.(true);
     try {
       const img = await createImageBitmap(file);
       if (img.width < 32 || img.height < 32)
@@ -90,6 +92,7 @@ export function MediaInput({
       toast.error(errMsg(err, "Upload failed"));
     } finally {
       setBusy(false);
+      onBusyChange?.(false);
     }
   };
 

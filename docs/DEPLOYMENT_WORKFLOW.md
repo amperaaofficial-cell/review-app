@@ -83,6 +83,15 @@ local work. Never automatically approve or merge a PR.
 
 ### Permission UI compatibility
 
+Homepage photo editing is available in Super Admin → Stores → Configure and
+Store Admin → Profile & branding, under **Homepage gallery**. Both use the existing
+store `gallery` array and the existing branding permissions and upload service.
+Save changes publishes the ordered photo list; an empty list removes the strip.
+An explicitly hidden Gallery section remains hidden in Homepage & sharing.
+Older stores without a Gallery section show it automatically once photos exist.
+No migration or startup database operation is required for this editor on staging
+or on the separate production database after an authorized production release.
+
 The Store Admin navigation and Super Admin permission matrix share tab labels.
 Profile & branding is one displayed row that updates both existing `profile` and
 `branding` keys; older locks on either key remain enforced for the combined group.
