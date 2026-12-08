@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, get, PUBLIC_ORIGIN } from "@/lib/api";
 import { PageHeader, Toggle, TableWrap } from "@/console/kit";
+import { Switch } from "@/components/ui/switch";
 import { copyText } from "@/lib/clipboard";
 import { toast } from "sonner";
 import { Crud, run } from "@/console/v3/kitv3";
@@ -25,14 +26,17 @@ import {
   AnalyticsPro,
 } from "@/console/v3/Setup";
 
-function Permissions({ store, schema, onSaved }) {
+export function Permissions({ store, schema, onSaved }) {
   const [locks, setLocks] = useState(store.action_permissions || {});
   const [feats, setFeats] = useState(store.features || {});
-  const toggle = (m, a) =>
+  const toggle = (m, a, checked) =>
     setLocks((l) => {
       const cur = { ...(l[m] || {}) };
-      if (cur[a] === false) delete cur[a];
-      else cur[a] = false;
+      const actions = a === "view" ? schema.actions : [a];
+      actions.forEach((action) => {
+        if (checked) delete cur[action];
+        else cur[action] = false;
+      });
       return { ...l, [m]: cur };
     });
   const save = async () => {
@@ -81,11 +85,10 @@ function Permissions({ store, schema, onSaved }) {
                 <td className="font-semibold">{m}</td>
                 {schema.actions.map((a) => (
                   <td key={a} className="text-center">
-                    <input
-                      type="checkbox"
+                    <Switch
                       aria-label={`${m} ${a}`}
                       checked={locks[m]?.[a] !== false}
-                      onChange={() => toggle(m, a)}
+                      onCheckedChange={(checked) => toggle(m, a, checked)}
                       data-testid={`perm-${m}-${a}`}
                     />
                   </td>
@@ -96,8 +99,9 @@ function Permissions({ store, schema, onSaved }) {
         </table>
       </TableWrap>
       <p className="hint">
-        Unticked = locked for Store Admins (enforced on every API). Super Admin
-        always keeps full access.
+        Off = locked for Store Admins (enforced on every API). Turning View on or
+        off sets every permission in that module to the same state. Other switches
+        change individually. Super Admin always keeps full access.
       </p>
       <button className="btn-primary" onClick={save} data-testid="perm-save">
         Save permissions
