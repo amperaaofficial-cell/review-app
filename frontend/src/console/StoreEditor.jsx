@@ -17,6 +17,7 @@ import { MediaInput } from "@/console/MediaInput";
 import { StoreView } from "@/storefront/StoreView";
 import { SOCIAL_PLATFORMS } from "@/storefront/parts";
 import { usePerms } from "@/console/v3/kitv3";
+import HomepageGallery from "@/console/HomepageGallery";
 
 const FEATURES = [
   ["reviews", "Review assistance"],
@@ -200,6 +201,7 @@ export default function StoreEditor({ storeId, mode = "super" }) {
   const [f, setF] = useState(storeId ? null : NEW);
   const [owner, setOwner] = useState({ email: "", password: "", name: "" });
   const [busy, setBusy] = useState(false);
+  const [galleryUploads, setGalleryUploads] = useState(0);
   useEffect(() => {
     if (sq.data) setF({ ...NEW, ...sq.data });
   }, [sq.data]);
@@ -220,6 +222,7 @@ export default function StoreEditor({ storeId, mode = "super" }) {
     () =>
       f && {
         ...f,
+        gallery: (f.gallery || []).map((photo) => photo.trim()).filter(Boolean),
         topics: previewTopics.data || [],
         menu: menuQ.data,
         stamp_program: {
@@ -234,6 +237,7 @@ export default function StoreEditor({ storeId, mode = "super" }) {
 
   const save = async (e) => {
     e.preventDefault();
+    if (galleryUploads) return;
     if (!isSuper && !Object.keys(GROUPS).some(can)) return;
     if (!f.name?.trim()) return toast.error("Business name is required");
     if (isSuper && f.store_code !== "" && f.store_code != null && (!/^[0-9]{4}$/.test(String(f.store_code)) || Number(f.store_code) < 1001)) {
@@ -259,6 +263,7 @@ export default function StoreEditor({ storeId, mode = "super" }) {
     });
     body.social_links = body.social_links?.filter((s) => s.url);
     if (!keys.includes("social_links")) delete body.social_links;
+    if (keys.includes("gallery")) body.gallery = (body.gallery || []).map((photo) => photo.trim()).filter(Boolean);
     setBusy(true);
     try {
       if (storeId) {
@@ -535,6 +540,16 @@ export default function StoreEditor({ storeId, mode = "super" }) {
               </Field>
             ))}
           </div>
+        </Section>
+
+        <Section title="Homepage gallery" desc={!can("edit_branding") ? "Editing locked by Super Admin" : undefined}>
+          {f.home_sections?.some((section) => section.key === "gallery" && section.visible === false) && (
+            <p className="text-sm text-amber-800">This gallery is hidden on the homepage. Enable Gallery in Homepage &amp; sharing to display these photos.</p>
+          )}
+          <HomepageGallery storeId={storeId} photos={f.gallery || []}
+            disabled={!can("edit_branding") || busy || galleryUploads > 0}
+            onChange={(photos) => set("gallery", photos)}
+            onBusyChange={(uploading) => setGalleryUploads((count) => Math.max(0, count + (uploading ? 1 : -1)))} />
         </Section>
 
         {(isSuper || f.features?.social_links) && (
@@ -814,7 +829,7 @@ export default function StoreEditor({ storeId, mode = "super" }) {
           )}
           <button
             className="btn-primary"
-            disabled={busy || (!isSuper && !Object.keys(GROUPS).some(can))}
+            disabled={busy || galleryUploads > 0 || (!isSuper && !Object.keys(GROUPS).some(can))}
             data-testid="store-save-btn"
           >
             <Save />{" "}

@@ -160,6 +160,10 @@ export function HomeView(ctx) {
   const configured = store.home_sections || [];
   const sections = ["booking", "review_cta"].map(key => configured.find(section => section.key === key) || { key, visible: true })
     .concat(configured.filter(section => !["booking", "review_cta"].includes(section.key)));
+  if (store.gallery?.length && !sections.some((section) => section.key === "gallery")) {
+    const info = sections.findIndex((section) => section.key === "info");
+    sections.splice(info < 0 ? sections.length : info, 0, { key: "gallery", visible: true });
+  }
   const render = {
     offers: () =>
       f.offers &&
