@@ -12,6 +12,7 @@ import { InfoSection, Hero, SocialIcons } from "@/storefront/parts";
 import { useReviewLanguage } from "@/storefront/useReviewLanguage";
 import { LangPill, makeT } from "@/storefront/i18n";
 import { HomeView } from "@/storefront/Home";
+import PaymentButton from "@/storefront/PaymentButton";
 import { shareLink, storeUrl } from "@/storefront/hooks";
 import { ServiceProvider, ServiceBar } from "@/storefront/Hospitality";
 
@@ -293,6 +294,8 @@ export function StoreView({
               !(v === "item" && store.menu?.items?.find((item) => item.id === loc.id)?.service_kind === "room")
             }
           />}
+          {v === "review" && store.features?.payment_qr === true && (store.payment_qr_url || store.payment_upi_id) &&
+            <PaymentButton store={store} preview={preview} />}
           <Suspense fallback={fallback}>
             {v === "home" && (store.information_home ? <InfoSection store={store} track={track} t={t} /> : <HomeView {...ctx} />)}
             {v === "explore" && <ExploreView {...ctx} catalogId={loc.id} />}

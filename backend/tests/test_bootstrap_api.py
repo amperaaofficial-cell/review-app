@@ -11,6 +11,7 @@ os.environ.setdefault("MONGO_URL", "mongodb://127.0.0.1:27017")
 os.environ.setdefault("DB_NAME", "bootstrap_unit_tests")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import routes_bootstrap as routes
+import routes_public
 
 class Cursor:
     def __init__(self, rows): self.rows = rows
@@ -28,6 +29,31 @@ def test_compact_public_projection_is_bounded_and_not_customer_specific():
     assert "password_hash" not in result
     assert database.menu_items.find.call_args.args[0]["store_id"] == sid
     assert "password_hash" not in database.menu_items.find.call_args.args[1]
+
+def test_payment_details_are_public_only_for_enabled_store():
+    url = "https://media.example.test/store-qr.webp"
+    store = {"_id": ObjectId(), "slug": "salon", "payment_qr_url": url, "payment_upi_id": "salon@test"}
+    fields = {"payment_qr_url", "payment_upi_id"}
+    for payload in (routes.compact_payload, routes_public.public_payload):
+        result = asyncio.run(payload(store))
+        assert {key: result[key] for key in fields} == dict.fromkeys(fields)
+    store["features"] = {"payment_qr": True}
+    for payload in (routes.compact_payload, routes_public.public_payload):
+        result = asyncio.run(payload(store))
+        assert {key: result[key] for key in fields} == {key: store[key] for key in fields}
+    store["payment_qr_url"] = None
+    result = asyncio.run(routes.compact_payload(store))
+    assert result["payment_qr_url"] is None
+    assert result["payment_upi_id"] == "salon@test"
+
+def test_live_payment_options_return_current_recipient_and_are_never_cached():
+    store = {"name": "New name", "features": {"payment_qr": True}, "payment_upi_id": "salon@test"}
+    response = Response()
+    with patch.object(routes_public, "live_store", AsyncMock(return_value=store)), \
+            patch.object(routes_public, "rate_limit", AsyncMock()), patch.object(routes_public, "client_ip", Mock()):
+        details = asyncio.run(routes_public.payment_qr("salon", None, response))
+    assert details == {"url": None, "upi_id": "salon@test", "payee_name": "New name"}
+    assert response.headers["cache-control"] == "no-store"
 
 def test_cursor_is_bound_to_tenant_and_filter_and_order_is_stable():
     sid = ObjectId()

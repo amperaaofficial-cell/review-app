@@ -2,7 +2,7 @@
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StoreView, navFor } from "./StoreView";
-import { api } from "@/lib/api";
+import { api, get } from "@/lib/api";
 import { useReviewDictation } from "./useReviewDictation";
 
 jest.mock("framer-motion", () => {
@@ -10,7 +10,7 @@ jest.mock("framer-motion", () => {
   return { AnimatePresence: ({ children }) => children, useReducedMotion: () => false,
     motion: { div: React.forwardRef(({ initial, animate, exit, transition, ...props }, ref) => <div ref={ref} {...props} />) } };
 });
-jest.mock("@/lib/api", () => ({ api: { post: jest.fn() }, errMsg: (e) => e.message, sessionId: () => "unchanged-session", fmtDate: (d) => d }));
+jest.mock("@/lib/api", () => ({ api: { post: jest.fn() }, get: jest.fn(), errMsg: (e) => e.message, sessionId: () => "unchanged-session", fmtDate: (d) => d }));
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 jest.mock("./useReviewDictation", () => {
   const stop = jest.fn();
@@ -47,6 +47,68 @@ beforeEach(() => {
   container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); queryClient.clear(); container.remove(); jest.useRealTimers(); });
+
+test("payment stays off Home and opens the current QR above the review card when enabled", async () => {
+  const oldUrl = "https://media.example.test/old.webp";
+  const currentUrl = "https://media.example.test/current.webp";
+  const enabled = { ...store, features: { ...store.features, payment_qr: true } };
+  await render("review", { ...store, payment_qr_url: oldUrl });
+  expect(node("store-payment-button")).toBeNull();
+  await render("review", enabled);
+  expect(node("store-payment-button")).toBeNull();
+
+  get.mockResolvedValueOnce({ url: currentUrl });
+  await render("", { ...enabled, payment_qr_url: oldUrl });
+  expect(node("store-payment-button")).toBeNull();
+  await click("store-tab-review");
+  expect(node("store-payment-button").compareDocumentPosition(node("review-section")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(get).not.toHaveBeenCalled();
+  await click("store-payment-button");
+  await finish();
+  const dialog = document.querySelector('[role="dialog"]');
+  expect(dialog.textContent).toContain("Pay Salon");
+  expect(dialog.querySelector("img").getAttribute("src")).toBe(currentUrl);
+  expect(dialog.querySelector("img").getAttribute("referrerpolicy")).toBe("no-referrer");
+  expect(get).toHaveBeenCalledWith("/public/stores/salon/payment-qr", undefined, expect.anything());
+  await act(async () => dialog.querySelector("img").dispatchEvent(new Event("error")));
+  expect(dialog.textContent).toContain("The payment QR is currently unavailable.");
+});
+
+test("a QR disabled while the storefront was open is unavailable when clicked", async () => {
+  const enabled = { ...store, features: { ...store.features, payment_qr: true }, payment_qr_url: "https://media.example.test/old.webp" };
+  get.mockResolvedValueOnce({ url: null });
+  await render("review", enabled);
+  await click("store-payment-button");
+  await finish();
+  const dialog = document.querySelector('[role="dialog"]');
+  expect(dialog.textContent).toContain("Payment options are currently unavailable.");
+  expect(dialog.querySelector("img")).toBeNull();
+});
+
+test.each(["Android", "iPhone"])("an enabled UPI-only store shows three app logos for the current payment destination on %s", async (device) => {
+  const userAgent = jest.spyOn(navigator, "userAgent", "get").mockReturnValue(device);
+  try {
+    const enabled = { ...store, features: { ...store.features, payment_qr: true }, payment_upi_id: "old@test" };
+    get.mockResolvedValueOnce({ url: null, upi_id: "new@test", payee_name: "New & verified" });
+    await render("review", enabled);
+    await click("store-payment-button");
+    await finish();
+    const dialog = document.querySelector('[role="dialog"]');
+    const links = Array.from(dialog.querySelectorAll("a"));
+    expect(dialog.textContent).toContain("new@test");
+    expect(dialog.textContent).not.toContain("old@test");
+    expect(links.map((link) => link.querySelector("img").alt)).toEqual(["Google Pay", "PhonePe", "Paytm"]);
+    expect(links.every((link) => link.textContent.trim() === "")).toBe(true);
+    const upiQuery = "pa=new%40test&pn=New%20%26%20verified&cu=INR";
+    for (const link of links) expect(link.getAttribute("href")).toContain(upiQuery);
+    expect(links[0].getAttribute("href")).toBe(device === "Android"
+      ? `intent://pay?${upiQuery}#Intent;scheme=upi;package=com.google.android.apps.nbu.paisa.user;end`
+      : `gpay://upi/pay?${upiQuery}`);
+    expect(dialog.querySelector('img[alt^="Payment QR code"]')).toBeNull();
+  } finally {
+    userAgent.mockRestore();
+  }
+});
 
 test("old saved global language and a Gujarati store default cannot translate the application", async () => {
   localStorage.setItem("amp_lang_salon", "gu");

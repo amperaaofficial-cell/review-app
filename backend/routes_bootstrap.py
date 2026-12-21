@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from core import db, now, ser, oid, current_user, rate_limit, client_ip
 from ordering_policy import service_flags
 from item_services import item_service_kind
-from routes_public import live_store, PUBLIC_FIELDS
+from routes_public import live_store, public_payment_details, PUBLIC_FIELDS
 from review_topics import topic_scope
 from ai_provider import ai_configured
 
@@ -57,6 +57,7 @@ async def attach_image_variants(items, sid):
 async def compact_payload(store):
     features, sid = store.get("features") or {}, store["_id"]
     out = {key: store.get(key) for key in PUBLIC_FIELDS}
+    out.update(public_payment_details(store))
     out.update(id=str(sid), features=features, compact=True, service_availability=service_flags(store),
                home_sections=store.get("home_sections") or [{"key": k, "visible": True} for k in
                    ("offers", "featured", "catalogs", "review_cta", "loyalty", "booking", "info")],
@@ -92,6 +93,8 @@ async def compact_payload(store):
 async def compact_bootstrap(slug: str, response: Response, request: Request):
     result = await compact_payload(await live_store(slug))
     public_headers(response)
+    if result["features"].get("payment_qr"):
+        response.headers["Cache-Control"] = "no-store"
     # Content-derived ETag changes with every included feature, not just store edits.
     response.headers["ETag"] = '"' + hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest() + '"'
     if request.headers.get("if-none-match") == response.headers["ETag"]:

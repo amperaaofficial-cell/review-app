@@ -50,6 +50,43 @@ class InformationPageTests(unittest.IsolatedAsyncioTestCase):
             StoreIn(information_poster_url="javascript:alert(1)")
         self.assertEqual(StoreIn(map_embed_url=None, information_poster_url=None).map_embed_url, None)
 
+    def test_payment_qr_accepts_only_direct_https_links_or_blank(self):
+        url = "https://cdn.example.test/qr.png?v=1"
+        self.assertEqual(StoreIn(payment_qr_url=f" {url} ").payment_qr_url, url)
+        self.assertIsNone(StoreIn(payment_qr_url=" ").payment_qr_url)
+        self.assertIsNone(StoreIn(payment_qr_url=None).payment_qr_url)
+        for invalid in ("http://cdn.example.test/qr.png", "javascript:alert(1)", "data:image/png;base64,abc",
+                        "https:///qr.png", "https://user@cdn.example.test/qr.png"):
+            with self.subTest(url=invalid), self.assertRaises(ValidationError):
+                StoreIn(payment_qr_url=invalid)
+
+    def test_payment_upi_id_validates_handles_without_accepting_payment_links(self):
+        self.assertEqual(StoreIn(payment_upi_id=" salon.1@bank ").payment_upi_id, "salon.1@bank")
+        self.assertIsNone(StoreIn(payment_upi_id=" ").payment_upi_id)
+        for invalid in ("salon", "upi://pay?pa=salon@bank", "salon@bank&am=1", "salon@bank@elsewhere"):
+            with self.subTest(upi_id=invalid), self.assertRaises(ValidationError):
+                StoreIn(payment_upi_id=invalid)
+
+    async def test_payment_destination_requires_store_entitlement(self):
+        sid = ObjectId()
+        user = {"role": "store_admin"}
+        url = "https://media.example.test/store-qr.webp"
+        body = StoreIn(payment_qr_url=url, payment_upi_id="salon@test")
+        store = {"_id": sid, "features": {}, "owner_permissions": {"edit_branding": True}}
+        with self.assertRaises(HTTPException) as error:
+            clean_store_update(body, user, store)
+        self.assertEqual(error.exception.status_code, 403)
+
+        store["features"]["payment_qr"] = True
+        write_store = AsyncMock(return_value={**store, "payment_qr_url": url, "payment_upi_id": "salon@test"})
+        database = SimpleNamespace(stores=SimpleNamespace(find_one_and_update=write_store))
+        with patch.object(routes_store, "db", database), patch.object(routes_store, "store_access", AsyncMock(return_value=store)), \
+                patch.object(routes_store, "authorize", AsyncMock(return_value=store)), patch.object(routes_store, "audit", AsyncMock()):
+            result = await routes_store.update_store(str(sid), body, None, user)
+            self.assertEqual(result["payment_qr_url"], url)
+            self.assertEqual(write_store.call_args.args[1]["$set"]["payment_upi_id"], "salon@test")
+            self.assertEqual(write_store.call_args.args[0], {"_id": sid, "features.payment_qr": True})
+
 
 def conflict(field, value):
     return DuplicateKeyError("Duplicate " + field, 11000, {"keyPattern": {field: 1}, "keyValue": {field: value}})
