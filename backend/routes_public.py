@@ -31,10 +31,10 @@ async def live_store(slug: str) -> dict:
     return store
 
 
-def public_payment_qr(store: dict) -> Optional[str]:
-    if (store.get("features") or {}).get("payment_qr") is not True:
-        return None
-    return store.get("payment_qr_url") or None
+def public_payment_details(store: dict) -> dict:
+    enabled = (store.get("features") or {}).get("payment_qr") is True
+    return {field: (store.get(field) or None) if enabled else None
+            for field in ("payment_qr_url", "payment_upi_id")}
 
 
 async def public_payload(store: dict) -> dict:
@@ -42,7 +42,7 @@ async def public_payload(store: dict) -> dict:
     out = {k: store.get(k) for k in PUBLIC_FIELDS}
     out["id"] = str(store["_id"])
     out["features"] = f
-    out["payment_qr_url"] = public_payment_qr(store)
+    out.update(public_payment_details(store))
     out["service_availability"] = service_flags(store)
     out["social_links"] = store.get("social_links", []) if f.get("social_links") else []
     if not f.get("reviews"):
@@ -75,7 +75,11 @@ async def bootstrap(slug: str, request: Request, response: Response):
 async def payment_qr(slug: str, request: Request, response: Response):
     await rate_limit(f"pub:{client_ip(request)}", 300, 60)
     response.headers["Cache-Control"] = "no-store"
-    return {"url": public_payment_qr(await live_store(slug))}
+    store = await live_store(slug)
+    details = public_payment_details(store)
+    upi_id = details["payment_upi_id"]
+    return {"url": details["payment_qr_url"], "upi_id": upi_id,
+            "payee_name": store["name"] if upi_id else None}
 
 
 @router.get("/resolve")

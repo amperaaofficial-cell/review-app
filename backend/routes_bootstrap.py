@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from core import db, now, ser, oid, current_user, rate_limit, client_ip
 from ordering_policy import service_flags
 from item_services import item_service_kind
-from routes_public import live_store, public_payment_qr, PUBLIC_FIELDS
+from routes_public import live_store, public_payment_details, PUBLIC_FIELDS
 from review_topics import topic_scope
 from ai_provider import ai_configured
 
@@ -57,7 +57,7 @@ async def attach_image_variants(items, sid):
 async def compact_payload(store):
     features, sid = store.get("features") or {}, store["_id"]
     out = {key: store.get(key) for key in PUBLIC_FIELDS}
-    out["payment_qr_url"] = public_payment_qr(store)
+    out.update(public_payment_details(store))
     out.update(id=str(sid), features=features, compact=True, service_availability=service_flags(store),
                home_sections=store.get("home_sections") or [{"key": k, "visible": True} for k in
                    ("offers", "featured", "catalogs", "review_cta", "loyalty", "booking", "info")],

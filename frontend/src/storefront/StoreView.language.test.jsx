@@ -79,8 +79,35 @@ test("a QR disabled while the storefront was open is unavailable when clicked", 
   await click("store-payment-button");
   await finish();
   const dialog = document.querySelector('[role="dialog"]');
-  expect(dialog.textContent).toContain("The payment QR is currently unavailable.");
+  expect(dialog.textContent).toContain("Payment options are currently unavailable.");
   expect(dialog.querySelector("img")).toBeNull();
+});
+
+test.each([
+  ["Android", ["PhonePe", "Google Pay", "Paytm", "BHIM", "Navi", "super.money", "FamApp"]],
+  ["iPhone", ["PhonePe", "Google Pay", "Paytm", "BHIM", "Navi", "super.money"]],
+])("an enabled UPI-only store opens the current payment destination on %s", async (device, apps) => {
+  const userAgent = jest.spyOn(navigator, "userAgent", "get").mockReturnValue(device);
+  try {
+    const enabled = { ...store, features: { ...store.features, payment_qr: true }, payment_upi_id: "old@test" };
+    get.mockResolvedValueOnce({ url: null, upi_id: "new@test", payee_name: "New & verified" });
+    await render("review", enabled);
+    await click("store-payment-button");
+    await finish();
+    const dialog = document.querySelector('[role="dialog"]');
+    const links = Array.from(dialog.querySelectorAll("a"));
+    expect(dialog.textContent).toContain("new@test");
+    expect(dialog.textContent).not.toContain("old@test");
+    expect(links.map((link) => link.textContent.trim())).toEqual(device === "Android" ? ["Pay with any UPI app", ...apps] : apps);
+    const upiQuery = "pa=new%40test&pn=New%20%26%20verified&cu=INR";
+    for (const link of links) expect(link.getAttribute("href")).toContain(upiQuery);
+    expect(links.find((link) => link.textContent === "Google Pay").getAttribute("href")).toBe(device === "Android"
+      ? `intent://pay?${upiQuery}#Intent;scheme=upi;package=com.google.android.apps.nbu.paisa.user;end`
+      : `gpay://upi/pay?${upiQuery}`);
+    expect(dialog.querySelector("img")).toBeNull();
+  } finally {
+    userAgent.mockRestore();
+  }
 });
 
 test("old saved global language and a Gujarati store default cannot translate the application", async () => {

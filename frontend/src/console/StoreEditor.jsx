@@ -23,7 +23,7 @@ const FEATURES = [
   ["reviews", "Review assistance"],
   ["review_voice_input", "Review microphone / voice typing"],
   ["qr_codes", "QR codes"],
-  ["payment_qr", "Storefront payment QR"],
+  ["payment_qr", "Storefront payments (UPI and QR)"],
   ["menu_catalog", "Menu / catalog"],
   ["social_links", "Social links"],
   ["stamp_cards", "Stamp cards"],
@@ -226,6 +226,7 @@ export default function StoreEditor({ storeId, mode = "super" }) {
         ...f,
         gallery: (f.gallery || []).map((photo) => photo.trim()).filter(Boolean),
         payment_qr_url: f.payment_qr_url?.trim() || null,
+        payment_upi_id: f.payment_upi_id?.trim() || null,
         topics: previewTopics.data || [],
         menu: menuQ.data,
         stamp_program: {
@@ -269,9 +270,11 @@ export default function StoreEditor({ storeId, mode = "super" }) {
     body.social_links = body.social_links?.filter((s) => s.url);
     if (!keys.includes("social_links")) delete body.social_links;
     if (keys.includes("gallery")) body.gallery = (body.gallery || []).map((photo) => photo.trim()).filter(Boolean);
-    const paymentQrUrl = f.payment_qr_url?.trim() || null;
-    if (canEditPaymentQr && paymentQrUrl !== (sq.data?.payment_qr_url || null)) {
-      body.payment_qr_url = paymentQrUrl;
+    if (canEditPaymentQr) {
+      for (const field of ["payment_qr_url", "payment_upi_id"]) {
+        const value = f[field]?.trim() || null;
+        if (value !== (sq.data?.[field] || null)) body[field] = value;
+      }
     }
     setBusy(true);
     try {
@@ -562,8 +565,13 @@ export default function StoreEditor({ storeId, mode = "super" }) {
         </Section>
 
         {f.features?.payment_qr && (
-          <Section title="Payment QR">
-            <Field label="QR image link" hint="Paste a direct HTTPS link to a publicly accessible QR image. Clear the link and save to hide the Payment button.">
+          <Section title="Storefront payments">
+            <Field label="UPI ID" hint="Enter the store’s UPI ID to let customers open their payment app directly.">
+              <input className="inp" placeholder="name@bank" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                maxLength={100} value={f.payment_upi_id || ""} disabled={!canEditPaymentQr || busy}
+                onChange={(event) => set("payment_upi_id", event.target.value)} data-testid="store-payment-upi-id" />
+            </Field>
+            <Field label="QR image link" hint="Optional. Paste a direct HTTPS link to a publicly accessible payment QR image.">
               <input className="inp" type="url" placeholder="https://example.com/payment-qr.png" maxLength={600}
                 value={f.payment_qr_url || ""} disabled={!canEditPaymentQr || busy}
                 onChange={(event) => set("payment_qr_url", event.target.value)} data-testid="store-payment-qr" />

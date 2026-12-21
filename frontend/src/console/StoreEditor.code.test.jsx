@@ -67,9 +67,13 @@ test("only Super Admin can enable Payment QR, while an enabled store can save it
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "https://media.example.test/qr.webp");
     field.dispatchEvent(new Event("input", { bubbles: true }));
+    const upi = container.querySelector('[data-testid="store-payment-upi-id"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(upi, "salon@test");
+    upi.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => container.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   expect(api.patch.mock.calls.at(-1)[1]).toHaveProperty("payment_qr_url", "https://media.example.test/qr.webp");
+  expect(api.patch.mock.calls.at(-1)[1]).toHaveProperty("payment_upi_id", "salon@test");
   expect(api.patch.mock.calls.at(-1)[1]).not.toHaveProperty("features");
 
   await render("super");

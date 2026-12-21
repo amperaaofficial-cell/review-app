@@ -20,7 +20,9 @@ staff = require_roles("super_admin", "store_admin")
 
 PROFILE = ["name", "description", "welcome_message", "email", "phone", "whatsapp", "website", "address",
            "maps_url", "map_embed_url", "hours", "google_review_url", "booking_whatsapp_enabled", "booking_whatsapp_message", "primary_action", "primary_action_label", "primary_action_message"]
-BRANDING = ["logo_url", "favicon_url", "cover_url", "information_poster_url", "payment_qr_url", "gallery", "primary_color", "secondary_color"]
+PAYMENT_FIELDS = ("payment_qr_url", "payment_upi_id")
+BRANDING = ["logo_url", "favicon_url", "cover_url", "information_poster_url", "gallery", "primary_color",
+            "secondary_color", *PAYMENT_FIELDS]
 SOCIAL = ["social_links"]
 SUPER_ONLY = ["store_code", "slug", "industry", "features", "owner_permissions", "status", "start_date", "expiry_date",
               "default_language", "catalog_label", "currency", "enabled_languages", "show_amperaa_branding", "timezone", "information_home"]
@@ -61,6 +63,7 @@ class StoreIn(BaseModel):
     cover_url: Optional[str] = Field(default=None, max_length=600)
     information_poster_url: Optional[str] = Field(default=None, max_length=600)
     payment_qr_url: Optional[str] = Field(default=None, max_length=600)
+    payment_upi_id: Optional[str] = Field(default=None, max_length=100)
     gallery: Optional[List[str]] = Field(default=None, max_length=20)
     primary_color: Optional[str] = None
     secondary_color: Optional[str] = None
@@ -97,6 +100,14 @@ class StoreIn(BaseModel):
                 or parsed.username is not None or "\\" in url or any(ord(char) < 32 for char in url)):
             raise ValueError("Enter a direct HTTPS link to the payment QR image")
         return url
+
+    @field_validator("payment_upi_id")
+    @classmethod
+    def _payment_upi_id(cls, value):
+        upi_id = value.strip() if value else ""
+        if upi_id and not re.fullmatch(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+", upi_id):
+            raise ValueError("Enter a UPI ID in the format name@bank")
+        return upi_id or None
 
     @field_validator("map_embed_url")
     @classmethod
@@ -162,7 +173,7 @@ def clean_store_update(body: StoreIn, user: dict, store: Optional[dict]) -> dict
                     require_perm(store, user, perm)
         if "social_links" in data:
             require_feature(store, "social_links")
-        if "payment_qr_url" in data:
+        if any(field in data for field in PAYMENT_FIELDS):
             require_feature(store, "payment_qr")
     if store is not None and "store_code" in data and data["store_code"] is None:
         raise HTTPException(422, "Store code cannot be cleared")
@@ -204,7 +215,7 @@ async def update_store(store_id: str, body: StoreIn, request: Request, user: dic
     if not data:
         return ser(store)
     query = {"_id": store["_id"]}
-    if "payment_qr_url" in data and user["role"] != "super_admin":
+    if fields.intersection(PAYMENT_FIELDS) and user["role"] != "super_admin":
         query["features.payment_qr"] = True
     data["updated_at"] = now()
     try:
