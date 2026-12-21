@@ -83,10 +83,7 @@ test("a QR disabled while the storefront was open is unavailable when clicked", 
   expect(dialog.querySelector("img")).toBeNull();
 });
 
-test.each([
-  ["Android", ["PhonePe", "Google Pay", "Paytm", "BHIM", "Navi", "super.money", "FamApp"]],
-  ["iPhone", ["PhonePe", "Google Pay", "Paytm", "BHIM", "Navi", "super.money"]],
-])("an enabled UPI-only store opens the current payment destination on %s", async (device, apps) => {
+test.each(["Android", "iPhone"])("an enabled UPI-only store shows three app logos for the current payment destination on %s", async (device) => {
   const userAgent = jest.spyOn(navigator, "userAgent", "get").mockReturnValue(device);
   try {
     const enabled = { ...store, features: { ...store.features, payment_qr: true }, payment_upi_id: "old@test" };
@@ -98,13 +95,14 @@ test.each([
     const links = Array.from(dialog.querySelectorAll("a"));
     expect(dialog.textContent).toContain("new@test");
     expect(dialog.textContent).not.toContain("old@test");
-    expect(links.map((link) => link.textContent.trim())).toEqual(device === "Android" ? ["Pay with any UPI app", ...apps] : apps);
+    expect(links.map((link) => link.querySelector("img").alt)).toEqual(["Google Pay", "PhonePe", "Paytm"]);
+    expect(links.every((link) => link.textContent.trim() === "")).toBe(true);
     const upiQuery = "pa=new%40test&pn=New%20%26%20verified&cu=INR";
     for (const link of links) expect(link.getAttribute("href")).toContain(upiQuery);
-    expect(links.find((link) => link.textContent === "Google Pay").getAttribute("href")).toBe(device === "Android"
+    expect(links[0].getAttribute("href")).toBe(device === "Android"
       ? `intent://pay?${upiQuery}#Intent;scheme=upi;package=com.google.android.apps.nbu.paisa.user;end`
       : `gpay://upi/pay?${upiQuery}`);
-    expect(dialog.querySelector("img")).toBeNull();
+    expect(dialog.querySelector('img[alt^="Payment QR code"]')).toBeNull();
   } finally {
     userAgent.mockRestore();
   }

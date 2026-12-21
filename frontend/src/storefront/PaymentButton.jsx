@@ -1,18 +1,17 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { QrCode, Smartphone } from "lucide-react";
+import { QrCode } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { get } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
+import googlePayLogo from "@/assets/upi/google-pay.png";
+import phonePeLogo from "@/assets/upi/phonepe.svg";
+import paytmLogo from "@/assets/upi/paytm.svg";
 
 const UPI_APPS = [
-  ["PhonePe", "com.phonepe.app", "phonepe://pay"],
-  ["Google Pay", "com.google.android.apps.nbu.paisa.user", "gpay://upi/pay"],
-  ["Paytm", "net.one97.paytm", "paytmmp://upi/pay"],
-  ["BHIM", "in.org.npci.upiapp", "bhim://upi/pay"],
-  ["Navi", "com.naviapp", "navi://upi/pay"],
-  ["super.money", "money.super.payments", "super://pay"],
-  ["FamApp", "com.fampay.in"],
+  ["Google Pay", googlePayLogo, "com.google.android.apps.nbu.paisa.user", "gpay://upi/pay"],
+  ["PhonePe", phonePeLogo, "com.phonepe.app", "phonepe://pay"],
+  ["Paytm", paytmLogo, "net.one97.paytm", "paytmmp://upi/pay"],
 ];
 
 function UpiOptions({ upiId, payeeName, preview }) {
@@ -21,24 +20,19 @@ function UpiOptions({ upiId, payeeName, preview }) {
   const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const query = new URLSearchParams({ pa: upiId, pn: payeeName, cu: "INR" }).toString().replace(/\+/g, "%20");
-  const appLinks = preview ? [] : UPI_APPS.flatMap(([name, packageId, iosUrl]) => {
-    const url = android ? `intent://pay?${query}#Intent;scheme=upi;package=${packageId};end`
-      : ios && iosUrl ? `${iosUrl}?${query}` : null;
-    return url ? [{ name, url }] : [];
-  });
 
   return (
     <div className="space-y-3">
-      {!preview && android && (
-        <a className="btn w-full rounded-xl bg-[var(--brand)] text-white" href={`upi://pay?${query}`}>
-          <Smartphone aria-hidden="true" /> Pay with any UPI app
-        </a>
-      )}
-      {appLinks.length > 0 && (
-        <div className="grid grid-cols-2 gap-2" aria-label="UPI apps">
-          {appLinks.map(({ name, url }) => (
-            <a key={name} className="btn-outline justify-center text-center" href={url}>{name}</a>
-          ))}
+      {!preview && (android || ios) && (
+        <div className="grid grid-cols-3 gap-2" role="group" aria-label="UPI apps">
+          {UPI_APPS.map(([name, logo, packageId, iosUrl]) => {
+            const url = android ? `intent://pay?${query}#Intent;scheme=upi;package=${packageId};end` : `${iosUrl}?${query}`;
+            return (
+              <a key={name} className="btn-outline flex h-14 items-center justify-center rounded-xl px-2" href={url}>
+                <img src={logo} alt={name} className="h-6 w-full max-w-[82px] object-contain" />
+              </a>
+            );
+          })}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-white px-3 py-2 text-sm">
@@ -80,7 +74,7 @@ export default function PaymentButton({ store, preview }) {
             <QrCode aria-hidden="true" /> Payment
           </button>
         </DialogTrigger>
-        <DialogContent className="w-[calc(100%-2rem)] max-w-sm max-h-[90vh] overflow-y-auto rounded-2xl" style={{ "--brand": store.primary_color || "#2563EB" }}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-sm max-h-[90vh] overflow-y-auto rounded-2xl">
           <DialogHeader>
             <DialogTitle>Pay {payeeName || store.name}</DialogTitle>
             <DialogDescription>Check the recipient and amount in your payment app before paying.</DialogDescription>
