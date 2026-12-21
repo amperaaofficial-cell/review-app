@@ -294,7 +294,7 @@ export function StoreView({
               !(v === "item" && store.menu?.items?.find((item) => item.id === loc.id)?.service_kind === "room")
             }
           />}
-          {(v === "home" || v === "review") && store.features?.payment_qr === true && (store.payment_qr_url || store.payment_upi_id) &&
+          {v === "review" && store.features?.payment_qr === true && (store.payment_qr_url || store.payment_upi_id) &&
             <PaymentButton store={store} preview={preview} />}
           <Suspense fallback={fallback}>
             {v === "home" && (store.information_home ? <InfoSection store={store} track={track} t={t} /> : <HomeView {...ctx} />)}

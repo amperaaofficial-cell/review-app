@@ -48,7 +48,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); queryClient.clear(); container.remove(); jest.useRealTimers(); });
 
-test("payment is hidden without permission or an image and opens the current QR above the review", async () => {
+test("payment stays off Home and opens the current QR above the review card when enabled", async () => {
   const oldUrl = "https://media.example.test/old.webp";
   const currentUrl = "https://media.example.test/current.webp";
   const enabled = { ...store, features: { ...store.features, payment_qr: true } };
@@ -58,7 +58,9 @@ test("payment is hidden without permission or an image and opens the current QR 
   expect(node("store-payment-button")).toBeNull();
 
   get.mockResolvedValueOnce({ url: currentUrl });
-  await render("review", { ...enabled, payment_qr_url: oldUrl });
+  await render("", { ...enabled, payment_qr_url: oldUrl });
+  expect(node("store-payment-button")).toBeNull();
+  await click("store-tab-review");
   expect(node("store-payment-button").compareDocumentPosition(node("review-section")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(get).not.toHaveBeenCalled();
   await click("store-payment-button");
@@ -75,7 +77,7 @@ test("payment is hidden without permission or an image and opens the current QR 
 test("a QR disabled while the storefront was open is unavailable when clicked", async () => {
   const enabled = { ...store, features: { ...store.features, payment_qr: true }, payment_qr_url: "https://media.example.test/old.webp" };
   get.mockResolvedValueOnce({ url: null });
-  await render("", enabled);
+  await render("review", enabled);
   await click("store-payment-button");
   await finish();
   const dialog = document.querySelector('[role="dialog"]');
