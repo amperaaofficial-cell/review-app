@@ -77,13 +77,26 @@ class StoreIn(BaseModel):
     show_amperaa_branding: Optional[bool] = None
     timezone: Optional[str] = Field(default=None, max_length=50)
 
-    @field_validator("website", "maps_url", "google_review_url", "logo_url", "favicon_url", "cover_url",
-                     "information_poster_url", "payment_qr_url")
+    @field_validator("website", "maps_url", "google_review_url", "logo_url", "favicon_url", "cover_url", "information_poster_url")
     @classmethod
     def _url(cls, v):
         if v and not URL_RE.match(v):
             raise ValueError("Must be a valid http(s) URL")
         return v
+
+    @field_validator("payment_qr_url")
+    @classmethod
+    def _payment_qr_url(cls, value):
+        if value is None:
+            return None
+        url = value.strip()
+        if not url:
+            return None
+        parsed = urlparse(url)
+        if (not URL_RE.fullmatch(url) or parsed.scheme != "https" or not parsed.hostname
+                or parsed.username is not None or "\\" in url or any(ord(char) < 32 for char in url)):
+            raise ValueError("Enter a direct HTTPS link to the payment QR image")
+        return url
 
     @field_validator("map_embed_url")
     @classmethod
@@ -151,8 +164,6 @@ def clean_store_update(body: StoreIn, user: dict, store: Optional[dict]) -> dict
             require_feature(store, "social_links")
         if "payment_qr_url" in data:
             require_feature(store, "payment_qr")
-    if store is None and data.get("payment_qr_url"):
-        raise HTTPException(422, "Save the store before uploading its payment QR")
     if store is not None and "store_code" in data and data["store_code"] is None:
         raise HTTPException(422, "Store code cannot be cleared")
     if data.get("booking_whatsapp_enabled", (store or {}).get("booking_whatsapp_enabled")):
@@ -193,14 +204,8 @@ async def update_store(store_id: str, body: StoreIn, request: Request, user: dic
     if not data:
         return ser(store)
     query = {"_id": store["_id"]}
-    if "payment_qr_url" in data:
-        qr_url = data["payment_qr_url"]
-        if qr_url and not await db.media.find_one({
-            "store_id": store["_id"], "url": qr_url, "kind": "payment_qr", "is_deleted": {"$ne": True},
-        }, {"_id": 1}):
-            raise HTTPException(422, "Upload a payment QR image for this store")
-        if user["role"] != "super_admin":
-            query["features.payment_qr"] = True
+    if "payment_qr_url" in data and user["role"] != "super_admin":
+        query["features.payment_qr"] = True
     data["updated_at"] = now()
     try:
         updated = await db.stores.find_one_and_update(query, {"$set": data}, return_document=ReturnDocument.AFTER)

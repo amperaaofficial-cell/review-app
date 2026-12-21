@@ -57,7 +57,7 @@ async def attach_image_variants(items, sid):
 async def compact_payload(store):
     features, sid = store.get("features") or {}, store["_id"]
     out = {key: store.get(key) for key in PUBLIC_FIELDS}
-    out["payment_qr_url"] = await public_payment_qr(store)
+    out["payment_qr_url"] = public_payment_qr(store)
     out.update(id=str(sid), features=features, compact=True, service_availability=service_flags(store),
                home_sections=store.get("home_sections") or [{"key": k, "visible": True} for k in
                    ("offers", "featured", "catalogs", "review_cta", "loyalty", "booking", "info")],

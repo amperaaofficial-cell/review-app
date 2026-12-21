@@ -50,7 +50,17 @@ class InformationPageTests(unittest.IsolatedAsyncioTestCase):
             StoreIn(information_poster_url="javascript:alert(1)")
         self.assertEqual(StoreIn(map_embed_url=None, information_poster_url=None).map_embed_url, None)
 
-    async def test_payment_qr_requires_entitlement_and_media_from_the_same_store(self):
+    def test_payment_qr_accepts_only_direct_https_links_or_blank(self):
+        url = "https://cdn.example.test/qr.png?v=1"
+        self.assertEqual(StoreIn(payment_qr_url=f" {url} ").payment_qr_url, url)
+        self.assertIsNone(StoreIn(payment_qr_url=" ").payment_qr_url)
+        self.assertIsNone(StoreIn(payment_qr_url=None).payment_qr_url)
+        for invalid in ("http://cdn.example.test/qr.png", "javascript:alert(1)", "data:image/png;base64,abc",
+                        "https:///qr.png", "https://user@cdn.example.test/qr.png"):
+            with self.subTest(url=invalid), self.assertRaises(ValidationError):
+                StoreIn(payment_qr_url=invalid)
+
+    async def test_payment_qr_link_requires_store_entitlement(self):
         sid = ObjectId()
         user = {"role": "store_admin"}
         url = "https://media.example.test/store-qr.webp"
@@ -61,20 +71,10 @@ class InformationPageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(error.exception.status_code, 403)
 
         store["features"]["payment_qr"] = True
-        find_media = AsyncMock(return_value=None)
         write_store = AsyncMock(return_value={**store, "payment_qr_url": url})
-        database = SimpleNamespace(media=SimpleNamespace(find_one=find_media),
-                                   stores=SimpleNamespace(find_one_and_update=write_store))
+        database = SimpleNamespace(stores=SimpleNamespace(find_one_and_update=write_store))
         with patch.object(routes_store, "db", database), patch.object(routes_store, "store_access", AsyncMock(return_value=store)), \
                 patch.object(routes_store, "authorize", AsyncMock(return_value=store)), patch.object(routes_store, "audit", AsyncMock()):
-            with self.assertRaises(HTTPException) as error:
-                await routes_store.update_store(str(sid), body, None, user)
-            self.assertEqual(error.exception.status_code, 422)
-            write_store.assert_not_awaited()
-            find_media.assert_awaited_once_with(
-                {"store_id": sid, "url": url, "kind": "payment_qr", "is_deleted": {"$ne": True}}, {"_id": 1},
-            )
-            find_media.return_value = {"_id": ObjectId()}
             result = await routes_store.update_store(str(sid), body, None, user)
             self.assertEqual(result["payment_qr_url"], url)
             self.assertEqual(write_store.call_args.args[0], {"_id": sid, "features.payment_qr": True})

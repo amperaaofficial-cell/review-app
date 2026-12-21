@@ -66,7 +66,10 @@ test("payment is hidden without permission or an image and opens the current QR 
   const dialog = document.querySelector('[role="dialog"]');
   expect(dialog.textContent).toContain("Pay Salon");
   expect(dialog.querySelector("img").getAttribute("src")).toBe(currentUrl);
+  expect(dialog.querySelector("img").getAttribute("referrerpolicy")).toBe("no-referrer");
   expect(get).toHaveBeenCalledWith("/public/stores/salon/payment-qr", undefined, expect.anything());
+  await act(async () => dialog.querySelector("img").dispatchEvent(new Event("error")));
+  expect(dialog.textContent).toContain("The payment QR is currently unavailable.");
 });
 
 test("a QR disabled while the storefront was open is unavailable when clicked", async () => {

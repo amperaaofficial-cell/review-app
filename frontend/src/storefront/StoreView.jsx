@@ -48,6 +48,7 @@ function Attribution({ store }) {
 
 function PaymentButton({ store, preview }) {
   const [open, setOpen] = useState(false);
+  const [failedUrl, setFailedUrl] = useState(null);
   const qr = useQuery({
     queryKey: ["store-payment-qr", store.slug],
     queryFn: ({ signal }) => get(`/public/stores/${store.slug}/payment-qr`, undefined, signal),
@@ -57,10 +58,14 @@ function PaymentButton({ store, preview }) {
     retry: false,
   });
   const url = preview ? store.payment_qr_url : qr.data?.url;
+  const onOpenChange = (nextOpen) => {
+    if (nextOpen) setFailedUrl(null);
+    setOpen(nextOpen);
+  };
 
   return (
     <div className="px-4">
-      <Dialog onOpenChange={setOpen}>
+      <Dialog onOpenChange={onOpenChange}>
         <DialogTrigger asChild>
           <button type="button" className="btn w-full rounded-[16px] bg-[var(--brand)] py-3 text-white"
             data-testid="store-payment-button">
@@ -74,8 +79,9 @@ function PaymentButton({ store, preview }) {
           </DialogHeader>
           {!preview && qr.isFetching ? (
             <p role="status" className="text-sm">Loading payment QR…</p>
-          ) : url && !qr.isError ? (
+          ) : url && url !== failedUrl && !qr.isError ? (
             <img src={url} alt={`Payment QR code for ${store.name}`}
+              referrerPolicy="no-referrer" onError={() => setFailedUrl(url)}
               className="mx-auto max-h-[55vh] w-full max-w-[280px] object-contain bg-white" />
           ) : (
             <p role="status" className="text-sm">The payment QR is currently unavailable.</p>

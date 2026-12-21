@@ -225,6 +225,7 @@ export default function StoreEditor({ storeId, mode = "super" }) {
       f && {
         ...f,
         gallery: (f.gallery || []).map((photo) => photo.trim()).filter(Boolean),
+        payment_qr_url: f.payment_qr_url?.trim() || null,
         topics: previewTopics.data || [],
         menu: menuQ.data,
         stamp_program: {
@@ -237,7 +238,7 @@ export default function StoreEditor({ storeId, mode = "super" }) {
   );
   if (!f) return <Loading rows={8} />;
 
-  const canEditPaymentQr = Boolean(storeId && (isSuper || (f.features?.payment_qr && can("edit_branding"))));
+  const canEditPaymentQr = isSuper || (f.features?.payment_qr && can("edit_branding"));
   const onUploadBusyChange = (uploading) => setPendingUploads((count) => Math.max(0, count + (uploading ? 1 : -1)));
   const save = async (e) => {
     e.preventDefault();
@@ -268,8 +269,9 @@ export default function StoreEditor({ storeId, mode = "super" }) {
     body.social_links = body.social_links?.filter((s) => s.url);
     if (!keys.includes("social_links")) delete body.social_links;
     if (keys.includes("gallery")) body.gallery = (body.gallery || []).map((photo) => photo.trim()).filter(Boolean);
-    if (canEditPaymentQr && (f.payment_qr_url || null) !== (sq.data?.payment_qr_url || null)) {
-      body.payment_qr_url = f.payment_qr_url || null;
+    const paymentQrUrl = f.payment_qr_url?.trim() || null;
+    if (canEditPaymentQr && paymentQrUrl !== (sq.data?.payment_qr_url || null)) {
+      body.payment_qr_url = paymentQrUrl;
     }
     setBusy(true);
     try {
@@ -560,11 +562,12 @@ export default function StoreEditor({ storeId, mode = "super" }) {
         </Section>
 
         {f.features?.payment_qr && (
-          <Section title="Payment QR" desc="Upload your payment QR, then save. Customers can scan it from the Payment button.">
-            <MediaInput storeId={storeId} kind="payment_qr" value={f.payment_qr_url}
-              disabled={!canEditPaymentQr || busy || pendingUploads > 0}
-              onChange={(url) => set("payment_qr_url", url)} onBusyChange={onUploadBusyChange}
-              testid="store-payment-qr" />
+          <Section title="Payment QR">
+            <Field label="QR image link" hint="Paste a direct HTTPS link to a publicly accessible QR image. Clear the link and save to hide the Payment button.">
+              <input className="inp" type="url" placeholder="https://example.com/payment-qr.png" maxLength={600}
+                value={f.payment_qr_url || ""} disabled={!canEditPaymentQr || busy}
+                onChange={(event) => set("payment_qr_url", event.target.value)} data-testid="store-payment-qr" />
+            </Field>
           </Section>
         )}
 
