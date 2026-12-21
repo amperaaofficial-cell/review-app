@@ -34,7 +34,8 @@ test("millions of records produce a bounded page strip and support jumping to th
   const setPage = jest.fn();
   await act(async () => root.render(<Pager page={25000} size={20} total={1000001} setPage={setPage} />));
   expect(container.querySelectorAll("button").length).toBeLessThanOrEqual(9);
-  expect(container.querySelector('[role="status"]').textContent).toBe("499,981–500,000 of 1,000,001 items");
+  const expectedRange = `${(499981).toLocaleString()}–${(500000).toLocaleString()} of ${(1000001).toLocaleString()} items`;
+  expect(container.querySelector('[role="status"]').textContent).toBe(expectedRange);
   await click('[aria-label="Page 50001"]');
   expect(setPage).toHaveBeenLastCalledWith(50001);
 });

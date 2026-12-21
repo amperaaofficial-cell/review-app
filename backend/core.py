@@ -23,7 +23,7 @@ ACCESS_MIN = 15
 REFRESH_DAYS = 7
 V3_FEATURES = ["ai_assist", "feedback", "offers", "campaigns", "bookings", "google_business", "favorites",
                "points", "widgets", "page_builder", "notifications", "ordering", "room_bookings"]
-FEATURES = ["reviews", "review_voice_input", "qr_codes", "menu_catalog", "social_links", "stamp_cards", "rewards",
+FEATURES = ["reviews", "review_voice_input", "qr_codes", "payment_qr", "menu_catalog", "social_links", "stamp_cards", "rewards",
             "customer_auth", "analytics", "custom_domain"] + V3_FEATURES
 ACTIONS = ["view", "create", "edit", "delete", "publish", "unpublish", "import", "export", "share", "configure", "manage"]
 MODULES = {"profile": None, "branding": None, "languages": None, "reviews": "reviews", "ai": "ai_assist",

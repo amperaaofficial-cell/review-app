@@ -23,6 +23,7 @@ const FEATURES = [
   ["reviews", "Review assistance"],
   ["review_voice_input", "Review microphone / voice typing"],
   ["qr_codes", "QR codes"],
+  ["payment_qr", "Storefront payment QR"],
   ["menu_catalog", "Menu / catalog"],
   ["social_links", "Social links"],
   ["stamp_cards", "Stamp cards"],
@@ -109,6 +110,7 @@ const NEW = {
     reviews: true,
     review_voice_input: false,
     qr_codes: true,
+    payment_qr: false,
     social_links: true,
     analytics: true,
     menu_catalog: false,
@@ -201,7 +203,7 @@ export default function StoreEditor({ storeId, mode = "super" }) {
   const [f, setF] = useState(storeId ? null : NEW);
   const [owner, setOwner] = useState({ email: "", password: "", name: "" });
   const [busy, setBusy] = useState(false);
-  const [galleryUploads, setGalleryUploads] = useState(0);
+  const [pendingUploads, setPendingUploads] = useState(0);
   useEffect(() => {
     if (sq.data) setF({ ...NEW, ...sq.data });
   }, [sq.data]);
@@ -235,9 +237,11 @@ export default function StoreEditor({ storeId, mode = "super" }) {
   );
   if (!f) return <Loading rows={8} />;
 
+  const canEditPaymentQr = Boolean(storeId && (isSuper || (f.features?.payment_qr && can("edit_branding"))));
+  const onUploadBusyChange = (uploading) => setPendingUploads((count) => Math.max(0, count + (uploading ? 1 : -1)));
   const save = async (e) => {
     e.preventDefault();
-    if (galleryUploads) return;
+    if (pendingUploads) return;
     if (!isSuper && !Object.keys(GROUPS).some(can)) return;
     if (!f.name?.trim()) return toast.error("Business name is required");
     if (isSuper && f.store_code !== "" && f.store_code != null && (!/^[0-9]{4}$/.test(String(f.store_code)) || Number(f.store_code) < 1001)) {
@@ -264,6 +268,9 @@ export default function StoreEditor({ storeId, mode = "super" }) {
     body.social_links = body.social_links?.filter((s) => s.url);
     if (!keys.includes("social_links")) delete body.social_links;
     if (keys.includes("gallery")) body.gallery = (body.gallery || []).map((photo) => photo.trim()).filter(Boolean);
+    if (canEditPaymentQr && (f.payment_qr_url || null) !== (sq.data?.payment_qr_url || null)) {
+      body.payment_qr_url = f.payment_qr_url || null;
+    }
     setBusy(true);
     try {
       if (storeId) {
@@ -547,10 +554,19 @@ export default function StoreEditor({ storeId, mode = "super" }) {
             <p className="text-sm text-amber-800">This gallery is hidden on the homepage. Enable Gallery in Homepage &amp; sharing to display these photos.</p>
           )}
           <HomepageGallery storeId={storeId} photos={f.gallery || []}
-            disabled={!can("edit_branding") || busy || galleryUploads > 0}
+            disabled={!can("edit_branding") || busy || pendingUploads > 0}
             onChange={(photos) => set("gallery", photos)}
-            onBusyChange={(uploading) => setGalleryUploads((count) => Math.max(0, count + (uploading ? 1 : -1)))} />
+            onBusyChange={onUploadBusyChange} />
         </Section>
+
+        {f.features?.payment_qr && (
+          <Section title="Payment QR" desc="Upload your payment QR, then save. Customers can scan it from the Payment button.">
+            <MediaInput storeId={storeId} kind="payment_qr" value={f.payment_qr_url}
+              disabled={!canEditPaymentQr || busy || pendingUploads > 0}
+              onChange={(url) => set("payment_qr_url", url)} onBusyChange={onUploadBusyChange}
+              testid="store-payment-qr" />
+          </Section>
+        )}
 
         {(isSuper || f.features?.social_links) && (
           <Section
@@ -829,7 +845,7 @@ export default function StoreEditor({ storeId, mode = "super" }) {
           )}
           <button
             className="btn-primary"
-            disabled={busy || galleryUploads > 0 || (!isSuper && !Object.keys(GROUPS).some(can))}
+            disabled={busy || pendingUploads > 0 || (!isSuper && !Object.keys(GROUPS).some(can))}
             data-testid="store-save-btn"
           >
             <Save />{" "}

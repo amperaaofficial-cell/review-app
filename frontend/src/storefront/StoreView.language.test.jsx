@@ -2,7 +2,7 @@
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StoreView, navFor } from "./StoreView";
-import { api } from "@/lib/api";
+import { api, get } from "@/lib/api";
 import { useReviewDictation } from "./useReviewDictation";
 
 jest.mock("framer-motion", () => {
@@ -10,7 +10,7 @@ jest.mock("framer-motion", () => {
   return { AnimatePresence: ({ children }) => children, useReducedMotion: () => false,
     motion: { div: React.forwardRef(({ initial, animate, exit, transition, ...props }, ref) => <div ref={ref} {...props} />) } };
 });
-jest.mock("@/lib/api", () => ({ api: { post: jest.fn() }, errMsg: (e) => e.message, sessionId: () => "unchanged-session", fmtDate: (d) => d }));
+jest.mock("@/lib/api", () => ({ api: { post: jest.fn() }, get: jest.fn(), errMsg: (e) => e.message, sessionId: () => "unchanged-session", fmtDate: (d) => d }));
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 jest.mock("./useReviewDictation", () => {
   const stop = jest.fn();
@@ -47,6 +47,38 @@ beforeEach(() => {
   container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); queryClient.clear(); container.remove(); jest.useRealTimers(); });
+
+test("payment is hidden without permission or an image and opens the current QR above the review", async () => {
+  const oldUrl = "https://media.example.test/old.webp";
+  const currentUrl = "https://media.example.test/current.webp";
+  const enabled = { ...store, features: { ...store.features, payment_qr: true } };
+  await render("review", { ...store, payment_qr_url: oldUrl });
+  expect(node("store-payment-button")).toBeNull();
+  await render("review", enabled);
+  expect(node("store-payment-button")).toBeNull();
+
+  get.mockResolvedValueOnce({ url: currentUrl });
+  await render("review", { ...enabled, payment_qr_url: oldUrl });
+  expect(node("store-payment-button").compareDocumentPosition(node("review-section")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(get).not.toHaveBeenCalled();
+  await click("store-payment-button");
+  await finish();
+  const dialog = document.querySelector('[role="dialog"]');
+  expect(dialog.textContent).toContain("Pay Salon");
+  expect(dialog.querySelector("img").getAttribute("src")).toBe(currentUrl);
+  expect(get).toHaveBeenCalledWith("/public/stores/salon/payment-qr", undefined, expect.anything());
+});
+
+test("a QR disabled while the storefront was open is unavailable when clicked", async () => {
+  const enabled = { ...store, features: { ...store.features, payment_qr: true }, payment_qr_url: "https://media.example.test/old.webp" };
+  get.mockResolvedValueOnce({ url: null });
+  await render("", enabled);
+  await click("store-payment-button");
+  await finish();
+  const dialog = document.querySelector('[role="dialog"]');
+  expect(dialog.textContent).toContain("The payment QR is currently unavailable.");
+  expect(dialog.querySelector("img")).toBeNull();
+});
 
 test("old saved global language and a Gujarati store default cannot translate the application", async () => {
   localStorage.setItem("amp_lang_salon", "gu");

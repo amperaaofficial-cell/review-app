@@ -20,7 +20,7 @@ staff = require_roles("super_admin", "store_admin")
 
 PROFILE = ["name", "description", "welcome_message", "email", "phone", "whatsapp", "website", "address",
            "maps_url", "map_embed_url", "hours", "google_review_url", "booking_whatsapp_enabled", "booking_whatsapp_message", "primary_action", "primary_action_label", "primary_action_message"]
-BRANDING = ["logo_url", "favicon_url", "cover_url", "information_poster_url", "gallery", "primary_color", "secondary_color"]
+BRANDING = ["logo_url", "favicon_url", "cover_url", "information_poster_url", "payment_qr_url", "gallery", "primary_color", "secondary_color"]
 SOCIAL = ["social_links"]
 SUPER_ONLY = ["store_code", "slug", "industry", "features", "owner_permissions", "status", "start_date", "expiry_date",
               "default_language", "catalog_label", "currency", "enabled_languages", "show_amperaa_branding", "timezone", "information_home"]
@@ -60,6 +60,7 @@ class StoreIn(BaseModel):
     favicon_url: Optional[str] = Field(default=None, max_length=600)
     cover_url: Optional[str] = Field(default=None, max_length=600)
     information_poster_url: Optional[str] = Field(default=None, max_length=600)
+    payment_qr_url: Optional[str] = Field(default=None, max_length=600)
     gallery: Optional[List[str]] = Field(default=None, max_length=20)
     primary_color: Optional[str] = None
     secondary_color: Optional[str] = None
@@ -76,7 +77,8 @@ class StoreIn(BaseModel):
     show_amperaa_branding: Optional[bool] = None
     timezone: Optional[str] = Field(default=None, max_length=50)
 
-    @field_validator("website", "maps_url", "google_review_url", "logo_url", "favicon_url", "cover_url", "information_poster_url")
+    @field_validator("website", "maps_url", "google_review_url", "logo_url", "favicon_url", "cover_url",
+                     "information_poster_url", "payment_qr_url")
     @classmethod
     def _url(cls, v):
         if v and not URL_RE.match(v):
@@ -147,6 +149,10 @@ def clean_store_update(body: StoreIn, user: dict, store: Optional[dict]) -> dict
                     require_perm(store, user, perm)
         if "social_links" in data:
             require_feature(store, "social_links")
+        if "payment_qr_url" in data:
+            require_feature(store, "payment_qr")
+    if store is None and data.get("payment_qr_url"):
+        raise HTTPException(422, "Save the store before uploading its payment QR")
     if store is not None and "store_code" in data and data["store_code"] is None:
         raise HTTPException(422, "Store code cannot be cleared")
     if data.get("booking_whatsapp_enabled", (store or {}).get("booking_whatsapp_enabled")):
@@ -186,11 +192,22 @@ async def update_store(store_id: str, body: StoreIn, request: Request, user: dic
     data = clean_store_update(body, user, store)
     if not data:
         return ser(store)
+    query = {"_id": store["_id"]}
+    if "payment_qr_url" in data:
+        qr_url = data["payment_qr_url"]
+        if qr_url and not await db.media.find_one({
+            "store_id": store["_id"], "url": qr_url, "kind": "payment_qr", "is_deleted": {"$ne": True},
+        }, {"_id": 1}):
+            raise HTTPException(422, "Upload a payment QR image for this store")
+        if user["role"] != "super_admin":
+            query["features.payment_qr"] = True
     data["updated_at"] = now()
     try:
-        updated = await db.stores.find_one_and_update({"_id": store["_id"]}, {"$set": data}, return_document=ReturnDocument.AFTER)
+        updated = await db.stores.find_one_and_update(query, {"$set": data}, return_document=ReturnDocument.AFTER)
     except DuplicateKeyError as error:
         raise HTTPException(409, store_conflict_message(error))
+    if updated is None:
+        raise HTTPException(403, "This store setting is no longer available")
     await audit(user, "store.update", "store", store["_id"], store["_id"], {"fields": list(data.keys())}, request)
     return ser(updated)
 

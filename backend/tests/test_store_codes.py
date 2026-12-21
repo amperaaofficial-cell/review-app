@@ -50,6 +50,35 @@ class InformationPageTests(unittest.IsolatedAsyncioTestCase):
             StoreIn(information_poster_url="javascript:alert(1)")
         self.assertEqual(StoreIn(map_embed_url=None, information_poster_url=None).map_embed_url, None)
 
+    async def test_payment_qr_requires_entitlement_and_media_from_the_same_store(self):
+        sid = ObjectId()
+        user = {"role": "store_admin"}
+        url = "https://media.example.test/store-qr.webp"
+        body = StoreIn(payment_qr_url=url)
+        store = {"_id": sid, "features": {}, "owner_permissions": {"edit_branding": True}}
+        with self.assertRaises(HTTPException) as error:
+            clean_store_update(body, user, store)
+        self.assertEqual(error.exception.status_code, 403)
+
+        store["features"]["payment_qr"] = True
+        find_media = AsyncMock(return_value=None)
+        write_store = AsyncMock(return_value={**store, "payment_qr_url": url})
+        database = SimpleNamespace(media=SimpleNamespace(find_one=find_media),
+                                   stores=SimpleNamespace(find_one_and_update=write_store))
+        with patch.object(routes_store, "db", database), patch.object(routes_store, "store_access", AsyncMock(return_value=store)), \
+                patch.object(routes_store, "authorize", AsyncMock(return_value=store)), patch.object(routes_store, "audit", AsyncMock()):
+            with self.assertRaises(HTTPException) as error:
+                await routes_store.update_store(str(sid), body, None, user)
+            self.assertEqual(error.exception.status_code, 422)
+            write_store.assert_not_awaited()
+            find_media.assert_awaited_once_with(
+                {"store_id": sid, "url": url, "kind": "payment_qr", "is_deleted": {"$ne": True}}, {"_id": 1},
+            )
+            find_media.return_value = {"_id": ObjectId()}
+            result = await routes_store.update_store(str(sid), body, None, user)
+            self.assertEqual(result["payment_qr_url"], url)
+            self.assertEqual(write_store.call_args.args[0], {"_id": sid, "features.payment_qr": True})
+
 
 def conflict(field, value):
     return DuplicateKeyError("Duplicate " + field, 11000, {"keyPattern": {field: 1}, "keyValue": {field: value}})

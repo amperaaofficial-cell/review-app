@@ -56,6 +56,7 @@ export function MediaInput({
     staleTime: 300_000,
   });
   const ready = status.data?.configured && storeId;
+  const paymentQr = kind === "payment_qr";
 
   const onFile = async (e) => {
     const file = e.target.files?.[0];
@@ -63,11 +64,21 @@ export function MediaInput({
     if (!file || disabled) return;
     if (!TYPES.includes(file.type))
       return toast.error("Use a JPEG, PNG, WebP or AVIF image");
-    if (file.size > 10 * 1024 * 1024)
-      return toast.error("Image must be under 10 MB before optimisation");
+    if (file.size > (paymentQr ? 4 : 10) * 1024 * 1024)
+      return toast.error(paymentQr ? "Payment QR image must be 4 MB or smaller" : "Image must be under 10 MB before optimisation");
     setBusy(true);
     onBusyChange?.(true);
     try {
+      if (paymentQr) {
+        const form = new FormData();
+        form.append("store_id", storeId);
+        form.append("kind", kind);
+        form.append("file", file);
+        const { data } = await api.post("/media/upload", form);
+        onChange(data.url);
+        toast.success("Payment QR uploaded");
+        return;
+      }
       const img = await createImageBitmap(file);
       if (img.width < 32 || img.height < 32)
         throw new Error("Image is too small");
@@ -110,14 +121,18 @@ export function MediaInput({
             <ImageOff size={14} />
           </span>
         )}
-        <input
-          className="inp"
-          value={value || ""}
-          placeholder={placeholder}
-          disabled={disabled}
-          onChange={(e) => onChange(e.target.value || null)}
-          data-testid={testid}
-        />
+        {paymentQr ? (
+          <span className="text-sm self-center">{value ? "QR image ready" : "No QR image"}</span>
+        ) : (
+          <input
+            className="inp"
+            value={value || ""}
+            placeholder={placeholder}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.value || null)}
+            data-testid={testid}
+          />
+        )}
         <button
           type="button"
           className="btn-outline px-3"
@@ -137,6 +152,12 @@ export function MediaInput({
             {busy ? "Uploading…" : "Upload"}
           </span>
         </button>
+        {paymentQr && value && (
+          <button type="button" className="btn-outline px-3" disabled={busy || disabled}
+            onClick={() => onChange(null)} data-testid={`${testid}-remove`}>
+            Remove
+          </button>
+        )}
         <input
           ref={ref}
           type="file"
@@ -147,7 +168,7 @@ export function MediaInput({
       </div>
       {status.data && !status.data.configured && (
         <p className="hint">
-          Image storage is not configured. Paste an image URL meanwhile.
+          {paymentQr ? "Image storage is not configured." : "Image storage is not configured. Paste an image URL meanwhile."}
         </p>
       )}
       {status.data?.configured && !storeId && (

@@ -31,11 +31,22 @@ async def live_store(slug: str) -> dict:
     return store
 
 
+async def public_payment_qr(store: dict) -> Optional[str]:
+    url = store.get("payment_qr_url")
+    if (store.get("features") or {}).get("payment_qr") is not True or not url:
+        return None
+    media = await db.media.find_one({
+        "store_id": store["_id"], "url": url, "kind": "payment_qr", "is_deleted": {"$ne": True},
+    }, {"_id": 1})
+    return url if media else None
+
+
 async def public_payload(store: dict) -> dict:
     f = store.get("features") or {}
     out = {k: store.get(k) for k in PUBLIC_FIELDS}
     out["id"] = str(store["_id"])
     out["features"] = f
+    out["payment_qr_url"] = await public_payment_qr(store)
     out["service_availability"] = service_flags(store)
     out["social_links"] = store.get("social_links", []) if f.get("social_links") else []
     if not f.get("reviews"):
@@ -59,8 +70,16 @@ async def public_payload(store: dict) -> dict:
 async def bootstrap(slug: str, request: Request, response: Response):
     await rate_limit(f"pub:{client_ip(request)}", 300, 60)
     store = await live_store(slug)
-    response.headers["Cache-Control"] = "public, max-age=15, stale-while-revalidate=60"
+    response.headers["Cache-Control"] = ("no-store" if (store.get("features") or {}).get("payment_qr")
+                                         else "public, max-age=15, stale-while-revalidate=60")
     return await public_payload(store)
+
+
+@router.get("/stores/{slug}/payment-qr")
+async def payment_qr(slug: str, request: Request, response: Response):
+    await rate_limit(f"pub:{client_ip(request)}", 300, 60)
+    response.headers["Cache-Control"] = "no-store"
+    return {"url": await public_payment_qr(await live_store(slug))}
 
 
 @router.get("/resolve")

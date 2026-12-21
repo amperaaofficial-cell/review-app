@@ -9,14 +9,15 @@ from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from core import db, now, ser, oid, require_roles, store_access, require_perm, rate_limit, audit, authorize
+from core import db, now, ser, oid, require_roles, store_access, require_feature, require_perm, rate_limit, audit, authorize
 
 router = APIRouter(prefix="/api/media")
 staff = require_roles("super_admin", "store_admin")
 MIME = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif", "image/x-icon": "ico"}
 KINDS = {"logo": "edit_branding", "favicon": "edit_branding", "cover": "edit_branding", "information_poster": "edit_branding", "gallery": "edit_branding",
-         "menu": "manage_menu"}
+         "payment_qr": "edit_branding", "menu": "manage_menu"}
 MAX_BYTES = 5 * 1024 * 1024
+PAYMENT_QR_MAX_BYTES = 4 * 1024 * 1024
 
 
 def r2_configured():
@@ -39,13 +40,13 @@ def provider():
     return "r2" if r2_configured() else None
 
 
-def _webp(img: Image.Image, side: int) -> tuple[bytes, int, int]:
+def _webp(img: Image.Image, side: int, *, lossless: bool = False) -> tuple[bytes, int, int]:
     im = img.copy()
     im.thumbnail((side, side))
     if im.mode not in ("RGB", "RGBA"):
         im = im.convert("RGBA")
     buf = io.BytesIO()
-    im.save(buf, "WEBP", quality=82, method=4)
+    im.save(buf, "WEBP", quality=82, method=4, lossless=lossless)
     return buf.getvalue(), im.width, im.height
 
 
@@ -61,6 +62,8 @@ def _process(raw: bytes, kind: str):
         raise HTTPException(422, "Only JPEG, PNG, WebP, AVIF or ICO images are allowed")
     if img.width < 32 or img.height < 32 or img.width > 8000 or img.height > 8000:
         raise HTTPException(422, "Image must be between 32px and 8000px on each side")
+    if kind == "payment_qr":
+        return _webp(img, max(img.size), lossless=True), _webp(img, 400)
     return _webp(img, MAX_SIDE.get(kind, 1600)), _webp(img, 400)
 
 
@@ -93,6 +96,8 @@ def _put_images(store_id, kind, full, thumb):
 async def save_image(store, user, raw, kind, filename=""):
     if not r2_configured():
         raise HTTPException(503, "Image storage is not configured")
+    if kind == "payment_qr" and len(raw) > PAYMENT_QR_MAX_BYTES:
+        raise HTTPException(413, "Payment QR image must be 4 MB or smaller")
     if len(raw) > MAX_BYTES:
         raise HTTPException(413, "Image must be 5 MB or smaller")
     (full, width, height), (thumb, _, _) = await run_in_threadpool(_process, raw, kind)
@@ -111,9 +116,12 @@ async def upload(request: Request, store_id: str = Form(...), kind: str = Form(.
     store = await store_access(store_id, user)
     if kind not in KINDS:
         raise HTTPException(422, "Invalid media kind")
+    if kind == "payment_qr" and user["role"] != "super_admin":
+        require_feature(store, "payment_qr")
     require_perm(store, user, KINDS[kind])
     await authorize(store_id, user, "menu" if kind == "menu" else "branding", "create")
-    doc = await save_image(store, user, await file.read(MAX_BYTES + 1), kind, file.filename or "")
+    limit = PAYMENT_QR_MAX_BYTES if kind == "payment_qr" else MAX_BYTES
+    doc = await save_image(store, user, await file.read(limit + 1), kind, file.filename or "")
     await audit(user, "media.upload", "media", doc["_id"], store["_id"], {"kind": kind}, request)
     return ser(doc)
 
@@ -134,6 +142,8 @@ async def presign(body: PresignIn, request: Request, user: dict = Depends(staff)
     store = await store_access(body.store_id, user)
     if body.kind not in KINDS:
         raise HTTPException(422, "Invalid media kind")
+    if body.kind == "payment_qr":
+        raise HTTPException(422, "Use the payment QR image upload")
     require_perm(store, user, KINDS[body.kind])
     await authorize(body.store_id, user, "menu" if body.kind == "menu" else "branding", "create")
     if body.content_type not in MIME:
@@ -183,11 +193,15 @@ async def confirm(body: ConfirmIn, request: Request, user: dict = Depends(staff)
     store = await store_access(body.store_id, user)
     if body.kind not in KINDS:
         raise HTTPException(422, "Invalid media kind")
+    if body.kind == "payment_qr":
+        raise HTTPException(422, "Use the payment QR image upload")
     require_perm(store, user, KINDS[body.kind])
     await authorize(body.store_id, user, "menu" if body.kind == "menu" else "branding", "create")
     prefix = f"stores/{store['_id']}/"
     if not body.key.startswith(prefix) or (body.thumb_key and not body.thumb_key.startswith(prefix)):
         raise HTTPException(403, "Object does not belong to this store")
+    if body.key.startswith(prefix + "payment_qr/") or (body.thumb_key or "").startswith(prefix + "payment_qr/"):
+        raise HTTPException(403, "Payment QR images cannot be modified through this endpoint")
     head = await run_in_threadpool(validate_stored_image, body.key, body.kind)
     if body.thumb_key:
         await run_in_threadpool(validate_stored_image, body.thumb_key, body.kind)
@@ -213,6 +227,8 @@ async def delete_media(mid: str, request: Request, user: dict = Depends(staff)):
     if not m:
         raise HTTPException(404, "Not found")
     store = await store_access(str(m["store_id"]), user)
+    if m["kind"] == "payment_qr" and user["role"] != "super_admin":
+        require_feature(store, "payment_qr")
     require_perm(store, user, KINDS.get(m["kind"], "edit_branding"))
     await authorize(str(m["store_id"]), user, "menu" if m["kind"] == "menu" else "branding", "delete")
     if m.get("provider") not in (None, "r2"):

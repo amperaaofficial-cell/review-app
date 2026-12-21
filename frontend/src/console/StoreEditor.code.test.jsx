@@ -55,6 +55,28 @@ test("store admins cannot see or submit the store code field", async () => {
   expect(api.patch.mock.calls[0][1]).not.toHaveProperty("store_code");
 });
 
+test("only Super Admin can enable Payment QR, while an enabled store can manage its image", async () => {
+  await render("owner");
+  expect(container.querySelector('[data-testid="feature-toggle-payment_qr"]')).toBeNull();
+  expect(container.querySelector('[data-testid="store-payment-qr"]')).toBeNull();
+  useStore.mockReturnValue({ data: { ...store, features: { payment_qr: true }, owner_permissions: { edit_branding: true } } });
+  await render("owner");
+  const field = container.querySelector('[data-testid="store-payment-qr"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "https://media.example.test/qr.webp");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => container.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(api.patch.mock.calls.at(-1)[1]).toHaveProperty("payment_qr_url", "https://media.example.test/qr.webp");
+  expect(api.patch.mock.calls.at(-1)[1]).not.toHaveProperty("features");
+
+  await render("super");
+  const toggle = container.querySelector('[data-testid="feature-toggle-payment_qr"]');
+  expect(toggle.checked).toBe(true);
+  await act(async () => toggle.click());
+  expect(container.querySelector('[data-testid="store-payment-qr"]')).toBeNull();
+});
+
 test("super admin can save information-only Home, a precise map and an information poster", async () => {
   await render("super");
   await act(async () => container.querySelector('[data-testid="store-information-home"]').click());
